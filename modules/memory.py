@@ -388,8 +388,10 @@ POIDS_PERMANENT_SEUIL    = 2.5
 REPETITIONS_PERMANENT_SEUIL = 3
 POIDS_RECALL_MIN         = 0.1
 
-# Catégories dont le type_temporal est permanent dès la création
-CATEGORIES_PERMANENT = {'famille', 'sante', 'croyances'}
+# NOTE : l'ancienne constante CATEGORIES_PERMANENT = {famille, sante, croyances}
+# a été retirée le 02/12/2026 : elle était définie et JAMAIS appelée, alors que
+# ARCHITECTURE.md l'annonçait comme active. Le régime permanent vient maintenant
+# du prédicat (PREDICATS_REGIME_FIGE + régime par défaut de l'ontologie).
 
 # Prédicats forcés en memoire_type = activite — prédicats libres inclus.
 PREDICATS_ACTIVITE = {
@@ -472,60 +474,203 @@ PREDICATS_INVERSES = {
 # TAXONOMIE CANONIQUE DES PRÉDICATS
 # ══════════════════════════════════════════
 
-# Liste fermée des prédicats canoniques acceptés.
-# Le LLM génère librement — normalize_predicat() ramène vers cette liste.
-PREDICATS_CANONIQUES = {
-    # IDENTITÉ
-    'prenom', 'nom', 'age', 'date_naissance', 'taille_cm', 'poids_kg',
-    'sexe', 'handicap', 'groupe_sanguin', 'nationalite', 'lieu_naissance', 'origine',
-    # FAMILLE
-    'conjoint', 'enfant', 'parent', 'frere', 'soeur', 'frere_ou_soeur', 'grand_parent',
-    'petit_enfant', 'beau_parent', 'statut_relation',
-    # TRAVAIL & ÉTUDES
-    'metier', 'employeur', 'anciennete', 'anciennete_debut', 'horaire_travail', 'diplome',
-    'ecole', 'competence', 'permis', 'recherche_emploi', 'etudes',
-    'lieu_etude', 'identifiant_professionnel', 'tarif_consultation',
-    # SANTÉ
-    'probleme_sante', 'traitement', 'allergie', 'medecin', 'operation',
-    'suivi_medical', 'addiction', 'regime_alimentaire',
-    # GOÛTS & PRÉFÉRENCES
-    'aime', 'n_aime_pas', 'plat_prefere', 'aversion_alimentaire',
-    'boisson_preferee', 'musique_preferee', 'artiste_prefere',
-    'film_prefere', 'serie_preferee', 'livre_prefere', 'auteur_prefere',
-    # LOISIRS
-    'sport', 'lecture', 'jeu_video', 'cuisine', 'bricolage', 'jardinage',
-    'musique_instrument', 'danse', 'ecriture', 'photographie', 'art', 'loisir',
-    'anciennete_pratique', 'interet', 'personnage_jeu', 'progression_jeu',
-    'objet_jeu', 'guide_jeu', 'valeur_jeu',
-    # POSSESSIONS
-    'vehicule', 'domicile', 'logement', 'equipement', 'animal', 'abonnement',
-    # RELATIONS SOCIALES
-    'ami', 'collegue', 'voisin', 'relation_sociale', 'mentor',
-    # VALEURS & CROYANCES
-    'valeur', 'croyance', 'religion', 'politique', 'engagement',
-    # RÉFLEXIONS — curiosités et théories personnelles récurrentes
-    'questionnement', 'theorie',
-    # OPINIONS
-    'stance', 'opinion',
-    # PROJETS & INTENTIONS
-    'objectif', 'reve', 'intention', 'projet', 'envie', 'apprentissage',
-    # ÉVÉNEMENTS MARQUANTS
-    'evenement_vie', 'deuil', 'accident', 'demenagement', 'anecdote',
-    # FINANCES
-    'budget', 'salaire', 'patrimoine', 'credit', 'epargne', 'compte_joint', 'mutuelle',
-    # TECHNOLOGIE
-    'ordinateur', 'tel_portable', 'logiciel_prefere', 'reseau_social', 'habitude_num',
-    # LANGUE & CULTURE
-    'langue_maternelle', 'langue_parlee', 'culture_origine',
-    # CARACTÈRE
-    'trait', 'force', 'faiblesse', 'peur', 'qualite',
-    # HABITUDES & RITUELS
-    'habitude', 'rituel', 'sommeil', 'fumeur',
-    # BIEN-ÊTRE
-    'moral', 'stress', 'bien_etre', 'humeur',
-    # ORIENTATION
-    'orientation_sexuelle',
+# ══════════════════════════════════════════
+# ONTOLOGIE — trois axes orthogonaux
+# ══════════════════════════════════════════
+# Un fait de mémoire combine trois informations indépendantes :
+#   1. DOMAINE  — de quoi il parle         (sémantique : regroupement, index, lecture)
+#   2. PRÉDICAT — quelle forme il a        (acceptation, déduplication, requête)
+#   3. RÉGIME   — combien de temps il vit  (permanent / persistant / episodique)
+#
+# Ces trois axes étaient mélangés dans une seule liste de catégories : le domaine
+# portait le taux de décroissance, ce qui rendait « famille/santé/croyances »
+# permanents par coïncidence et non par nature (une grippe n'est pas le diabète).
+#
+# Ici le domaine n'est qu'une ÉTIQUETTE de classement attachée au prédicat : un
+# treillis (prédicat → domaine), pas un arbre. Le « trieur à trois étages »
+# (domaine → prédicat) reste une VUE DE NAVIGATION offerte au LLM pour réduire
+# son espace de choix ; elle n'est pas stockée. Seul le prédicat va en base.
+#
+# Certains prédicats sont STRUCTURELS (date de naissance, enfant, metier…) : leur
+# régime est FIGÉ en permanent et le LLM ne peut pas l'affaiblir, sinon un
+# « enfant » mal étiqueté « episodique » s'oublierait en 7 jours.
+
+DOMAINES = {
+    'identite': {
+        'permanent': ['prenom', 'nom', 'age', 'date_naissance', 'sexe',
+                      'groupe_sanguin', 'nationalite', 'lieu_naissance', 'origine',
+                      'langue_maternelle', 'culture_origine', 'orientation_sexuelle'],
+        'persistant': ['taille_cm', 'poids_kg', 'langue_parlee'],
+    },
+    'famille': {
+        'permanent': ['conjoint', 'enfant', 'parent', 'frere', 'soeur',
+                      'frere_ou_soeur', 'grand_parent', 'petit_enfant', 'beau_parent',
+                      'cousin', 'oncle', 'tante', 'neveu', 'niece',
+                      'beau_frere', 'belle_soeur'],
+        'persistant': ['statut_relation'],
+    },
+    'sante': {
+        'permanent': ['handicap', 'allergie'],
+        'persistant': ['probleme_sante', 'traitement', 'medecin', 'suivi_medical',
+                       'addiction', 'regime_alimentaire'],
+        'episodique': ['operation'],
+    },
+    'profession': {
+        'permanent': ['metier', 'employeur', 'anciennete_debut'],
+        'persistant': ['anciennete', 'horaire_travail', 'permis', 'recherche_emploi',
+                       'identifiant_professionnel', 'tarif_consultation', 'competence'],
+    },
+    'etudes': {
+        'permanent': ['diplome', 'ecole'],
+        'persistant': ['etudes', 'lieu_etude', 'apprentissage'],
+    },
+    'loisirs': {
+        'permanent': ['aversion_alimentaire'],
+        'persistant': ['sport', 'lecture', 'jeu_video', 'cuisine', 'bricolage',
+                       'jardinage', 'musique_instrument', 'danse', 'ecriture',
+                       'photographie', 'art', 'loisir', 'anciennete_pratique',
+                       'interet', 'personnage_jeu', 'progression_jeu', 'objet_jeu',
+                       'guide_jeu', 'valeur_jeu',
+                       # Goûts et préférences : ce sont des faits de loisir/plaisir
+                       'aime', 'n_aime_pas', 'plat_prefere', 'boisson_preferee',
+                       'musique_preferee', 'artiste_prefere', 'film_prefere',
+                       'serie_preferee', 'livre_prefere', 'auteur_prefere'],
+    },
+    'croyances': {
+        'permanent': ['valeur', 'croyance', 'religion', 'politique'],
+        'persistant': ['engagement', 'questionnement', 'theorie', 'stance', 'opinion',
+                       'trait', 'force', 'faiblesse', 'peur', 'qualite'],
+    },
+    'projets': {
+        'persistant': ['objectif', 'reve', 'intention', 'projet', 'envie'],
+    },
+    'amities': {
+        'persistant': ['ami', 'collegue', 'voisin', 'relation_sociale', 'mentor',
+                       # Liens et rôles déjà reconnus par PREDICATS_LIEN_PERSONNE
+                       # (le graphe de connaissances les utilisait alors qu'ils
+                       # étaient rejetés à l'entrée — incohérence corrigée ici)
+                       'copain', 'copine', 'connaissance', 'coequipier',
+                       'chef', 'patron', 'manager', 'subordonne', 'associe',
+                       'client', 'fournisseur', 'dentiste', 'kine', 'therapeute',
+                       'avocat', 'notaire', 'banquier', 'coach', 'professeur',
+                       'entraineur', 'encadrant'],
+    },
+    'quotidien': {
+        'permanent': ['domicile'],
+        'persistant': ['vehicule', 'logement', 'equipement', 'animal', 'abonnement',
+                       'ordinateur', 'tel_portable', 'logiciel_prefere',
+                       'reseau_social', 'habitude_num', 'habitude', 'rituel',
+                       'sommeil', 'fumeur', 'bien_etre'],
+        'episodique': ['moral', 'stress', 'humeur'],
+    },
+    'finances': {
+        'persistant': ['budget', 'salaire', 'patrimoine', 'credit', 'epargne',
+                       'compte_joint', 'mutuelle'],
+    },
+    'evenements': {
+        'permanent': ['deuil'],
+        'episodique': ['evenement_vie', 'accident', 'demenagement', 'anecdote'],
+    },
 }
+
+# Régimes admis — liste fermée. Le LLM en inventait d'autres (« futur »,
+# « present », « passe », « engagement ») : 24 souvenirs sur 183 en portaient.
+REGIMES = ('permanent', 'persistant', 'episodique')
+REGIME_DEFAUT = 'persistant'
+
+# Prédicats STRUCTURELS : régime figé en permanent, non modifiable par le LLM.
+# Sans cela, un fait familial mal étiqueté « episodique » serait purgé en 7 jours.
+PREDICATS_REGIME_FIGE = {
+    'prenom', 'nom', 'date_naissance', 'sexe', 'groupe_sanguin',
+    'nationalite', 'lieu_naissance', 'origine', 'langue_maternelle',
+    'culture_origine', 'orientation_sexuelle',
+    'conjoint', 'enfant', 'parent', 'frere', 'soeur', 'frere_ou_soeur',
+    'grand_parent', 'petit_enfant', 'beau_parent',
+    'cousin', 'oncle', 'tante', 'neveu', 'niece', 'beau_frere', 'belle_soeur',
+    'metier', 'employeur', 'diplome', 'ecole',
+    'handicap', 'allergie', 'domicile', 'deuil', 'aversion_alimentaire',
+    'valeur', 'croyance', 'religion', 'politique',
+}
+
+# Table dérivée : prédicat → (domaine, régime par défaut)
+ONTOLOGIE = {}
+for _domaine, _regimes in DOMAINES.items():
+    for _regime, _predicats in _regimes.items():
+        for _p in _predicats:
+            ONTOLOGIE[_p] = (_domaine, _regime)
+
+# Liste fermée des prédicats acceptés — DÉRIVÉE de l'ontologie, pour qu'elles ne
+# puissent jamais diverger (une seule source de vérité).
+PREDICATS_CANONIQUES = set(ONTOLOGIE)
+
+
+def domaine_de(predicat: str):
+    """Domaine sémantique d'un prédicat canonique, ou None s'il est inconnu."""
+    if not predicat:
+        return None
+    return ONTOLOGIE.get(predicat.lower().strip(), (None, None))[0]
+
+
+def regime_de(predicat: str) -> str:
+    """Régime par défaut d'un prédicat (permanent si inconnu)."""
+    if not predicat:
+        return REGIME_DEFAUT
+    return ONTOLOGIE.get(predicat.lower().strip(), (None, REGIME_DEFAUT))[1]
+
+
+def regime_est_fige(predicat: str) -> bool:
+    """Vrai si le régime de ce prédicat ne peut pas être affaibli par le LLM."""
+    return (predicat or '').lower().strip() in PREDICATS_REGIME_FIGE
+
+
+# Alias produits par les modèles → nos trois régimes. Constaté en base :
+# « futur » (17), « engagement » (3), « present » (2), « passe » (2).
+REGIME_ALIAS = {
+    'permanent': 'permanent', 'permanente': 'permanent', 'durable': 'permanent',
+    'persistant': 'persistant', 'persistante': 'persistant',
+    'episodique': 'episodique', 'épisodique': 'episodique',
+    'ponctuel': 'episodique', 'ponctuelle': 'episodique',
+    'futur': 'persistant', 'present': 'persistant', 'présent': 'persistant',
+    'engagement': 'persistant', 'passe': 'episodique', 'passé': 'episodique',
+}
+
+
+# Plancher de durabilité : le LLM peut rendre un fait PLUS durable, jamais moins.
+# Constaté à la mesure du 02/12/2026 : « j'ai commandé une imprimante » sortait en
+# 'episodique' — le souvenir aurait été purgé en 7 jours. Les faits de possession
+# et d'argent ne descendent donc pas sous 'persistant'. Les faits naturellement
+# passagers (probleme_sante, sport essayé une fois…) restent libres.
+REGIME_PLANCHER = {
+    'equipement': 'persistant', 'vehicule': 'persistant', 'logement': 'persistant',
+    'animal': 'persistant', 'abonnement': 'persistant', 'ordinateur': 'persistant',
+    'tel_portable': 'persistant', 'consommable': 'persistant',
+    'budget': 'persistant', 'patrimoine': 'persistant', 'credit': 'persistant',
+    'epargne': 'persistant', 'salaire': 'persistant', 'compte_joint': 'persistant',
+    'mutuelle': 'persistant', 'statut_relation': 'persistant',
+}
+
+_DURABILITE = {'episodique': 0, 'persistant': 1, 'permanent': 2}
+
+
+def normalize_regime(valeur: str, predicat: str = None) -> str:
+    """Ramène un régime proposé par le LLM vers les trois valeurs admises.
+
+    Trois garde-fous, dans cet ordre :
+      1. prédicat structurel → régime FIGÉ (un « enfant » ne s'oublie pas) ;
+      2. plancher du prédicat → jamais moins durable que ce que la nature du
+         fait impose (un achat n'est pas un épisode) ;
+      3. valeur inconnue → régime par défaut du prédicat.
+    """
+    if predicat and regime_est_fige(predicat):
+        return regime_de(predicat)
+    defaut = regime_de(predicat) if predicat else REGIME_DEFAUT
+    v = str(valeur or '').strip().lower()
+    obtenu = REGIME_ALIAS.get(v, defaut)
+    # Par défaut, pas de plancher : une grippe peut rester un épisode.
+    plancher = REGIME_PLANCHER.get((predicat or '').lower().strip(), 'episodique')
+    if _DURABILITE.get(obtenu, 1) < _DURABILITE.get(plancher, 1):
+        return plancher
+    return obtenu
 
 # Prédicats qui expriment un LIEN avec une personne nommée (pas un simple fait).
 # Sert à construire le graphe de connaissance de l'utilisateur : une personne
@@ -1208,11 +1353,24 @@ def save_inline_memory(record: dict, user_msg: str = '', existing: list = None):
         print(f"[MEMORY] ⛔ Sujet rejeté (non-prénom) : '{_sujet_brut}' / {record.get('predicat')} = {record.get('objet')}")
         return
 
-    # Normalisation du predicat vers la taxonomie canonique
-    record['predicat'] = normalize_predicat(record.get('predicat', ''))
+    # Normalisation du prédicat vers la taxonomie canonique
+    _pred_brut = record.get('predicat', '')
+    record['predicat'] = normalize_predicat(_pred_brut)
     if not record['predicat']:
-        print(f"[MEMORY] ⛔ Triplet ignoré (prédicat non reconnu) : {record.get('sujet')} / {record.get('predicat')}")
-        return
+        # Quarantaine explicite, plus de perte sèche : le fait est conservé sous
+        # 'anecdote' (régime episodique, purgé au bout de 30 jours) et le libellé
+        # d'origine reste dans le contexte. Le journal dit tout, en clair.
+        print(f"[MEMORY] ⚠️ Prédicat inconnu mis en quarantaine : "
+              f"{record.get('sujet')} / '{_pred_brut}' = {record.get('objet')}")
+        record['contexte'] = ((record.get('contexte') or '') +
+                              f" [prédicat d'origine : {_pred_brut}]").strip()
+        record['predicat'] = 'anecdote'
+        record['profondeur'] = 3
+    # Régime temporel ramené à la liste fermée ; figé pour les faits structurels
+    record['type_temporal'] = normalize_regime(record.get('type_temporal'),
+                                               record['predicat'])
+    # Domaine : l'ontologie fait foi (le LLM ne le choisit plus)
+    record['categorie'] = domaine_de(record['predicat']) or _infer_categorie(record['predicat'])
     # Garantie registre — valeur par défaut si absent (anciens chemins, %%MEM%% legacy)
     record.setdefault('registre', 'neutre')
     duplicate = _find_duplicate(record, existing)
@@ -1333,8 +1491,17 @@ _CATEGORIE_KEYWORDS = {
 
 
 def _infer_categorie(predicat: str) -> str:
-    """Infère la catégorie depuis un prédicat libre par matching de mots-clés."""
-    p = predicat.lower().strip()
+    """Domaine sémantique d'un prédicat.
+
+    L'ontologie fait foi : le domaine est déclaré par le prédicat, il n'est plus
+    deviné. Les mots-clés ne servent plus que de repli pour les prédicats hors
+    liste laissés par d'anciennes versions (possession, telephone,
+    medecin_traitant…), afin de ne pas les jeter dans « quotidien ».
+    """
+    dom = domaine_de(predicat)
+    if dom:
+        return dom
+    p = (predicat or '').lower().strip()
     for cat, keywords in _CATEGORIE_KEYWORDS.items():
         if p in keywords:
             return cat

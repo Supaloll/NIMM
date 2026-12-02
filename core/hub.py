@@ -1629,54 +1629,17 @@ def build_system_prompt(mask: dict, memory_context: str, carnet_notes: list = No
 
 
 # ══════════════════════════════════════════
-# INFÉRENCE DE CATÉGORIE — PRÉDICATS LIBRES
+# DOMAINE D'UN PRÉDICAT — délégué à l'ontologie
 # ══════════════════════════════════════════
+# La devinette par mots-clés qui vivait ici (_CATEGORIE_KEYWORDS +
+# _infer_categorie) n'était appelée NULLE PART : deux copies de la même
+# heuristique existaient, dont une morte. Le domaine est désormais déclaré par
+# l'ontologie, dans modules/memory.py (source unique de vérité).
 
-_CATEGORIE_KEYWORDS = {
-    'profession': {
-        'metier', 'emploi', 'travail', 'boulot', 'employeur', 'entreprise',
-        'societe', 'poste', 'fonction', 'profession', 'projet', 'activite',
-        'formation', 'stage', 'salaire', 'contrat', 'debut', 'carriere',
-    },
-    'famille': {
-        'conjoint', 'femme', 'mari', 'epoux', 'epouse', 'partenaire',
-        'compagnon', 'compagne', 'enfant', 'fils', 'fille', 'pere', 'mere',
-        'frere', 'soeur', 'parent', 'grand', 'cousin', 'oncle', 'tante',
-        'beau', 'belle', 'famille', 'neveu', 'niece',
-    },
-    'loisirs': {
-        'loisir', 'sport', 'hobby', 'passion', 'cinema', 'musique',
-        'lecture', 'jeu', 'cuisine', 'jardinage', 'bricolage', 'voyage',
-        'collection', 'danse', 'art', 'dessin', 'photo',
-    },
-    'croyances': {
-        'valeur', 'croyance', 'philosophie', 'religion', 'principe',
-        'ethique', 'moral', 'foi', 'spirituel', 'conviction',
-    },
-    'sante': {
-        'maladie', 'sante', 'medecin', 'traitement', 'handicap',
-        'douleur', 'allergie', 'medicament', 'operation', 'kine',
-        'therapie', 'regime', 'poids', 'fatigue',
-    },
-    'amities': {
-        'ami', 'amie', 'copain', 'copine', 'collegue', 'chef', 'patron',
-        'manager', 'superieur', 'voisin', 'connaissance',
-    },
-}
-
-def _infer_categorie(predicat: str) -> str:
-    """Infère la catégorie depuis un prédicat libre par matching de mots-clés."""
-    p = predicat.lower().strip()
-    # Matching exact d'abord
-    for cat, keywords in _CATEGORIE_KEYWORDS.items():
-        if p in keywords:
-            return cat
-    # Matching partiel (le prédicat contient un mot-clé)
-    for cat, keywords in _CATEGORIE_KEYWORDS.items():
-        for kw in keywords:
-            if kw in p or p in kw:
-                return cat
-    return 'quotidien'
+def _domaine_du_predicat(predicat: str) -> str:
+    """Domaine d'un prédicat, via l'ontologie (repli « quotidien »)."""
+    from modules.memory import _infer_categorie
+    return _infer_categorie(predicat)
 
 
 # ══════════════════════════════════════════
@@ -4915,6 +4878,22 @@ def _model_slug(model: str) -> str:
     return re.sub(r'[^a-z0-9]+', '_', (model or '').lower()).strip('_')
 
 
+def _bloc_predicats_ontologie() -> str:
+    """Bloc « prédicats autorisés » injecté dans le gabarit via {{PREDICATS}}.
+
+    Généré depuis modules.memory.DOMAINES : une seule source de vérité, donc le
+    prompt ne peut pas citer une liste que le code refuserait. Groupé par
+    domaine — c'est le « trieur » : le modèle descend un thème au lieu de
+    deviner parmi cent soixante mots en vrac.
+    """
+    from modules.memory import DOMAINES
+    lignes = []
+    for domaine, regimes in DOMAINES.items():
+        mots = [p for preds in regimes.values() for p in preds]
+        lignes.append(f"- {domaine} : " + ", ".join(mots))
+    return "\n".join(lignes)
+
+
 def _load_memoire_prompt_template(provider: str, model: str = None) -> str:
     """
     Charge le gabarit de prompt d'extraction mémoire, avec variante par sous-modèle
@@ -4985,6 +4964,7 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
         .replace('{{USER_NAME}}', user_name)
         .replace('{{DATE}}',      date_str)
         .replace('{{LOCATION}}',  location_str)
+        .replace('{{PREDICATS}}', _bloc_predicats_ontologie())
         .replace('{{CONV_TEXT}}', conv_text)
     )
 

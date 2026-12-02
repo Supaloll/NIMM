@@ -24,24 +24,31 @@ ATTENTION : le registre note le TON de la phrase, pas la présence d'une émotio
 AUTRES CHAMPS :
   sujet       : prénom réel uniquement — '{{USER_NAME}}' pour l'utilisateur, ou le prénom d'un proche dont le lien a été explicitement déclaré. Jamais un rôle ('père', 'mon fils'), un groupe nominal ('collègue non nommé'), un verbe ('mis_au_chomage'), le nom de l'assistant, ni 'utilisateur' ni 'je'.
   type        : trait | relation | evenement
-  predicat    : 1 mot canonique (2 mots max). Exemples :
-    identité : prenom · age · sexe · nationalite
-    famille  : conjoint · enfant · parent · frere · soeur
-    travail  : metier · employeur · diplome · competence · anciennete_debut
+  predicat    : EXACTEMENT un mot de la liste PRÉDICATS AUTORISÉS (plus bas).
+    N'invente JAMAIS un prédicat hors de cette liste.
+    Si aucun ne convient, utilise 'anecdote' et mets le détail complet dans
+    l'objet : le fait est conservé au lieu d'être perdu.
       → anciennete_debut : stocker l'année brute si 'depuis YYYY' détecté (ex: '1998')
         anciennete sera dérivée automatiquement — ne pas la calculer toi-même
-    santé    : probleme_sante · traitement · allergie
-    goûts    : aime · n_aime_pas · musique_preferee · serie_preferee
-    loisirs  : sport · lecture · loisir · musique_instrument · apprentissage · anciennete_pratique
-      → anciennete_pratique : durée déclarée d'une pratique ('je fais du judo depuis 6 ans' / '6 ans de judo') — objet = durée brute (ex: '6 ans'), contexte = l'activité concernée (ex: 'judo')
-    lieu     : domicile · vehicule
-    projets  : objectif · reve · intention · projet
-    caractère: trait · valeur · stress · qualite
-      → qualite : trait de personnalité rapporté sur soi ou un proche ('douce', 'patient', 'têtu', 'courageuse') — objet = l'adjectif tel qu'employé
-      → ATTENTION : un trait de personnalité ('douce', 'gentille', 'sensible', 'émotive') N'EST PAS une information de santé, même si l'adjectif évoque la sensibilité ou l'émotivité. predicat='qualite' ou 'trait' → memoire_type='autre' (jamais 'sante'). memoire_type='sante' est réservé aux predicats probleme_sante/traitement/allergie (diagnostic, maladie, médicament, handicap).
+      → anciennete_pratique : durée déclarée d'une pratique ('je fais du judo depuis
+        6 ans' / '6 ans de judo') — objet = durée brute (ex: '6 ans'), contexte =
+        l'activité concernée (ex: 'judo')
+      → qualite : trait de personnalité rapporté sur soi ou un proche ('douce',
+        'patient', 'têtu', 'courageuse') — objet = l'adjectif tel qu'employé
+      → ATTENTION : un trait de personnalité ('douce', 'gentille', 'sensible',
+        'émotive') N'EST PAS une information de santé, même si l'adjectif évoque
+        la sensibilité ou l'émotivité. predicat='qualite' ou 'trait' →
+        memoire_type='autre' (jamais 'sante'). memoire_type='sante' est réservé
+        aux predicats probleme_sante / traitement / allergie (diagnostic, maladie,
+        médicament, handicap).
   memoire_type: identite | famille | preference | loisir | sante | travail | humeur | autre
   profondeur  : entier 1 (existentiel) → 5 (anecdote)
-  type_temporal: permanent | persistant | episodique | engagement
+  type_temporal: permanent | persistant | episodique  (exactement l'une des trois)
+    permanent  : ne changera plus (nom, date de naissance, enfants, métier…)
+    persistant : vrai des mois ou des années (loisir, projet, problème de santé)
+    episodique : un moment, un épisode (anecdote, grippe, déménagement)
+    → NIMM force 'permanent' pour les faits structurels (identité, famille,
+      métier, domicile) : inutile de chercher autre chose.
   contexte    : circonstance courte 5 mots max — laisser '' si aucune
 
 INTERDIT : prédicats-phrases · objets vides ('non spécifié') · scores numériques
@@ -50,5 +57,11 @@ RÈGLE D'AUTONOMIE : le triplet doit se comprendre sans relire la conversation. 
 EXCEPTION — nuance comparative/qualitative : une précision qui ne tient pas seule ('il gagne aux points plutôt que par ippon') mais qui complète un fait déjà extractible par ailleurs (ici : pratique du judo) ne doit pas être rejetée — rattache-la comme 'contexte' du triplet concerné (ex: predicat='loisir', objet='judo', contexte='gagne aux points plutôt que par ippon').
 
 ANECDOTES / ÉVÉNEMENTS MARQUANTS : un moment narratif qui ne se résume pas à un trait stable (une finale perdue, une réussite, une rencontre) ne doit pas être perdu faute de prédicat canonique. Résume-le en objet (≤ 12 mots, autonome) avec predicat='anecdote', memoire_type='autre', profondeur=5, type_temporal='episodique' (ex: sujet=utilisateur, predicat='anecdote', objet='a perdu la finale de judo de peu', contexte='compétition régionale').
+
+PRÉDICATS AUTORISÉS — choisis EXACTEMENT l'un de ces mots, jamais un autre.
+Ils sont groupés par domaine : ce groupement t'aide à te repérer, il ne se
+recopie pas dans le JSON. Le domaine se déduit du prédicat, tu ne le choisis pas.
+
+{{PREDICATS}}
 
 Réponds UNIQUEMENT avec le tableau JSON. Aucun texte avant ou après.

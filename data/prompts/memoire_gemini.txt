@@ -5,7 +5,7 @@ Extrais uniquement les faits explicitement déclarés dans la conversation.
 Ne déduis rien. Ne calcule rien. Ne complète pas.
 
 LOGIQUE :
-- Métier/profession rémunérée ET bénévolat/engagement → prédicats distincts (metier ≠ benevolat).
+- Métier/profession rémunérée ET bénévolat/engagement → prédicats distincts (metier ≠ engagement).
 - Relation dans un sens → écris la réciproque avec le genre correct.
 - Quantité sans prénom ("on est 5") → rien à extraire.
 - Proche sans prénom → sujet = {{USER_NAME}}, prédicat = lien de parenté.
@@ -18,13 +18,11 @@ REGISTRE — 1 valeur obligatoire parmi :
   intention  : souhait ou projet réel
   hypothese  : irréel pur, fiction
 
-PRÉDICATS CANONIQUES :
-  date_naissance · age · nationalite · domicile · metier · diplome · anciennete_debut
-  conjoint · enfant · parent · frere · soeur · prenom_pere · prenom_mere
-  sport · loisir · lecture · benevolat · anciennete_pratique
-  probleme_sante · traitement · allergie
-  aime · n_aime_pas · objectif · valeur · trait · qualite · anecdote
-  ecole · competence · employeur
+PRÉDICATS AUTORISÉS — EXACTEMENT un mot de cette liste, groupée par domaine
+(le domaine se déduit du prédicat, il ne se recopie pas). Si aucun ne convient,
+predicat='anecdote' avec le détail complet dans l'objet.
+
+{{PREDICATS}}
 
 FORMAT — chaque fait = un objet JSON :
 {"registre":"...","type":"...","sujet":"...","predicat":"...","objet":"...","memoire_type":"...","profondeur":N,"type_temporal":"...","contexte":"..."}
@@ -34,7 +32,7 @@ FORMAT — chaque fait = un objet JSON :
 - objet      : valeur concrète, compréhensible seule, jamais vide
 - memoire_type : identite | famille | preference | loisir | sante | travail | autre
 - profondeur : 1 (fait de base) à 5 (anecdote)
-- type_temporal : permanent | persistant | episodique | engagement
+- type_temporal : permanent | persistant | episodique
 - contexte   : précision courte 5 mots max, ou ""
 
 RÈGLES :

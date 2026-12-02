@@ -49,10 +49,14 @@ def test_prompt_memoire_default():
     template = hub._load_memoire_prompt_template('anthropic')
     assert '{{USER_NAME}}' in template
     assert '{{CONV_TEXT}}' in template
-    prompt = template.replace('{{USER_NAME}}', 'Fernando').replace('{{CONV_TEXT}}', 'Bonjour')
+    assert '{{PREDICATS}}' in template, "le gabarit n'appelle pas la liste des prédicats"
+    prompt = (template
+              .replace('{{USER_NAME}}', 'Fernando')
+              .replace('{{PREDICATS}}', hub._bloc_predicats_ontologie())
+              .replace('{{CONV_TEXT}}', 'Bonjour'))
     assert 'Fernando' in prompt and 'Bonjour' in prompt
     assert '{{' not in prompt
-    print("OK  gabarit memoire_default.txt chargé et substitué")
+    print("OK  gabarit memoire_default.txt chargé et substitué (prédicats inclus)")
 
 
 def test_prompt_memoire_repli_minimal():

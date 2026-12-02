@@ -1424,6 +1424,11 @@ def get_memory_index_by_theme() -> dict:
         'amities':    'Amis',
         'quotidien':  'Quotidien',
         'etudes':     'Études',
+        # Domaines ajoutés avec l'ontologie du 02/12/2026 (trois axes séparés) :
+        # ils existaient déjà comme prédicats mais tombaient tous dans « Quotidien ».
+        'identite':   'Identité',
+        'finances':   'Finances',
+        'evenements': 'Événements',
     }
 
     # Prédicats structurels non affichés dans l'index
