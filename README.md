@@ -5,7 +5,7 @@
 **Un chatbot qui se souvient. Qui a une voix. Qui a une personnalité.**  
 Tourne entièrement sur ta machine — tes conversations ne quittent jamais ton PC.
 
-![Platform](https://img.shields.io/badge/plateforme-Windows%2010%2F11-blue?style=flat-square)
+![Platform](https://img.shields.io/badge/plateforme-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)
 ![Python](https://img.shields.io/badge/python-3.11%2B-yellow?style=flat-square)
 ![Licence](https://img.shields.io/badge/licence-CC%20BY--NC--SA%204.0-green?style=flat-square)
 ![Status](https://img.shields.io/badge/statut-en%20développement-orange?style=flat-square)
@@ -22,6 +22,7 @@ Tourne entièrement sur ta machine — tes conversations ne quittent jamais ton 
 - [Pourquoi NIMM existe](#-pourquoi-nimm-existe)
 - [Prérequis](#-prérequis)
 - [Installation](#-installation)
+- [Arrêter NIMM et dépannage (macOS / Linux)](#-arrêter-nimm-et-dépannage-macos--linux)
 - [Providers supportés](#-providers-supportés)
 - [Voix TTS](#-voix-tts)
 - [Structure du projet](#-structure-du-projet)
@@ -119,7 +120,8 @@ Pour 40 dollars. Et je suis plus satisfait que de tous les abonnements que j'ai 
 
 ## 🖥️ Prérequis
 
-- Windows 10 ou 11
+- **Windows 10 ou 11**, **macOS**, ou **Linux** (Debian, Ubuntu, Fedora, Arch, openSUSE et leurs dérivées)
+- **Sous Linux** : Python 3.11 ou plus récent, un compte autorisé à utiliser `sudo` (pour installer Python et ffmpeg s'ils manquent) et un navigateur web
 - Connexion internet (pour l'installation et les appels LLM)
 - **Une clé API** — au moins une parmi :
 
@@ -141,6 +143,13 @@ Pour 40 dollars. Et je suis plus satisfait que de tous les abonnements que j'ai 
 
 Clique sur **Code → Download ZIP** en haut de cette page, puis extrais le dossier où tu veux sur ton PC.
 
+Sous macOS ou Linux, tu peux aussi le récupérer avec git :
+
+```bash
+git clone https://github.com/Supaloll/NIMM.git
+cd NIMM
+```
+
 ### 2. Lancer l'installation
 
 #### 🪟 Windows
@@ -155,13 +164,29 @@ Ouvre le Terminal, place-toi dans le dossier NIMM et lance :
 bash INSTALLER_NIMM.sh
 ```
 
+#### 🐧 Linux
+
+Ouvre un terminal, place-toi dans le dossier NIMM et lance :
+
+```bash
+bash INSTALLER_NIMM.sh
+```
+
+L'installateur reconnaît le gestionnaire de paquets de ta distribution (`apt`, `dnf`, `yum`, `pacman` ou `zypper`) et te demandera ton mot de passe `sudo` s'il doit installer Python ou ffmpeg. Lance-le avec ton compte habituel, **pas** avec `sudo bash …` : NIMM doit appartenir à ton utilisateur.
+
+> 💡 **Debian / Ubuntu** : si l'installateur s'arrête sur « Impossible de créer l'environnement virtuel Python », installe le module manquant puis relance :
+> ```bash
+> sudo apt install python3-venv
+> bash INSTALLER_NIMM.sh
+> ```
+
 #### Ce que l'installateur fait automatiquement
 
 - Python (si absent)
 - ffmpeg (requis pour la dictée vocale)
-- Toutes les dépendances Python
+- Toutes les dépendances Python — sous macOS et Linux, dans un **environnement isolé** (dossier `.venv` dans NIMM), sans toucher au Python de ton système
 - Le modèle vocal Whisper (~150 Mo)
-- Un raccourci sur ton bureau
+- Un raccourci sur ton bureau (`NIMM.command` sous macOS, lanceur `NIMM.desktop` sous Linux)
 
 Il te pose deux questions :
 - Activer la **recherche par sens** — retrouve des souvenirs même sans les mots exacts (téléchargement ~470 Mo)
@@ -175,6 +200,9 @@ Il te pose deux questions :
 |---------|---------|
 | Windows | Double-clique sur le raccourci **NIMM** sur le bureau, ou sur `LANCER_NIMM.bat` |
 | macOS | Double-clique sur **NIMM.command** sur le bureau, ou `bash LANCER_NIMM.sh` dans le Terminal |
+| Linux | Double-clique sur le lanceur **NIMM** du bureau, ou `bash LANCER_NIMM.sh` dans un terminal |
+
+> 🐧 Selon ton bureau Linux, le lanceur peut demander une confirmation la première fois (GNOME : clic droit → *Autoriser l'exécution* ; KDE : accepter l'exécution). S'il n'apparaît pas, `bash LANCER_NIMM.sh` fonctionne partout.
 
 NIMM s'ouvre automatiquement dans ton navigateur.
 
@@ -182,6 +210,16 @@ NIMM s'ouvre automatiquement dans ton navigateur.
 
 Au premier lancement, clique sur **⚙️** en haut à droite et entre ta clé API.  
 Elle est **chiffrée au repos** sur ta machine (jamais stockée en clair). C'est tout — NIMM est prêt.
+
+---
+
+## 🧯 Arrêter NIMM et dépannage (macOS / Linux)
+
+- **Arrêter NIMM** — ferme simplement l'onglet : le serveur s'arrête tout seul une quinzaine de secondes plus tard. C'est aussi pourquoi NIMM s'arrête si aucun navigateur ne reste ouvert sur sa page.
+- **Le navigateur ne s'ouvre pas** — ouvre toi-même l'adresse [http://127.0.0.1:8080](http://127.0.0.1:8080).
+- **NIMM ne démarre pas** — le détail de l'erreur est écrit dans le fichier `nimm.log`, dans le dossier NIMM.
+- **Le port 8080 est déjà pris** par un autre logiciel — lance NIMM sur un autre port : `NIMM_PORT=8090 bash LANCER_NIMM.sh`.
+- **Réinstaller proprement les dépendances** — supprime le dossier `.venv` dans NIMM, puis relance `bash INSTALLER_NIMM.sh`. Tes conversations (dossier `data/`) ne sont pas touchées.
 
 ---
 
@@ -222,8 +260,10 @@ Pour installer Kokoro ou Piper, voir la [documentation des voix](docs/voix.md) *
 
 ```
 NIMM/
-├── INSTALLER_NIMM.bat      # Installation automatique
-├── LANCER_NIMM.bat         # Lancement
+├── INSTALLER_NIMM.bat      # Installation automatique (Windows)
+├── INSTALLER_NIMM.sh       # Installation automatique (macOS / Linux)
+├── LANCER_NIMM.bat         # Lancement (Windows)
+├── LANCER_NIMM.sh          # Lancement (macOS / Linux)
 ├── setup_defaults.py       # Configuration initiale
 ├── main.py                 # Point d'entrée FastAPI
 ├── core/                   # Hub, moteur LLM, base de données
