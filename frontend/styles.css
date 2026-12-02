@@ -1027,6 +1027,53 @@ body {
     width: 100%;
 }
 
+/* Sélecteur de masque près de la saisie — « avec qui je parle ».
+   Compact et tronqué : la barre d'actions est déjà chargée, et la question du
+   masque se pose au moment d'écrire, pas dans un panneau à part. */
+#input-mask-select {
+    flex: none;
+    max-width: 132px;
+    padding: 5px 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.78rem;
+    line-height: 1.2;
+    cursor: pointer;
+    text-overflow: ellipsis;
+}
+#input-mask-select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+@media (max-width: 640px) {
+    #input-mask-select { max-width: 88px; padding: 5px 4px; font-size: 0.72rem; }
+}
+
+/* Accueil d'une page neuve — NIMM ne s'ouvre plus sur le dernier fil consulté.
+   Volontairement sobre : ni carte, ni bouton, juste de quoi savoir où on est. */
+.accueil-vierge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 38vh;
+    padding: 20px;
+    text-align: center;
+}
+.accueil-emoji { font-size: 2.6rem; line-height: 1; }
+.accueil-titre { margin: 8px 0 0; font-size: 1.05rem; color: var(--text); }
+.accueil-aide {
+    margin: 0;
+    max-width: 36ch;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
 #summary-btn {
     background: var(--bg-input);
     border: 1px solid var(--border);

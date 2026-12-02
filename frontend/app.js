@@ -420,6 +420,32 @@ window.fetch = (url, opts = {}) => {
     return _nimmOrigFetch(url, opts);
 };
 
+// ── Masque de la conversation, choisi près de la zone de saisie ──
+// Le masque vivait dans le panneau des réglages ; la question « avec qui je
+// parle » se pose au moment d'écrire, donc le choix est là. Sur un fil ouvert,
+// il change le masque DU FIL ; sur une page neuve, il décide du masque du fil
+// qui naîtra au premier message.
+let _masquesInputCharges = false;
+
+async function _chargerMasquesInput() {
+    const sel = document.getElementById('input-mask-select');
+    if (!sel) return;
+    let masks = [];
+    try { masks = await fetch('/api/masks').then(r => r.json()); } catch (e) { masks = []; }
+    const garde = sel.value;
+    sel.innerHTML = (masks || [])
+            .map(m => '<option value="' + m.id + '">' + m.label + '</option>')
+            .join('')
+        + '<option value="__potards__">🎛️ Potards</option>';
+    _masquesInputCharges = true;
+    if (garde) sel.value = garde;
+}
+
+function _masqueChoisi() {
+    const sel = document.getElementById('input-mask-select');
+    return sel ? sel.value : '';
+}
+
 // ── Badge « qui je suis » dans la barre du haut ──
 function _majBadgeProfil() {
     const el = document.getElementById('profil-badge');
@@ -1624,25 +1650,10 @@ async function init() {
 
     await loadThreads();
 
-    // Créer un fil par défaut si aucun
-    if (threads.length === 0) {
-        await fetch('/api/threads', {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ name: 'Conversation générale', mode: 'chat' })
-        });
-        await loadThreads();
-    }
-
-    if (threads.length === 0) return;
-
-    // Reprendre le dernier fil consulté
-    const lastThreadId = localStorage.getItem('last-thread-id');
-    const target = (lastThreadId && threads.find(t => t.thread_id === lastThreadId))
-        ? lastThreadId
-        : threads[0].thread_id;
-
-    await selectThread(target);
+    // PAGE NEUVE AU LANCEMENT — plus de reprise automatique du dernier fil.
+    // On arrive comme dans un nouveau fil vierge ; les conversations restent
+    // accessibles dans la sidebar, et le premier message crée le fil.
+    await _afficherPageNeuve();
     loadSettingsIntoUI();
     setupUpload();
     setupQuote();
@@ -2055,6 +2066,50 @@ function renderSidebar() {
 
 }
 
+// ── Page neuve : ni fil ni onglet ouvert, comme un nouveau fil vierge ──
+// Demandé par Laurent : on ne veut plus être replongé d'office dans le dernier
+// fil consulté. On choisit son fil dans la liste si on veut y retourner.
+async function _afficherPageNeuve() {
+    currentThreadId = null;
+    currentTabId    = null;
+    localStorage.removeItem('last-tab-id');
+    _ghostMode = false;
+
+    renderSidebar();
+    renderTabsBar();
+    _updateMaskIndicator(null);
+
+    const zone = document.getElementById('messages');
+    if (zone) {
+        zone.innerHTML = '';
+        const accueil = document.createElement('div');
+        accueil.className = 'accueil-vierge';
+        const emoji = document.createElement('div');
+        emoji.className = 'accueil-emoji';
+        emoji.setAttribute('aria-hidden', 'true');
+        emoji.textContent = '🥨';
+        const titre = document.createElement('p');
+        titre.className = 'accueil-titre';
+        titre.textContent = 'Nouvelle conversation';
+        const aide = document.createElement('p');
+        aide.className = 'accueil-aide';
+        aide.textContent = 'Choisis le masque sous la zone de saisie, puis écris. '
+                         + 'Tes anciens fils sont dans la liste, à gauche.';
+        accueil.appendChild(emoji);
+        accueil.appendChild(titre);
+        accueil.appendChild(aide);
+        zone.appendChild(accueil);
+    }
+
+    await _chargerMasquesInput();
+    const sel = document.getElementById('input-mask-select');
+    if (sel) {
+        const dernier = localStorage.getItem('nimm-mask-prochain-fil');
+        if (dernier && [...sel.options].some(o => o.value === dernier)) sel.value = dernier;
+    }
+    document.getElementById('user-input')?.focus();
+}
+
 async function selectThread(threadId) {
     if (threadId !== currentThreadId) _purgeVibeDocs();
     currentThreadId = threadId;
@@ -2073,6 +2128,15 @@ async function selectThread(threadId) {
     _updateMaskIndicator(thread);
     await _loadGhostMode(threadId);
     await _loadAgentMode(threadId);
+
+    // Le sélecteur près de la saisie montre le masque DE CE FIL.
+    if (!_masquesInputCharges) await _chargerMasquesInput();
+    const _selMask = document.getElementById('input-mask-select');
+    if (_selMask && thread) {
+        _selMask.value = (thread.personality_mode === 'potards')
+            ? '__potards__'
+            : (thread.mask_id || _selMask.value);
+    }
 
     // Focus sur la zone de saisie après chargement du fil
     document.getElementById('user-input')?.focus();
@@ -2098,7 +2162,10 @@ async function promptNewThreadModal() {
     ]);
     const sel = document.getElementById('new-thread-mask-select');
     sel.innerHTML = masks.map(m => `<option value="${m.id}">${m.label}</option>`).join('');
-    const activeMask = document.getElementById('mask-select')?.value;
+    const _choixInput = _masqueChoisi();
+    const activeMask = (_choixInput && _choixInput !== '__potards__')
+        ? _choixInput
+        : document.getElementById('mask-select')?.value;
     if (activeMask) sel.value = activeMask;
 
     // Un masque déclarant ghost:true impose la confidentialité — la case le
@@ -5029,7 +5096,12 @@ async function sendMessage() {
 
     let conversationId = currentTabId || currentThreadId;
     if (!conversationId) {
-        await createThread('💬 Nouveau fil');
+        // Page neuve : le fil naît au premier message, avec le masque choisi
+        // dans le sélecteur posé près de la zone de saisie.
+        const _m = _masqueChoisi();
+        await createThread('💬 Nouveau fil',
+                           (_m && _m !== '__potards__') ? _m : null,
+                           _m === '__potards__' ? 'potards' : 'mask');
         conversationId = currentTabId || currentThreadId;
         if (!conversationId) return;
     }
@@ -6131,6 +6203,37 @@ document.getElementById('mask-select')?.addEventListener('change', async (e) => 
     _autoSaveFlash(e.target);
 });
 
+// Sélecteur de masque près de la saisie : sur un fil ouvert il change le masque
+// DE CE FIL ; sur une page neuve il décide du masque du fil qui naîtra.
+document.getElementById('input-mask-select')?.addEventListener('change', async (e) => {
+    const valeur = e.target.value;
+    const mode   = valeur === '__potards__' ? 'potards' : 'mask';
+    const maskId = valeur === '__potards__' ? '' : valeur;
+    if (!currentThreadId) {
+        localStorage.setItem('nimm-mask-prochain-fil', valeur);
+        _nimm_toast && _nimm_toast('Ce masque sera utilisé pour le nouveau fil.', 'ok');
+        return;
+    }
+    try {
+        const r = await fetch('/api/threads/' + currentThreadId + '/mask', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ mask_id: maskId, personality_mode: mode })
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const t = threads.find(x => x.thread_id === currentThreadId);
+        if (t) { t.mask_id = maskId; t.personality_mode = mode; }
+        renderSidebar();
+        _nimm_toast && _nimm_toast('Masque changé pour ce fil.', 'ok');
+        if (mode === 'mask' && maskId === 'ariston'
+                && typeof openAristonTirageModal === 'function') {
+            await openAristonTirageModal(currentThreadId);
+        }
+    } catch (err) {
+        _nimm_toast && _nimm_toast('Changement de masque impossible.', 'error');
+    }
+});
+
 // ══════════════════════════════════════════
 // POTARDS — mode personnalité par curseurs
 // ══════════════════════════════════════════
@@ -6323,7 +6426,8 @@ async function _initPotards() {
                 _maskCache[mask.id] = mask.label;
                 // Ajoute le nouveau masque aux listes déroulantes sans recharger la page.
                 [document.getElementById('mask-select'),
-                 document.getElementById('new-thread-mask-select')].forEach(sel => {
+                 document.getElementById('new-thread-mask-select'),
+                 document.getElementById('input-mask-select')].forEach(sel => {
                     if (!sel) return;
                     if (![...sel.options].some(o => o.value === mask.id)) {
                         const opt = document.createElement('option');

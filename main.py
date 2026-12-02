@@ -977,6 +977,25 @@ async def set_thread_mode(thread_id: str, mode: str):
     return {"status": "ok"}
 
 
+class ThreadMask(BaseModel):
+    mask_id: str = ''
+    personality_mode: str = 'mask'
+
+@app.post("/api/threads/{thread_id}/mask")
+async def set_thread_mask_route(thread_id: str, req: ThreadMask):
+    """Change le masque d'un fil EXISTANT.
+
+    Le masque était figé à la création du fil ; il devient modifiable, parce que
+    l'interface propose « avec qui tu veux parler » près de la zone de saisie.
+    Les messages suivants utilisent le nouveau masque (load_settings lit le fil).
+    """
+    if not get_thread(thread_id):
+        raise HTTPException(404, "Fil introuvable.")
+    mode = 'potards' if req.personality_mode == 'potards' else 'mask'
+    set_thread_mask(thread_id, req.mask_id if mode == 'mask' else '', mode)
+    return {"status": "ok", "mask_id": req.mask_id, "personality_mode": mode}
+
+
 # ══════════════════════════════════════════
 # MODE FANTÔME — désactive la mémoire par fil
 # ══════════════════════════════════════════

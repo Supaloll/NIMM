@@ -159,6 +159,12 @@
                             <input type="file" id="vibe-doc-input" accept=".pdf,.txt,.md,.csv,.py,.json,.docx,image/*" style="display:none" aria-hidden="true">
                         </div>
                     </div>
+                    <!-- Avec qui je parle : le masque du fil (ou du prochain fil).
+                         Posé près de la zone de saisie, là où la question se pose. -->
+                    <select id="input-mask-select" aria-label="Masque de la conversation"
+                            title="Avec qui veux-tu parler ?">
+                        <option value="">🎭 …</option>
+                    </select>
 <button id="summary-btn" hidden title="Résumer ce fil" aria-label="Résumer la conversation">📋</button>
                     <div id="agent-mode-selector" style="display:inline-flex;gap:2px;border:1px solid var(--border);border-radius:8px;overflow:hidden;vertical-align:middle" role="group" aria-label="Mode agent">
                         <button id="agent-btn-none"   class="agent-mode-btn agent-mode-active" data-mode="" aria-pressed="true"  title="Conversation standard" aria-label="Mode standard">&#x1F5E8;</button>
