@@ -5099,7 +5099,10 @@ async def _worker_process_user(user_id: str) -> int:
             print(f"[WORKER] 🧠 [{user_id}] Fil {thread_id[:8]}… → {count} souvenir(s)")
 
     from core.database import purge_episodic_memories
-    purged = purge_episodic_memories()
+    # Les prédicats à régime figé (enfant, date_naissance, diplome…) ne doivent
+    # jamais être purgés, même si un ancien modèle les a étiquetés « episodique ».
+    from modules.memory import PREDICATS_REGIME_FIGE
+    purged = purge_episodic_memories(sorted(PREDICATS_REGIME_FIGE))
     if purged > 0:
         print(f"[WORKER] 🗑️ [{user_id}] {purged} souvenir(s) episodique(s) expire(s) supprime(s).")
 

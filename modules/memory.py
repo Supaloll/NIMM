@@ -372,17 +372,16 @@ SIGNAUX_CORRECTION = (
     "on s'est séparé", "on divorce", "on s'est marié",
 )
 
-# ── Taux de décroissance par catégorie (% par 24h) ──
-DECAY_RATES = {
-    'famille':    0.0,
-    'sante':      0.0,
-    'croyances':  0.0,
-    'profession': 0.005,
-    'loisirs':    0.005,
-    'projets':    0.015,
-    'quotidien':  0.010,
-    'etudes':     0.010,
-    'amities':    0.005,
+# ── Taux de décroissance par RÉGIME (% par 24h) — phase 2 du 02/12/2026 ──
+# L'oubli suit la nature du fait, plus son domaine de rangement : une grippe et
+# un diabète sont tous deux en « santé », mais l'un s'efface et l'autre non.
+# Barème doux retenu avec Laurent sur mesure : 0 fiche supprimée au démarrage,
+# 43 poids ajustés, et les diplômes/domiciles mal rangés en « quotidien »
+# remontent au lieu de s'effacer.
+DECAY_PAR_REGIME = {
+    'permanent':  0.0,      # jamais oublié
+    'persistant': 0.003,    # 0,3 %/jour — diplôme, loisir, projet, domicile
+    'episodique': 0.010,    # 1 %/jour   — anecdote, épisode, événement
 }
 POIDS_PERMANENT_SEUIL    = 2.5
 REPETITIONS_PERMANENT_SEUIL = 3
@@ -929,11 +928,16 @@ RENFORCEMENT = {
 }
 
 def effective_poids(m: dict) -> float:
-    """Calcule le poids effectif d'un souvenir selon la décroissance."""
-    if m.get('type_temporal') == 'permanent':
+    """Poids effectif d'un souvenir : c'est le RÉGIME qui gouverne l'oubli.
+
+    Le régime est relu via normalize_regime() plutôt que lu brut : une valeur
+    inventée par un ancien modèle (« futur », « present », « passe ») et un
+    prédicat structurel mal étiqueté sont corrigés à la lecture, sans migration.
+    """
+    regime = normalize_regime(m.get('type_temporal'), m.get('predicat'))
+    if regime == 'permanent':
         return float(m.get('poids', 1.0))
-    categorie = m.get('categorie', 'quotidien')
-    rate = DECAY_RATES.get(categorie, 0.005)
+    rate = DECAY_PAR_REGIME.get(regime, DECAY_PAR_REGIME['persistant'])
     if rate == 0.0:
         return float(m.get('poids', 1.0))
     try:
@@ -1223,7 +1227,8 @@ def recall(query: str, limit: int = 20) -> list:
 
     for m in memories:
         ep = effective_poids(m)
-        is_permanent = m.get('type_temporal') == 'permanent'
+        is_permanent = normalize_regime(m.get('type_temporal'),
+                                        m.get('predicat')) == 'permanent'
 
         if ep < POIDS_RECALL_MIN and not is_permanent:
             continue
@@ -1718,12 +1723,9 @@ def apply_decay_on_startup(user_id: str = None) -> int:
     try:
         for m in get_all_memory():
             # Permanents et souvenirs consolidés : immunisés
-            if m.get('type_temporal') == 'permanent':
+            if normalize_regime(m.get('type_temporal'), m.get('predicat')) == 'permanent':
                 continue
             if float(m.get('poids', 1.0)) >= POIDS_PERMANENT_SEUIL:
-                continue
-            # Catégories sans décroissance (famille / santé / croyances)
-            if DECAY_RATES.get(m.get('categorie', 'quotidien'), 0.005) == 0.0:
                 continue
 
             if effective_poids(m) < POIDS_RECALL_MIN:

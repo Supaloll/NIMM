@@ -140,6 +140,33 @@ def test_plancher_de_durabilite():
     print("OK  plancher de durabilité (un achat n'est pas un épisode)")
 
 
+def test_decroissance_par_regime():
+    """C'est le RÉGIME qui gouverne l'oubli, plus le domaine de rangement."""
+    from datetime import datetime, timedelta
+    il_y_a = (datetime.now() - timedelta(days=100)).isoformat()
+
+    def fiche(predicat, regime, categorie):
+        return {'sujet': 'Test', 'predicat': predicat, 'objet': 'x',
+                'categorie': categorie, 'type_temporal': regime,
+                'timestamp': il_y_a, 'poids': 1.0}
+
+    # Un fait permanent ne bouge pas
+    assert mem.effective_poids(fiche('enfant', 'permanent', 'famille')) == 1.0
+    # Même domaine « sante », deux régimes, deux destins : la grippe et le diabète
+    epi = mem.effective_poids(fiche('probleme_sante', 'episodique', 'sante'))
+    per = mem.effective_poids(fiche('probleme_sante', 'persistant', 'sante'))
+    assert epi < per < 1.0, (epi, per)
+    # Un prédicat structurel mal étiqueté est corrigé à la lecture, sans migration
+    assert mem.effective_poids(fiche('date_naissance', 'episodique', 'quotidien')) == 1.0
+    # Un régime inventé est ramené avant le calcul
+    assert (mem.effective_poids(fiche('reve', 'futur', 'quotidien'))
+            == mem.effective_poids(fiche('reve', 'persistant', 'quotidien')))
+    # Le barème est bien celui retenu avec Laurent (doux)
+    assert mem.DECAY_PAR_REGIME == {'permanent': 0.0, 'persistant': 0.003,
+                                    'episodique': 0.010}
+    print("OK  décroissance par régime (grippe ≠ diabète), corrections à la lecture")
+
+
 def main():
     print("\n=== TEST ONTOLOGIE MEMOIRE (hors-ligne) ===\n")
     test_domaines_coherents()
@@ -149,6 +176,7 @@ def main():
     test_regimes_inventes_ramenes()
     test_regime_fige_pour_les_faits_structurels()
     test_plancher_de_durabilite()
+    test_decroissance_par_regime()
     test_gabarits_demandent_la_liste()
     print("\nTous les tests passent.\n")
 

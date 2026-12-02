@@ -41,7 +41,7 @@ def _patches(extraction, marques):
         patch.object(db, 'get_threads_with_unprocessed', lambda: ['fil-test']),
         patch.object(db, 'get_unprocessed_message_ids', lambda tid: [11, 12]),
         patch.object(db, 'mark_messages_processed', _fake_mark),
-        patch.object(db, 'purge_episodic_memories', lambda: 0),
+        patch.object(db, 'purge_episodic_memories', lambda *a, **k: 0),
         patch.object(db, 'purge_web_references', lambda: 0),
         patch.object(hub, 'get_messages', lambda tid, limit=80: MESSAGES),
         patch.object(hub, 'load_settings', lambda tid=None: {'provider': 'deepseek',

@@ -2915,27 +2915,40 @@ def delete_memory(key: str):
     conn.commit()
     conn.close()
 
-def purge_episodic_memories() -> int:
+def purge_episodic_memories(exclure_predicats: list = None) -> int:
     """
     Supprime les souvenirs episodiques non renforces selon leur profondeur :
     - profondeur >= 4 : expire apres 7 jours
     - profondeur 3    : expire apres 30 jours
     Seuls les triplets avec repetitions <= 1 sont concernes.
+
+    `exclure_predicats` : prédicats dont le régime est FIGÉ en permanent
+    (enfant, date_naissance, diplome…). Sans cette exclusion, un fait structurel
+    mal étiqueté « episodique » par un ancien modèle était purgé — la purge lit
+    la colonne brute, alors que tout le reste de la mémoire relit le régime via
+    normalize_regime(). L'appelant (hub) fournit la liste, database.py ne peut
+    pas importer modules.memory sans créer de cycle.
     """
     from datetime import datetime, timedelta
     conn = get_conn()
     now = datetime.now()
     cutoff_7  = (now - timedelta(days=7)).isoformat()
     cutoff_30 = (now - timedelta(days=30)).isoformat()
+    clause = ''
+    params = [cutoff_7, cutoff_30]
+    if exclure_predicats:
+        placeholders = ','.join('?' * len(exclure_predicats))
+        clause = f' AND predicat NOT IN ({placeholders})'
+        params += list(exclure_predicats)
     cur = conn.execute(
-        """DELETE FROM memory
+        f"""DELETE FROM memory
            WHERE type_temporal = 'episodique'
            AND repetitions <= 1
            AND (
                (profondeur >= 4 AND timestamp < ?)
             OR (profondeur = 3  AND timestamp < ?)
-           )""",
-        (cutoff_7, cutoff_30)
+           ){clause}""",
+        params
     )
     deleted = cur.rowcount
     conn.commit()
