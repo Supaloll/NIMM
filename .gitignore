@@ -203,11 +203,17 @@ data/nimm.db-wal
 data/nimm_*.db
 data/nimm_*.db-shm
 data/nimm_*.db-wal
-data/nimm_*.db.bak-*
+data/nimm_*.db.bak*
+# ...couvre les deux formes de sauvegarde (bak-AAAAMMJJ et bak_avant_<quoi>_<date>) :
+# la ligne d'origine n'ignorait que le tiret, donc les copies datées écrites par
+# l'assistant apparaissaient comme fichiers à publier (constaté le 02/12/2026).
 data/nimm_global.json
 data/users.json
 data/.nimm_unlock_secret
 data/.nimm_api_keyfile
+
+# Sauvegardes de gabarits de prompt (copies datées avant modification)
+data/prompts/*.bak_*
 
 # Espaces de travail CoaNIMM (générés par fil, données utilisateur)
 data/coanimm_workspace/

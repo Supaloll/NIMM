@@ -90,11 +90,34 @@ PIPER_DIR     = BASE_DIR / 'piper_voices'
 
 def _clean_text(text: str) -> str:
     """Nettoie le texte avant synthèse — retire markdown, tags %%, balises HTML, didascalies."""
-    # Supprimer les émojis (plans Unicode supplémentaires + symboles courants)
-    import re as _re
-    text = _re.sub(r'[\U00010000-\U0010ffff]', '', text)  # émojis Supplementary planes
-    text = _re.sub(r'[\u2600-\u27BF\u2B00-\u2BFF\u3000-\u303F]', '', text)  # symboles misc
-    text = _re.sub(r'[\uFE00-\uFE0F\u200D\uFEFF]', '', text)  # variation selectors, ZWJ
+    # Émojis — le TTS les lisait parfois à voix haute. La première version ne
+    # couvrait que les plans supplémentaires, U+2600-27BF et U+2B00-2BFF : tout
+    # le bloc « symboles » arrivait intact au moteur (sablier U+23F3, montre
+    # U+231A, réveil U+23F0, triangle U+25B6, carré U+25AA, info U+2139, plus
+    # les signes U+2122 et U+00A9), et une touche de clavier laissait un chiffre
+    # orphelin dans la phrase. Plages reprises de Unicode emoji-data, pour ne
+    # plus dépendre du hasard.
+    # 1) Touches de clavier (chiffre ou dièse + U+FE0F + U+20E3) : l'émoji EST la
+    #    touche — on retire aussi le caractère de base, sinon il reste un « un »
+    #    orphelin.
+    text = re.sub(r'[0-9#*]\uFE0F?\u20E3', '', text)
+    # 2) Plans supplémentaires : tous les émojis récents (sourires, drapeaux, pictos)
+    text = re.sub(r'[\U00010000-\U0010ffff]', '', text)
+    # 3) Plan de base : plages emoji officielles
+    text = re.sub(
+        r'[\u00A9\u00AE\u203C\u2049\u2122\u2139'
+        r'\u2194-\u2199\u21A9-\u21AA'
+        r'\u231A\u231B\u2328\u23CF\u23E9-\u23F3\u23F8-\u23FA'
+        r'\u24C2\u25AA\u25AB\u25B6\u25C0\u25FB-\u25FE'
+        r'\u2600-\u27BF\u2934\u2935\u2B00-\u2BFF'
+        r'\u3000-\u303F\u3297\u3299]',
+        '', text)
+    # 4) Sélecteurs de variante, ZWJ, marques combinantes (cœur = U+2764 U+FE0F)
+    text = re.sub(r'[\uFE00-\uFE0F\u20E3\u200D\uFEFF]', '', text)
+    # 5) Un émoji retiré laisse « mot , suite » : on recolle la ponctuation.
+    #    Restreint à la virgule et au point : en français, l'espace AVANT ; : ! ?
+    #    est correct et doit rester.
+    text = re.sub(r'\s+([,.])', r'\1', text)
     import unicodedata
     # Normalisation NFC
     text = unicodedata.normalize('NFC', text)
@@ -962,6 +985,12 @@ def synthesize_voxtral(text: str, mistral_voice_id: str, api_key: str = '') -> O
     if not api_key:
         raise RuntimeError("Clé API Mistral non configurée — impossible d'utiliser Voxtral TTS.")
 
+    # Nettoyage commun (émojis, markdown, tags) : ce moteur l'ignorait, et un
+    # émoji partait tel quel chez l'API, qui le lisait.
+    text = _clean_text(text)
+    if not text:
+        return None
+
     body = json.dumps({
         'model': 'voxtral-mini-tts-2603',
         'voice_id': mistral_voice_id,
@@ -1036,6 +1065,12 @@ def synthesize_mistral_speech(
             api_key = ''
     if not api_key:
         raise RuntimeError('Cle API Mistral non configuree.')
+
+    # Nettoyage commun (émojis, markdown, tags) — ce moteur l'ignorait aussi.
+    text = _clean_text(text)
+    if not text:
+        return None
+
     payload: dict = {
         'input': text,
         'model': 'voxtral-mini-tts-2603',

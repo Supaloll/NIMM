@@ -4954,7 +4954,9 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
     Extrait les faits mémorisables avec détection de registre (5 valeurs).
     La confiance est attribuée de manière déterministe par le hub selon le registre.
     Le curseur utilisateur (large/normal/strict) filtre les registres autorisés.
-    Retourne le nombre de souvenirs traités (nouveaux + renforcés).
+    Retourne le nombre de souvenirs traités (nouveaux + renforcés), ou -1 en cas
+    d'échec technique — l'appelant ne doit alors PAS marquer les messages comme
+    traités, sinon les faits sont perdus sans trace.
     """
     if not messages:
         return 0
@@ -5041,8 +5043,11 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
         return stored
 
     except Exception as e:
+        # -1 = échec technique, à distinguer de 0 = « rien à retenir ».
+        # L'appelant ne doit alors PAS marquer les messages comme traités,
+        # sinon le fait est perdu définitivement (panne silencieuse d'août 2026).
         print(f"[HUB] ⚠️ Erreur passe mémoire v2 : {e}")
-        return 0
+        return -1
 
 
 async def memorize_thread(thread_id: str, settings: dict) -> int:
@@ -5055,6 +5060,11 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
     unprocessed_ids = get_unprocessed_message_ids(thread_id)
     messages = get_messages(thread_id, limit=200)
     count = await extract_memories_from_window(messages, settings)
+    if count < 0:
+        # Échec technique : on ne marque RIEN comme traité — le worker
+        # réexaminera ces messages au cycle suivant.
+        print("[HUB] ⚠️ memorize_thread : extraction en échec — messages conservés pour réessai.")
+        return 0
     if unprocessed_ids:
         mark_messages_processed(unprocessed_ids)
         print(f"[HUB] 🧠 memorize_thread → {len(unprocessed_ids)} message(s) marqué(s) traités.")
@@ -5065,8 +5075,9 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
 # WORKER MÉMOIRE — extraction asynchrone
 # ══════════════════════════════════════════
 
-async def _worker_process_user(user_id: str):
-    """Traite tous les fils non-traités pour un utilisateur donné."""
+async def _worker_process_user(user_id: str) -> int:
+    """Traite tous les fils non-traités pour un utilisateur donné.
+    Retourne le nombre de fils dont l'extraction a échoué (0 = cycle sain)."""
     from core.database import (
         get_threads_with_unprocessed, get_unprocessed_message_ids,
         mark_messages_processed, set_user_context,
@@ -5074,6 +5085,7 @@ async def _worker_process_user(user_id: str):
     set_user_context(user_id)
     thread_ids = get_threads_with_unprocessed()
     total_stored = 0
+    errors = 0
     for thread_id in thread_ids:
         unprocessed_ids = get_unprocessed_message_ids(thread_id)
         if not unprocessed_ids:
@@ -5093,6 +5105,14 @@ async def _worker_process_user(user_id: str):
             mark_messages_processed(unprocessed_ids)
             continue
         count = await extract_memories_from_window(messages, settings)
+        if count < 0:
+            # Échec technique : NE PAS marquer traités. C'est l'erreur qui a
+            # rendu muette la panne d'août 2026 (prompt inadapté → 0 extrait,
+            # messages consommés quand même → faits perdus sans trace).
+            errors += 1
+            print(f"[WORKER] ⚠️ [{user_id}] Fil {thread_id[:8]}… : extraction en "
+                  f"échec — messages conservés, nouvel essai au prochain cycle.")
+            continue
         mark_messages_processed(unprocessed_ids)
         if count > 0:
             total_stored += count
@@ -5128,6 +5148,8 @@ async def _worker_process_user(user_id: str):
     except Exception as e:
         print(f"[WORKER] ⚠️ [{user_id}] Purge références web : {e}")
 
+    return errors
+
 
 _worker_running: bool = False
 
@@ -5136,6 +5158,8 @@ async def memory_worker():
     Worker async — tourne en arrière-plan toutes les 30s.
     Itère sur tous les profils. Écrivain unique → zéro doublon.
     Garde anti-chevauchement : si le cycle précédent est encore actif, le suivant est skippé.
+    Si un fil a échoué, le cycle suivant attend 5 min au lieu de 30 s : on ne
+    martèle pas l'API en boucle et le journal laisse le temps de lire l'erreur.
     """
     global _worker_running
     await asyncio.sleep(10)
@@ -5144,14 +5168,21 @@ async def memory_worker():
     while True:
         if not _worker_running:
             _worker_running = True
+            errors = 0
             try:
                 from core.database import get_all_users
                 for _u in get_all_users():
-                    await _worker_process_user(_u['id'])
+                    errors += await _worker_process_user(_u['id'])
             except Exception as e:
                 print(f"[WORKER] ⚠️ Erreur cycle : {e}")
+                errors += 1
             finally:
                 _worker_running = False
+            if errors:
+                print(f"[WORKER] ⏳ {errors} fil(s) en echec d'extraction — "
+                      f"prochain cycle dans 5 min.")
+                await asyncio.sleep(300)
+                continue
         else:
             print("[WORKER] ⏭️ Cycle précédent encore actif — skippé.")
         await asyncio.sleep(30)

@@ -62,6 +62,35 @@ def test_prompt_memoire_repli_minimal():
     print("OK  provider inconnu → repli sur memoire_default.txt")
 
 
+def test_tous_les_gabarits_au_format_json():
+    """Tout gabarit chargé par _load_memoire_prompt_template doit demander du JSON.
+
+    Panne d'août 2026 : memoire_deepseek.txt était resté au format %%MEM%%, que le
+    parseur ne sait plus lire → extraction à zéro pendant trois mois, sans bruit.
+    """
+    dossier = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        'data', 'prompts')
+    gabarits = [f for f in os.listdir(dossier)
+                if f.startswith('memoire_') and f.endswith('.txt')]
+    assert gabarits, "aucun gabarit memoire_*.txt trouvé"
+    for nom in sorted(gabarits):
+        with open(os.path.join(dossier, nom), 'r', encoding='utf-8') as f:
+            contenu = f.read()
+        assert '%%MEM' not in contenu, f"{nom} utilise encore le format %%MEM%% (illisible)"
+        assert 'registre' in contenu, f"{nom} ne demande pas le champ 'registre' du JSON v2"
+        assert '{{CONV_TEXT}}' in contenu, f"{nom} n'insère pas {{CONV_TEXT}}"
+    print(f"OK  {len(gabarits)} gabarits au format JSON v2")
+
+
+def test_gabarit_deepseek_charge_le_json():
+    """Le fournisseur réellement routé (deepseek) doit charger un gabarit JSON."""
+    template = hub._load_memoire_prompt_template('deepseek', 'deepseek-flash')
+    assert '%%MEM' not in template, "le gabarit deepseek demande encore %%MEM%%"
+    assert 'registre' in template
+    print("OK  deepseek/deepseek-flash → gabarit JSON")
+
+
 def main():
     print("\n=== TEST ROUTAGE PAR TÂCHE (hors-ligne) ===\n")
     test_fallback_sur_chat()
@@ -69,6 +98,8 @@ def main():
     test_mode_local_force_ollama()
     test_prompt_memoire_default()
     test_prompt_memoire_repli_minimal()
+    test_tous_les_gabarits_au_format_json()
+    test_gabarit_deepseek_charge_le_json()
     print("\nTous les tests passent.\n")
 
 
