@@ -48,6 +48,12 @@
             <img src="/static/bretzel.png" alt="" class="header-logo">
             <span>NIMM</span>
         </div>
+        <!-- Badge « qui je suis » : toujours visible, cliquer ouvre le sélecteur de
+             profil. Le nom n'est affiché que sur écran large (CSS) ; l'emoji seul
+             reste lisible sur téléphone, et l'aria-label porte le nom complet. -->
+        <button id="profil-badge" title="Profil actif" aria-label="Profil actif">
+            <span aria-hidden="true">👤</span><span class="profil-badge-nom"></span>
+        </button>
         <!-- Bouton titre fil — mobile uniquement -->
         <button id="mobile-thread-btn" class="hidden" aria-label="Voir les onglets du fil">
             <span id="mobile-thread-label" aria-hidden="true">💬 …</span>

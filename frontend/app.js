@@ -404,17 +404,34 @@ let _selectedVoice  = localStorage.getItem('nimm-voice') || 'ff_siwis';
 let _autoTTS        = localStorage.getItem('nimm-autotts') === 'true';
 let _currentUserId  = localStorage.getItem('nimm-user-id') || '';
 let _unlockTokens   = {};   // userId -> jeton de session (memoire seule, non persiste)
+let _deviceToken    = localStorage.getItem('nimm-device-token') || '';
+let _deviceUser     = '';   // profil auquel CET appareil est lie (appareil de confiance)
 
-// ── Intercepteur fetch — injecte X-User-ID (+ jeton de session) sur tous les appels /api ──
+// ── Intercepteur fetch — injecte X-User-ID (+ jetons) sur tous les appels /api ──
 const _nimmOrigFetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => {
-    if (typeof url === 'string' && url.startsWith('/api') && _currentUserId) {
-        const _h = { 'X-User-ID': _currentUserId, ...(opts.headers || {}) };
+    if (typeof url === 'string' && url.startsWith('/api') && (_currentUserId || _deviceToken)) {
+        const _h = { ...(opts.headers || {}) };
+        if (_currentUserId) _h['X-User-ID'] = _currentUserId;
         if (_unlockTokens[_currentUserId]) _h['X-Unlock-Token'] = _unlockTokens[_currentUserId];
+        if (_deviceToken) _h['X-Device-Token'] = _deviceToken;
         opts = { ...opts, headers: _h };
     }
     return _nimmOrigFetch(url, opts);
 };
+
+// ── Badge « qui je suis » dans la barre du haut ──
+function _majBadgeProfil() {
+    const el = document.getElementById('profil-badge');
+    if (!el) return;
+    const emoji = localStorage.getItem('nimm-user-emoji') || '👤';
+    const nom   = localStorage.getItem('nimm-user-name') || _currentUserId || 'Profil';
+    el.innerHTML = '<span aria-hidden="true">' + emoji + '</span>'
+                 + '<span class="profil-badge-nom"></span>';
+    el.querySelector('.profil-badge-nom').textContent = nom;
+    el.title = 'Profil : ' + nom + ' — cliquer pour changer';
+    el.setAttribute('aria-label', 'Profil actif : ' + nom + '. Changer de profil');
+}
 
 // ── Modale PIN — pavé numérique thémé (remplace window.prompt) ──
 const _pinModal = {
@@ -550,8 +567,20 @@ const _pinModal = {
 };
 
 // ── Verrou de session : deverrouille un profil a PIN avant d'ecrire (anti-pollution memoire) ──
+function _nomAppareil() {
+    const ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/.test(ua)) return 'iPhone';
+    if (/Android/.test(ua))         return 'Telephone Android';
+    if (/Windows/.test(ua))         return 'PC Windows';
+    if (/Mac OS X/.test(ua))        return 'Mac';
+    if (/Linux/.test(ua))           return 'Linux';
+    return 'Navigateur';
+}
+
 async function _ensureUnlocked(userId) {
     if (!userId || _unlockTokens[userId]) return true;
+    // Appareil de confiance : ce PC est déjà celui de ce profil, PIN inutile.
+    if (_deviceToken && _deviceUser === userId) return true;
     let hasPin = false;
     try {
         const users = await fetch('/api/users').then(r => r.json());
@@ -569,10 +598,23 @@ async function _ensureUnlocked(userId) {
                 try {
                     const r = await fetch('/api/users/' + encodeURIComponent(userId) + '/unlock', {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ pin })
+                        // memoriser : cet appareil devient celui de ce profil, et
+                        // l'ancien jeton de cette machine est révoqué côté serveur.
+                        body: JSON.stringify({ pin, memoriser: true, appareil: _nomAppareil() })
                     });
                     if (!r.ok) return 'PIN incorrect.';
-                    _unlockTokens[userId] = (await r.json()).token;
+                    const d = await r.json();
+                    _unlockTokens[userId] = d.token;
+                    if (d.device_token) {
+                        _deviceToken = d.device_token;
+                        _deviceUser  = userId;
+                        localStorage.setItem('nimm-device-token', d.device_token);
+                        if (d.device && d.device.id) {
+                            localStorage.setItem('nimm-device-id', d.device.id);
+                        }
+                        _nimm_toast && _nimm_toast(
+                            'Appareil mémorisé : plus de code au prochain lancement.', 'ok');
+                    }
                     resolve(true);
                     return true;
                 } catch (e) {
@@ -916,6 +958,7 @@ async function _selectUser(user, switchMode = false) {
     localStorage.setItem('nimm-user-id',    user.id);
     localStorage.setItem('nimm-user-name',  user.name);
     localStorage.setItem('nimm-user-emoji', user.emoji || '👤');
+    _majBadgeProfil();
     // Si cet utilisateur n'est pas encore admin et qu'il est le seul → le passer admin
     if (!user.admin) {
         const allUsers = await fetch('/api/users').then(r => r.json()).catch(() => []);
@@ -1005,16 +1048,46 @@ async function _setUserTs(userId) {
     } catch (e) { window.alert('Opération impossible.'); }
 }
 
+async function _oublierAppareil(deviceId) {
+    if (!confirm('Oublier cet appareil ? Le code PIN sera redemandé à son prochain lancement.')) return;
+    try {
+        await fetch('/api/session/appareils/' + encodeURIComponent(deviceId), { method: 'DELETE' });
+        // Si c'est CET appareil, on oublie aussi le jeton et le profil mémorisé.
+        if (localStorage.getItem('nimm-device-id') === deviceId) {
+            localStorage.removeItem('nimm-device-token');
+            localStorage.removeItem('nimm-device-id');
+            _deviceToken = '';
+            _deviceUser  = '';
+        }
+        _nimm_toast && _nimm_toast('Appareil oublié.', 'ok');
+        _loadUsersTab();
+    } catch (e) { _nimm_toast && _nimm_toast('Opération impossible.', 'error'); }
+}
+
+async function _oublierTousAppareils() {
+    if (!confirm('Oublier TOUS les appareils de confiance ? Chacun redemandera le code PIN.')) return;
+    try {
+        await fetch('/api/session/appareils', { method: 'DELETE' });
+        localStorage.removeItem('nimm-device-token');
+        localStorage.removeItem('nimm-device-id');
+        _deviceToken = '';
+        _deviceUser  = '';
+        _nimm_toast && _nimm_toast('Appareils oubliés.', 'ok');
+        _loadUsersTab();
+    } catch (e) { _nimm_toast && _nimm_toast('Opération impossible.', 'error'); }
+}
+
 async function _loadUsersTab() {
     const wrap = document.getElementById('users-tab-content');
     if (!wrap) return;
     wrap.innerHTML = '<div style="color:var(--text-muted);font-size:0.85rem">Chargement…</div>';
 
-    const [users, serverMode, globalKeys, extKeys] = await Promise.all([
+    const [users, serverMode, globalKeys, extKeys, appareils] = await Promise.all([
         fetch('/api/users').then(r => r.json()).catch(() => []),
         fetch('/api/settings/server-mode').then(r => r.json()).catch(() => ({ enabled: false })),
         fetch('/api/settings/global-keys').then(r => r.json()).catch(() => ({})),
         fetch('/api/settings/ext-keys').then(r => r.json()).catch(() => ({services:[]})),
+        fetch('/api/session/appareils').then(r => r.json()).catch(() => []),
     ]);
 
     const me = users.find(u => u.id === _currentUserId) || { id: _currentUserId, name: _currentUserId, admin: false };
@@ -1036,6 +1109,34 @@ const isAdmin = me.admin;
         <input id="new-profile-emoji" type="text" placeholder="🙂" maxlength="2"
             style="width:48px;text-align:center;padding:7px;border:1px solid var(--border);border-radius:8px;background:var(--bg-input);color:var(--text);font-size:1.1rem">
         <button onclick="_createNewProfile()" style="padding:7px 14px;border-radius:8px;background:var(--accent);color:#000;border:none;cursor:pointer;font-size:0.85rem;font-weight:600">Créer →</button>
+    </div>`;
+
+    // Appareils de confiance — visible par TOUS les profils (chacun gère les siens).
+    html += `
+    <div class="settings-section">
+        <h4>🖥️ Appareils de confiance</h4>
+        <p style="font-size:0.78rem;color:var(--text-muted);margin-bottom:10px">
+            Un appareil mémorisé n'a plus à saisir de code PIN au lancement.
+            Le code n'est redemandé qu'en changeant de profil.
+        </p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">`;
+    if (!appareils.length) {
+        html += `<div style="font-size:0.82rem;color:var(--text-muted)">Aucun appareil mémorisé pour l'instant.</div>`;
+    }
+    appareils.forEach(a => {
+        const vu    = (a.last_seen || '').replace('T', ' ').slice(0, 16);
+        const label = (a.label || 'Appareil') + ' — ' + (a.user || '');
+        html += `<div style="display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-input);flex-wrap:wrap">
+            <span style="flex:1;font-size:0.85rem">${label}${vu ? ` · vu le ${vu}` : ''}</span>
+            <button onclick="_oublierAppareil('${a.id}')" aria-label="Oublier l'appareil ${label}"
+                style="padding:3px 10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:6px;cursor:pointer;font-size:0.8rem">Oublier</button>
+        </div>`;
+    });
+    html += `</div>
+        <button onclick="_oublierTousAppareils()" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);cursor:pointer;font-size:0.85rem">Oublier tous les appareils</button>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-top:6px">
+            Oublier un appareil ne supprime rien : il redemandera simplement le code PIN.
+        </div>
     </div>`;
 
     if (isAdmin) {
@@ -1404,6 +1505,27 @@ async function init() {
             _tsMapped = true;
         }
     } catch (e) {}
+    _majBadgeProfil();
+
+    // Appareil de confiance : ce PC est peut-être déjà celui d'un profil.
+    // « Un appareil = un profil » — le code n'est redemandé qu'en changeant.
+    if (!_tsMapped && _deviceToken) {
+        try {
+            const r = await fetch('/api/session/appareil');
+            if (r.ok) {
+                const d = await r.json();
+                if (d && d.user) {
+                    _currentUserId = d.user;
+                    _deviceUser    = d.user;
+                    localStorage.setItem('nimm-user-id', d.user);
+                }
+            } else {
+                // Jeton inconnu, révoqué, ou PIN changé : on l'oublie proprement.
+                localStorage.removeItem('nimm-device-token');
+                _deviceToken = '';
+            }
+        } catch (e) {}
+    }
 
     // Verrou par profil au démarrage : un profil à PIN doit être déverrouillé avant d'entrer.
     // (les proches reconnus par identité Tailscale entrent sans saisir de PIN)
@@ -1573,6 +1695,11 @@ function toggleSidebar() {
 }
 
 document.getElementById('toggle-history').addEventListener('click', toggleSidebar);
+
+// Badge de profil : ouvre le sélecteur « Changer de profil ». Le PIN du profil
+// choisi sera redemandé — c'est justement le comportement voulu.
+const _badgeProfilEl = document.getElementById('profil-badge');
+if (_badgeProfilEl) _badgeProfilEl.addEventListener('click', () => showUserPicker(true));
 sidebarBackdrop.addEventListener('click', closeSidebar);
 
 // ══════════════════════════════════════════

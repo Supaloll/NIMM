@@ -302,7 +302,14 @@ async def _security_middleware(request, call_next):
                 if _target and _target != _bound:
                     return JSONResponse({'detail': 'tailscale_identity_mismatch'}, status_code=403)
             elif _target and _dbsec.user_has_pin(_target):
-                if not _dbsec.check_unlock_token(_target, request.headers.get('x-unlock-token', '')):
+                _ok = _dbsec.check_unlock_token(_target, request.headers.get('x-unlock-token', ''))
+                if not _ok:
+                    # Appareil de confiance : le jeton propre à cette machine vaut
+                    # déverrouillage pour SON profil, et pour lui seul.
+                    _appareil = _dbsec.verifier_jeton_appareil(
+                        request.headers.get('x-device-token', ''))
+                    _ok = bool(_appareil and _appareil.get('user') == _target)
+                if not _ok:
                     return JSONResponse({'detail': 'session_locked', 'user': _target}, status_code=403)
     _resp = await call_next(request)
     # Headers de sécurité HTTP sur toutes les réponses
@@ -7282,13 +7289,72 @@ async def set_pin(user_id: str, req: PinSet):
 
 class PinUnlock(BaseModel):
     pin: str
+    memoriser: bool = False      # mémoriser cet appareil (plus de PIN au lancement)
+    appareil: str = ''           # libellé lisible : « PC bureau », « Téléphone »…
 
 @app.post("/api/users/{user_id}/unlock")
-async def unlock_session(user_id: str, req: PinUnlock):
+async def unlock_session(user_id: str, req: PinUnlock, request: Request):
     import core.database as _db
     if _db.user_has_pin(user_id) and not _db.verify_user_pin(user_id, req.pin or ''):
         raise HTTPException(401, "PIN incorrect.")
-    return {"status": "ok", "token": _db.unlock_token(user_id)}
+    out = {"status": "ok", "token": _db.unlock_token(user_id)}
+    # Appareil de confiance : le jeton ne repart qu'ici, jamais relu ensuite.
+    if req.memoriser:
+        # Un appareil = un profil : si ce navigateur était déjà mémorisé pour un
+        # autre profil, l'ancien jeton est révoqué (sinon il resterait une porte
+        # ouverte, jamais utilisée et jamais fermée).
+        ancien = _db.verifier_jeton_appareil(
+            request.headers.get('x-device-token', ''), maj_last_seen=False)
+        if ancien:
+            _db.revoquer_appareil(ancien['id'])
+        fiche, jeton = _db.creer_appareil(user_id, req.appareil)
+        out.update({"device_token": jeton, "device": fiche})
+    return out
+
+
+# ══════════════════════════════════════════
+# APPAREILS DE CONFIANCE — routes
+# ══════════════════════════════════════════
+
+@app.get("/api/session/appareil")
+async def session_appareil(request: Request):
+    """Quel profil cet appareil représente-t-il, d'après son jeton ?
+
+    Appelée au démarrage, avant toute demande de PIN. 404 si le jeton est
+    inconnu, révoqué, ou si le PIN du profil a changé depuis.
+    """
+    import core.database as _db
+    jeton = request.headers.get('x-device-token', '')
+    fiche = _db.verifier_jeton_appareil(jeton)
+    if not fiche:
+        raise HTTPException(404, "Appareil non reconnu.")
+    return {"appareil": fiche, "user": fiche.get('user', '')}
+
+
+@app.get("/api/session/appareils")
+async def liste_appareils(request: Request):
+    """Appareils de confiance du profil courant (tous pour l'administrateur)."""
+    import core.database as _db
+    if _db.is_current_user_admin():
+        return _db.lister_appareils()
+    return _db.lister_appareils(_db.get_current_user())
+
+
+@app.delete("/api/session/appareils/{device_id}")
+async def oublier_appareil(device_id: str):
+    """Oublie un appareil : il redemandera le PIN au prochain lancement."""
+    import core.database as _db
+    if not _db.is_current_user_admin():
+        raise HTTPException(403, "Seul le propriétaire peut oublier un appareil.")
+    return {"status": "ok", "oublie": _db.revoquer_appareil(device_id)}
+
+
+@app.delete("/api/session/appareils")
+async def oublier_tous_appareils():
+    """Oublie tous les appareils du profil courant (ou tous, pour l'administrateur)."""
+    import core.database as _db
+    cible = None if _db.is_current_user_admin() else _db.get_current_user()
+    return {"status": "ok", "oublies": _db.revoquer_appareils(cible)}
 
 class TsLogin(BaseModel):
     ts_login: str = ''

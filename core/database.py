@@ -282,6 +282,164 @@ def check_unlock_token(user_id: str, token: str) -> bool:
     return _hmac.compare_digest(token, unlock_token(user_id))
 
 
+# ══════════════════════════════════════════
+# APPAREILS DE CONFIANCE — « ce PC est celui de Laurent »
+# ══════════════════════════════════════════
+# But : ne plus saisir le PIN à chaque lancement sur une machine personnelle,
+# et ne le redemander que quand on change de profil.
+#
+# Le navigateur garde un jeton long ; le serveur n'en stocke que l'empreinte
+# SHA-256. Trois garde-fous que le jeton de session historique n'avait pas
+# (HMAC déterministe, identique sur tous les appareils, et immortel) :
+#   - un appareil = un profil, avec un jeton propre à cet appareil ;
+#   - révocable, un par un ou tous d'un coup ;
+#   - invalidé si le PIN du profil change (empreinte du PIN mémorisée).
+
+_APPAREILS_FILE = os.path.join(DATA_DIR, 'appareils.json')
+_APPAREIL_TOUCH_DELAI = 3600   # secondes avant de réécrire « last_seen »
+
+
+def _load_appareils() -> list:
+    if not os.path.exists(_APPAREILS_FILE):
+        return []
+    try:
+        with open(_APPAREILS_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        liste = data.get('appareils') if isinstance(data, dict) else data
+        return liste if isinstance(liste, list) else []
+    except Exception as e:
+        print(f"[APPAREILS] Lecture impossible : {e}")
+        return []
+
+
+def _save_appareils(appareils: list) -> None:
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(_APPAREILS_FILE, 'w', encoding='utf-8') as f:
+            json.dump({'appareils': appareils}, f, ensure_ascii=False, indent=2)
+        try:
+            os.chmod(_APPAREILS_FILE, 0o600)
+        except Exception:
+            pass
+    except Exception as e:
+        print(f"[APPAREILS] Ecriture impossible : {e}")
+
+
+def _empreinte_jeton(jeton: str) -> str:
+    return _hashlib.sha256((jeton or '').encode('utf-8')).hexdigest()
+
+
+def _empreinte_pin(user_id: str) -> str:
+    """Empreinte du PIN actuel — change dès que le PIN change ou disparaît."""
+    for u in _load_users():
+        if u.get('id') == user_id:
+            return _hashlib.sha256((u.get('pin_hash') or '').encode('utf-8')).hexdigest()
+    return ''
+
+
+def _appareil_public(rec: dict) -> dict:
+    """Vue d'un appareil, sans aucune empreinte."""
+    return {'id': rec.get('id', ''), 'user': rec.get('user', ''),
+            'label': rec.get('label', ''), 'created': rec.get('created', ''),
+            'last_seen': rec.get('last_seen', '')}
+
+
+def creer_appareil(user_id: str, label: str = '') -> tuple:
+    """Crée un appareil de confiance. Retourne (fiche publique, jeton en clair).
+
+    Le jeton n'existe qu'ici, une seule fois : il repart vers le navigateur et
+    n'est jamais conservé en clair côté serveur.
+    """
+    jeton = _secrets.token_urlsafe(32)
+    maintenant = datetime.now().isoformat(timespec='seconds')
+    rec = {
+        'id': uuid.uuid4().hex[:12],
+        'user': user_id,
+        'label': (label or 'Appareil').strip()[:40],
+        'jeton_empreinte': _empreinte_jeton(jeton),
+        'pin_empreinte': _empreinte_pin(user_id),
+        'created': maintenant,
+        'last_seen': maintenant,
+    }
+    appareils = _load_appareils()
+    appareils.append(rec)
+    _save_appareils(appareils)
+    return _appareil_public(rec), jeton
+
+
+def verifier_jeton_appareil(jeton: str, maj_last_seen: bool = True):
+    """Appareil correspondant à ce jeton, ou None.
+
+    Refuse, et supprime l'appareil, si le profil a disparu ou si son PIN a changé
+    depuis l'enregistrement : changer son PIN doit fermer les portes restées
+    ouvertes sur d'anciens appareils.
+    """
+    if not jeton:
+        return None
+    cible = _empreinte_jeton(jeton)
+    appareils = _load_appareils()
+    profils = {u.get('id') for u in _load_users()}
+    modifie = False
+    trouve = None
+    for rec in list(appareils):
+        if not _hmac.compare_digest(rec.get('jeton_empreinte', ''), cible):
+            continue
+        if rec.get('user') not in profils:
+            appareils.remove(rec)
+            modifie = True
+            break
+        if rec.get('pin_empreinte', '') != _empreinte_pin(rec.get('user', '')):
+            appareils.remove(rec)
+            modifie = True
+            print(f"[APPAREILS] Jeton revoque : le PIN de {rec.get('user')} a change.")
+            break
+        trouve = rec
+        if maj_last_seen:
+            maintenant = datetime.now()
+            try:
+                dernier = datetime.fromisoformat(rec.get('last_seen', ''))
+                ecart = (maintenant - dernier).total_seconds()
+            except Exception:
+                ecart = _APPAREIL_TOUCH_DELAI + 1
+            if ecart > _APPAREIL_TOUCH_DELAI:
+                rec['last_seen'] = maintenant.isoformat(timespec='seconds')
+                modifie = True
+        break
+    if modifie:
+        _save_appareils(appareils)
+    return _appareil_public(trouve) if trouve else None
+
+
+def lister_appareils(user_id: str = None) -> list:
+    """Appareils de confiance (sans empreintes), éventuellement d'un seul profil."""
+    liste = [_appareil_public(r) for r in _load_appareils()]
+    if user_id:
+        liste = [a for a in liste if a.get('user') == user_id]
+    return sorted(liste, key=lambda a: a.get('last_seen', ''), reverse=True)
+
+
+def revoquer_appareil(device_id: str) -> bool:
+    appareils = _load_appareils()
+    restants = [a for a in appareils if a.get('id') != device_id]
+    if len(restants) == len(appareils):
+        return False
+    _save_appareils(restants)
+    return True
+
+
+def revoquer_appareils(user_id: str = None) -> int:
+    """Oublie les appareils d'un profil (ou tous si user_id est vide)."""
+    appareils = _load_appareils()
+    if user_id:
+        restants = [a for a in appareils if a.get('user') != user_id]
+    else:
+        restants = []
+    n = len(appareils) - len(restants)
+    if n:
+        _save_appareils(restants)
+    return n
+
+
 def set_user_ts_login(user_id: str, ts_login: str) -> None:
     """Lie (ou délie si vide) un profil à une identité Tailscale (Tailscale-User-Login)."""
     users = _load_users()

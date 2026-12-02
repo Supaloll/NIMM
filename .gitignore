@@ -328,6 +328,10 @@ test_os_biblio.py
 # Clé Tailscale
 *.key
 
+# Appareils de confiance (jetons des machines mémorisées) — données locales,
+# comme users.json. Ne doit JAMAIS être publié.
+data/appareils.json
+
 # Masques exemples — réservés à la version publique
 modules/masks/exemple_confidente.json
 modules/masks/exemple_expert.json
