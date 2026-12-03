@@ -87,7 +87,7 @@ OUTILS_CONSULTATION = {
     'read_video_transcript', 'interroger_appareils',
     'lookup_book', 'get_country_info', 'search_commune', 'search_wikipedia',
     'search_wikidata', 'search_sirene', 'search_datagouv', 'describe_image',
-    'list_files', 'extract_document_text', 'summarize_document',
+    'list_files', 'read_file', 'extract_document_text', 'summarize_document',
     'list_ricochets',
 }
 OUTIL_RETENUE = 'demander_precision'

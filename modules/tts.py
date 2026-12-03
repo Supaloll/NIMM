@@ -413,8 +413,8 @@ def _gemini_tts_model():
 
 def _gemini_api_key():
     try:
-        from core.database import get_api_keys
-        keys = get_api_keys() or {}
+        from core.database import get_api_keys_effectives
+        keys = get_api_keys_effectives() or {}
         return (keys.get('gemini') or keys.get('google') or '').strip()
     except Exception:
         return ''
@@ -978,8 +978,8 @@ def synthesize_voxtral(text: str, mistral_voice_id: str, api_key: str = '') -> O
     import json, urllib.request
     if not api_key:
         try:
-            from core.database import get_api_keys
-            api_key = (get_api_keys().get('mistral') or '').strip()
+            from core.database import get_api_keys_effectives
+            api_key = (get_api_keys_effectives().get('mistral') or '').strip()
         except Exception:
             api_key = ''
     if not api_key:
@@ -1028,8 +1028,8 @@ def list_mistral_voices(api_key: str = '') -> list:
     import json, urllib.request
     if not api_key:
         try:
-            from core.database import get_api_keys
-            api_key = (get_api_keys().get('mistral') or '').strip()
+            from core.database import get_api_keys_effectives
+            api_key = (get_api_keys_effectives().get('mistral') or '').strip()
         except Exception:
             api_key = ''
     if not api_key:
@@ -1059,8 +1059,8 @@ def synthesize_mistral_speech(
     import json, urllib.request, base64 as _b64
     if not api_key:
         try:
-            from core.database import get_api_keys
-            api_key = (get_api_keys().get('mistral') or '').strip()
+            from core.database import get_api_keys_effectives
+            api_key = (get_api_keys_effectives().get('mistral') or '').strip()
         except Exception:
             api_key = ''
     if not api_key:

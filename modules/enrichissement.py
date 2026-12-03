@@ -370,30 +370,119 @@ def ocr_mistral(path, api_key, is_image=False):
     return "\n\n".join((getattr(p, "markdown", "") or "") for p in pages).strip()
 
 
+def _binaire_tesseract():
+    """Chemin du binaire Tesseract, ou None. Aucun PATH à modifier.
+
+    Constat du 03/12/2026 sur la machine de Laurent : Tesseract 5.5 était BEL ET
+    BIEN installé (C:\\Program Files\\Tesseract-OCR) mais absent du PATH, donc
+    `pytesseract` levait TesseractNotFoundError. On cherche au lieu de supposer.
+    """
+    import os
+    import shutil
+    trouve = shutil.which('tesseract')
+    if trouve:
+        return trouve
+    locaux = os.environ.get('LOCALAPPDATA') or ''
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidats = [
+        os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'),
+                     'Tesseract-OCR', 'tesseract.exe'),
+        os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+                     'Tesseract-OCR', 'tesseract.exe'),
+        os.path.join(locaux, 'Programs', 'Tesseract-OCR', 'tesseract.exe'),
+        os.path.join(racine, 'tools', 'tesseract', 'tesseract.exe'),
+    ]
+    for c in candidats:
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+
+def _dossier_langues_nimm():
+    """Dossier `data/tessdata` de NIMM, s'il contient au moins un pack de langue.
+
+    C'est là que `INSTALLER_OCR_LOCAL.bat` dépose `fra.traineddata` : un dossier
+    à nous, donc aucun droit administrateur requis (C:\\Program Files refuse
+    l'écriture, vérifié le 03/12/2026).
+    """
+    import os
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     'data', 'tessdata')
+    try:
+        if any(f.endswith('.traineddata') for f in os.listdir(d)):
+            return d
+    except OSError:
+        pass
+    return None
+
+
+def _configurer_ocr_local():
+    """Prépare pytesseract (binaire + langues). Lève RuntimeError sinon.
+
+    Retourne (pytesseract, langues réellement disponibles).
+    """
+    import os
+    try:
+        import pytesseract
+    except Exception:
+        raise RuntimeError("OCR local indisponible : pip install pytesseract pillow.")
+    binaire = _binaire_tesseract()
+    if not binaire:
+        raise RuntimeError("Binaire Tesseract introuvable : installe « tesseract-ocr » "
+                           "(et la langue fra) sur la machine.")
+    pytesseract.pytesseract.tesseract_cmd = binaire
+    dossier = _dossier_langues_nimm()
+    if dossier:
+        # Mesuré le 03/12/2026 sur Tesseract 5.5 : la variable doit pointer le
+        # dossier « tessdata » LUI-MÊME (son parent échoue). Et `--tessdata-dir`
+        # n'est pas une option de repli : sous Windows, pytesseract découpe la
+        # config avec posix=False et garde les guillemets du chemin, ce qui
+        # produit un chemin « "G:\\...\\tessdata"/fra.traineddata » introuvable.
+        os.environ['TESSDATA_PREFIX'] = dossier
+    try:
+        dispo = list(pytesseract.get_languages(config=''))
+    except Exception:
+        dispo = []
+    return pytesseract, dispo
+
+
 def ocr_local(path, is_image=False, lang="fra+eng"):
     """OCR LOCAL via Tesseract — plan B sans clé API, rien ne quitte la machine.
 
-    Nécessite : pytesseract + Pillow (pip), le binaire système `tesseract-ocr`
-    (avec la langue `fra`), et pour les PDF `pdf2image` (pip) + `poppler` (système).
-    Qualité moindre que Mistral sur les mises en page complexes, mais sans clé.
+    Nécessite : pytesseract + Pillow (pip), le binaire système `tesseract-ocr`,
+    et pour les PDF `pdf2image` (pip) + `poppler` (système).
+
+    Le binaire est CHERCHÉ (PATH, Program Files, dossier local) et les langues
+    viennent de `data/tessdata/` dès qu'il est garni. Seules les langues
+    réellement chargées sont demandées : avant le 03/12/2026, le pack français
+    manquait et le repli silencieux sur l'anglais rendait « garanti 6tre prêt »
+    là où le français rend « garanti être prêt ».
     """
-    try:
-        import pytesseract
-        from PIL import Image
-    except Exception:
-        raise RuntimeError("OCR local indisponible : pip install pytesseract pillow.")
+    pytesseract, dispo = _configurer_ocr_local()
+    from PIL import Image
+    demandees = [x for x in (lang or '').split('+') if x]
+    if dispo:
+        retenues = [x for x in demandees if x in dispo]
+        if not retenues:
+            raise RuntimeError(
+                "OCR local : aucune langue demandée n'est disponible (" + (lang or '')
+                + "). Présentes : " + ', '.join(dispo)
+                + ". Dépose le pack français dans data/tessdata/ — voir INSTALLER_OCR_LOCAL.bat.")
+        lang_effectif = '+'.join(retenues)
+    else:
+        lang_effectif = lang   # liste illisible : on tente quand même, comme avant
 
     def _img_ocr(img):
         try:
-            return pytesseract.image_to_string(img, lang=lang).strip()
+            return pytesseract.image_to_string(img, lang=lang_effectif).strip()
         except pytesseract.TesseractNotFoundError:
             raise RuntimeError("Binaire Tesseract introuvable : installe « tesseract-ocr » "
                                "(et la langue fra) sur la machine.")
-        except Exception:
-            # Langue indisponible (ex. pack fra non installé) → repli sur l'anglais.
+        except Exception as e:
+            # Dernier recours : les langues par défaut, plutôt qu'aucun texte.
             try:
                 return pytesseract.image_to_string(img).strip()
-            except Exception as e:
+            except Exception:
                 raise RuntimeError("OCR local en échec : " + str(e))
 
     if is_image:

@@ -42,8 +42,8 @@ def _cle_exa(api_keys=None):
     if cle:
         return cle
     try:
-        from core.database import get_api_keys
-        return (get_api_keys().get('exa') or '').strip()
+        from core.database import get_api_keys_effectives
+        return (get_api_keys_effectives().get('exa') or '').strip()
     except Exception:
         return ''
 

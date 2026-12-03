@@ -6669,7 +6669,10 @@ function _svcEchappe(t) {
 async function _chargerServices() {
     const hote = document.getElementById('api-keys-auto');
     try {
-        const d = await fetch('/api/settings/services').then(r => r.json());
+        const [d, sources] = await Promise.all([
+            fetch('/api/settings/services').then(r => r.json()),
+            fetch('/api/settings/api-keys/sources').then(r => r.json()).catch(() => ({}))
+        ]);
         _SERVICES = (d.familles || []).reduce((a, f) => a.concat(f.services || []), []);
         if (!hote) return;
         hote.innerHTML = (d.familles || []).map(function (f) {
@@ -6677,8 +6680,16 @@ async function _chargerServices() {
                         + _svcEchappe(f.libelle) + '</h5>';
             return titre + (f.services || []).map(function (sv) {
                 const id = 'api-key-' + sv.html_id;
-                const ph = sv.configure ? '✅ Configurée — laisser vide pour ne pas changer'
-                                        : (sv.exemple || '');
+                // Une clé héritée ne se saisit pas : le champ le DIT. Avant le
+                // 03/12/2026, l'écran ne regardait que les clés du profil et
+                // annonçait « absente » pour des clés fournies par le serveur.
+                const origine = (sources && sources[sv.id]) || '';
+                const ph = origine === 'globale'
+                    ? '✅ Fournie par les clés globales (serveur) — rien à saisir'
+                    : origine === 'environnement'
+                    ? '✅ Fournie par une variable d\'environnement — rien à saisir'
+                    : sv.configure ? '✅ Configurée — laisser vide pour ne pas changer'
+                                   : (sv.exemple || '');
                 // Le rôle du service est porté par aria-describedby : lu au focus,
                 // sans alourdir l'étiquette du champ.
                 return '<label for="' + id + '">' + _svcEchappe(sv.nom) + '</label>'

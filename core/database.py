@@ -2428,6 +2428,83 @@ def set_api_keys(keys: dict) -> None:
         set_setting('api_keys', payload)
 
 
+# Environnement accepté en dernier recours. Cette table vivait dans core/hub.py ;
+# elle est ici depuis le 03/12/2026 pour qu'il n'y en ait qu'une.
+API_KEYS_ENV = {
+    'anthropic':    'ANTHROPIC_API_KEY',
+    'deepseek':     'DEEPSEEK_API_KEY',
+    'groq':         'GROQ_API_KEY',
+    'cerebras':     'CEREBRAS_API_KEY',
+    'venice':       'VENICE_API_KEY',
+    'gemini':       'GEMINI_API_KEY',
+    'openai':       'OPENAI_API_KEY',
+    'openrouter':   'OPENROUTER_API_KEY',
+    'mistral':      'MISTRAL_API_KEY',
+    'stability_ai': 'STABILITY_AI_API_KEY',
+    'brave':        'BRAVE_API_KEY',
+    'tavily':       'TAVILY_API_KEY',
+}
+
+_API_KEYS_GLOBAL_FILE = os.path.join(DATA_DIR, 'nimm_global.json')
+
+
+def _cles_globales() -> dict:
+    """Clés partagées de `data/nimm_global.json` (section `api_keys`)."""
+    try:
+        if os.path.exists(_API_KEYS_GLOBAL_FILE):
+            with open(_API_KEYS_GLOBAL_FILE, 'r', encoding='utf-8') as f:
+                data = json.loads(f.read())
+            if isinstance(data, dict):
+                return data.get('api_keys') or {}
+    except Exception as e:
+        print('[CLES] Lecture des cles globales impossible : ' + str(e))
+    return {}
+
+
+def source_api_key(provider: str) -> str:
+    """D'où vient la clé réellement utilisée : profil, globale, environnement, ou rien.
+
+    Sert à DIRE la vérité à l'écran. Mesure du 03/12/2026 : le profil `nadia`
+    avait brave/deepseek/gemini et héritait de anthropic/mistral/openai par les
+    clés globales — mais l'interface affichait « clé absente » et Laurent croyait
+    devoir les saisir à la main.
+    """
+    profil = get_api_keys() or {}
+    if (profil.get(provider) or '').strip():
+        return 'profil'
+    if (_cles_globales().get(provider) or '').strip():
+        return 'globale'
+    if (os.environ.get(API_KEYS_ENV.get(provider, ''), '') or '').strip():
+        return 'environnement'
+    return ''
+
+
+def get_api_keys_effectives() -> dict:
+    """Clés réellement utilisables : profil → globales → environnement.
+
+    La cascade existait déjà pour le CHAT (core/hub.py, `_load_api_keys`), mais
+    les autres fonctions lisaient `get_api_keys()` en direct et ignoraient donc
+    les clés globales : voix Mistral, recherche Brave/Tavily, veille Exa, OCR
+    cloud, vidéo, musique. Mesuré le 03/12/2026 — nadia héritait bien des clés
+    pour discuter, et se voyait répondre « clé manquante » pour la voix.
+
+    Ne remplace PAS `get_api_keys()` partout : l'ENREGISTREMENT des clés doit
+    rester sur celles du profil, sinon un simple « Enregistrer » recopierait les
+    clés globales dans chaque profil, où elles resteraient figées.
+    """
+    profil = get_api_keys() or {}
+    globales = _cles_globales()
+    effectives = {}
+    for provider, env in API_KEYS_ENV.items():
+        valeur = ((profil.get(provider) or '').strip()
+                  or (globales.get(provider) or '').strip()
+                  or (os.environ.get(env, '') or '').strip())
+        if valeur:
+            effectives[provider] = valeur
+    return effectives
+
+
+
 # ══════════════════════════════════════════
 # PRÉRÉGLAGES (presets de configuration)
 # ══════════════════════════════════════════

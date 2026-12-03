@@ -274,6 +274,121 @@ def test_chat_dispatch():
     ok("chat : dispatch + outils déclarés au modèle")
 
 
+def test_chat_read_file():
+    """CoaNIMM peut enfin LIRE un fichier — le trou du 03/12/2026.
+
+    Constat de Laurent : « souvent NIMM me répond qu'il n'a pas accès à tel ou
+    tel fichier », alors que tout était activé. Diagnostic : le garde-fou ne
+    bloque QUE les écritures (voir `_nimm_open` dans coanimm_safety), mais aucun
+    outil ne savait lire un fichier de code — `extract_document_text` s'arrête à
+    txt/md/csv (voir `enrichissement._EXT_TEXTE`) et coupe à 6 000 caractères,
+    sans numéros de ligne. Un .py tombait donc sur « Format non pris en charge »,
+    et le modèle répondait honnêtement qu'il n'avait pas accès.
+
+    Ce qui est verrouillé ici : les passages numérotés, la troncature DITE des
+    lignes démesurées, la fermeture des secrets de data/ (même règle que le
+    gabarit injecté, vérifiée en l'exécutant), le refus d'un encodage non UTF-8,
+    et le rangement de l'outil dans le camp « consultation » du banc de retenue.
+    """
+    import subprocess
+    import modules.coanimm_safety as S
+    dossier = tempfile.mkdtemp(prefix='nimm_read_test_')
+
+    # (1) Un fichier de code se lit PAR PASSAGES, avec numéros de ligne, et la
+    #     suite est annoncée (l'offset à réutiliser).
+    src = os.path.join(dossier, 'essai.py')
+    with open(src, 'w', encoding='utf-8') as f:
+        f.write('ligne un' + chr(10) + 'ligne deux : éàü' + chr(10)
+                + 'ligne trois' + chr(10) + 'ligne quatre' + chr(10))
+    sortie = O.op_read_file(src, 2, 2)
+    assert 'Lignes 2 à 3 sur 4' in sortie, sortie
+    assert '2: ligne deux : éàü' in sortie, sortie
+    assert '1: ligne un' not in sortie and '4: ligne quatre' not in sortie, sortie
+    assert 'offset=4' in sortie, sortie
+    ok("read_file : passages numérotés, accents intacts, suite annoncée")
+
+    # (2) Une ligne démesurée est coupée ET la coupe est dite : ARCHITECTURE.md
+    #     contient des lignes de plusieurs milliers de caractères, et une coupe
+    #     silencieuse ferait croire le fichier complet.
+    long_src = os.path.join(dossier, 'long.md')
+    with open(long_src, 'w', encoding='utf-8') as f:
+        f.write('a' * 900 + chr(10))
+    sortie = O.op_read_file(long_src, 1, 5)
+    assert 'coupée' in sortie and len(sortie) < 1200, (len(sortie), sortie[:120])
+    ok("read_file : ligne très longue coupée, et la coupe est dite")
+
+    # (3) Les secrets de data/ restent fermés, et la règle de l'outil est la même
+    #     que celle du gabarit injecté — comparée en exécutant vraiment le gabarit.
+    with tempfile.TemporaryDirectory() as tmp:
+        data = os.path.join(tmp, 'data')
+        os.makedirs(data)
+        for nom in ('.nimm_api_keyfile', 'users.json', 'nimm_test.db', 'mood_prompts.json'):
+            open(os.path.join(data, nom), 'w', encoding='utf-8').write('secret')
+        ancien = S._NIMM_DATA_DIR
+        S._NIMM_DATA_DIR = os.path.realpath(data)
+        try:
+            for nom in ('.nimm_api_keyfile', 'users.json', 'nimm_test.db'):
+                p = os.path.join(data, nom)
+                assert S.is_nimm_secret(p) is True, nom
+                assert 'protégé' in O.op_read_file(p, 1, 3), nom
+            permis = os.path.join(data, 'mood_prompts.json')
+            assert S.is_nimm_secret(permis) is False
+            assert 'secret' in O.op_read_file(permis, 1, 3)
+            # ... et un fichier de clés est refusé OÙ QU'IL SOIT (cahier VSBot,
+            # point 6 : « un fichier .env ou portant une clé est refusé en lecture »).
+            atelier = os.path.join(tmp, 'atelier')
+            os.makedirs(atelier)
+            env = os.path.join(atelier, '.env')
+            open(env, 'w', encoding='utf-8').write('CLE_API=abc123')
+            refus = O.op_read_file(env, 1, 3)
+            assert 'protégé' in refus and 'CLE_API' not in refus, refus
+            assert 'protégé' in O.op_read_file(os.path.join(atelier, 'serveur.pem'), 1, 3)
+            garde = S.build_guard_prologue([])
+        finally:
+            S._NIMM_DATA_DIR = ancien
+        code = 'open(' + repr(os.path.join(data, 'nimm_test.db')) + ').read()'
+        r = subprocess.run([sys.executable, '-c', garde + chr(10) + code],
+                           cwd=tmp, capture_output=True, text=True, timeout=60)
+        assert 'fichier protege' in r.stderr, r.stderr[-200:]
+    ok("read_file : clés, profils et bases fermés — même règle que le gabarit")
+
+    # (4) UTF-8 invalide : refus explicite, jamais de repli silencieux (règle
+    #     d'encodage du projet, valable pour tous les fichiers texte).
+    mauvais = os.path.join(dossier, 'latin.txt')
+    with open(mauvais, 'wb') as f:
+        f.write(b'caf\xe9 interdit' + bytes([10]))
+    sortie = O.op_read_file(mauvais, 1, 3)
+    assert 'UTF-8' in sortie and 'refusée' in sortie, sortie
+    ok("read_file : encodage non UTF-8 refusé, sans repli silencieux")
+
+    # (5) Ni dossier, ni binaire, ni hors bornes : des refus clairs, jamais une
+    #     exception qui casserait la conversation.
+    assert 'dossier' in O.op_read_file(dossier, 1, 3)
+    binaire = os.path.join(dossier, 'b.bin')
+    with open(binaire, 'wb') as f:
+        f.write(b'\x00\x01\x02')
+    assert 'binaire' in O.op_read_file(binaire, 1, 3)
+    petit = os.path.join(dossier, 'petit.txt')
+    with open(petit, 'w', encoding='utf-8') as f:
+        f.write('a' + chr(10))
+    assert 'au-delà' in O.op_read_file(petit, 50, 3)
+    vide = os.path.join(dossier, 'vide.txt')
+    open(vide, 'w', encoding='utf-8').write('')
+    assert 'vide' in O.op_read_file(vide, 1, 3)
+    ok("read_file : dossier, binaire, offset hors bornes et fichier vide refusés proprement")
+
+    # (6) Déclaré au modèle, atteignable depuis le chat, et rangé dans le camp
+    #     « consultation » du banc de retenue (sinon ses verdicts seraient faux).
+    noms = [(t.get('function') or {}).get('name') for t in O.OPS_TOOLS]
+    assert 'read_file' in noms and 'read_file' in O.OPS_NAMES
+    assert 'Lignes 1 à 1' in O.dispatch_op('read_file', {'path': petit, 'offset': 1, 'limit': 1})
+    banc = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'tests', 'banc_essai_retenue.py'), encoding='utf-8').read()
+    assert "'read_file'" in banc.split('OUTILS_CONSULTATION')[1].split('}')[0], \
+        "read_file doit être rangé dans OUTILS_CONSULTATION"
+    ok("read_file : déclaré, atteignable depuis le chat et rangé dans le banc")
+
+
 # ── 5. Fiabilité des ricochets + réglage critique ──────────────────────
 
 def test_fiabilite_ricochet():
@@ -2824,7 +2939,10 @@ def test_fournisseurs_cables_partout():
         assert nom in SV.ids(), '%s : absent du catalogue des services (pas de champ de clé)' % nom
         assert "'%s':" % nom in db or "('%s'," % nom in db, '%s : tarif/portefeuille' % nom
         assert nom.upper() + '_API_KEY' in eng, '%s : clé d’environnement (engine)' % nom
-        assert nom.upper() + '_API_KEY' in hub, '%s : clé d’environnement (hub)' % nom
+        # La table des variables d'environnement vit dans core/database.py depuis le
+        # 03/12/2026 : la cascade (profil → globales → environnement) y est unique,
+        # le chat et les autres fonctions lisant la même.
+        assert nom.upper() + '_API_KEY' in db, '%s : clé d’environnement (base)' % nom
         assert "'%s':       '%s'," % (nom, nom) in hub or "'%s':   '%s'," % (nom, nom) in hub, \
             '%s : correspondance clé→fournisseur dans hub' % nom
         assert 'value="%s"' % nom in html, '%s : absent des sélecteurs de fournisseur' % nom
@@ -6479,6 +6597,7 @@ if __name__ == '__main__':
                test_audit_securite_20261018,
                test_volet_institutionnel_cite_et_verifie,
                test_audit_lot2_promesses_et_accessibilite,
-               test_modes_emploi_archives_et_interroges]:
+               test_modes_emploi_archives_et_interroges,
+               test_chat_read_file]:
         fn()
     print(f"\nTOUS LES TESTS PASSENT ({len(PASSED)} scénarios).")

@@ -26,6 +26,7 @@ from core.database import (
     init_db, get_threads, get_thread, create_thread, delete_thread, set_thread_mask,
     update_thread_name, update_thread_tags, get_messages, add_message,
     get_setting, set_setting, get_api_keys as _db_get_api_keys, set_api_keys as _db_set_api_keys,
+    get_api_keys_effectives, source_api_key,
     get_all_memory, delete_memory,
     update_memory_value, save_memory,
     get_cost_summary, reset_wallet, update_wallet_rates, update_wallet_solde,
@@ -219,8 +220,8 @@ async def _veille_worker():
         try:
             from modules.veille import relever_les_dus, list_sujets
             if list_sujets():
-                from core.database import get_api_keys
-                cles = get_api_keys()
+                from core.database import get_api_keys_effectives
+                cles = get_api_keys_effectives()
                 messages = await _aio.get_event_loop().run_in_executor(
                     None, lambda: relever_les_dus(cles))
                 for m in messages:
@@ -1532,7 +1533,7 @@ async def coanimm_mistral_code_interpreter(req: CoanimmGenerateRequest):
     """
     import httpx as _hx, json as _j
     try:
-        from core.database import get_api_keys as _gak
+        from core.database import get_api_keys_effectives as _gak
         _mkey = (_gak().get('mistral') or '').strip()
     except Exception:
         _mkey = ''
@@ -3490,8 +3491,8 @@ async def coanimm_make_daisy(req: CoanimmMakeDaisyReq):
     _voxtral_key = ""
     if voice.startswith("voxtral:"):
         try:
-            from core.database import get_api_keys
-            _voxtral_key = (get_api_keys().get("mistral") or "").strip()
+            from core.database import get_api_keys_effectives
+            _voxtral_key = (get_api_keys_effectives().get("mistral") or "").strip()
         except Exception:
             pass
     try:
@@ -4313,11 +4314,11 @@ async def veille_relever(sujet_id: str):
     """Relève un sujet tout de suite, sans attendre son échéance."""
     import asyncio as _aio, functools as _ft
     from modules.veille import list_sujets, relever_sujet, update_sujet
-    from core.database import get_api_keys
+    from core.database import get_api_keys_effectives
     sujet = next((s for s in list_sujets() if s.get("id") == sujet_id), None)
     if not sujet:
         raise HTTPException(404, "Sujet de veille introuvable.")
-    cles = get_api_keys()
+    cles = get_api_keys_effectives()
     nouveaux, message = await _aio.get_event_loop().run_in_executor(
         None, _ft.partial(relever_sujet, sujet, cles))
     # notifie=True : le relevé manuel est déjà sous les yeux de l'utilisateur,
@@ -4351,8 +4352,8 @@ async def exa_chercher(req: ExaReq):
     où Brave et Tavily cherchent des mots. Complémentaire, pas concurrent."""
     import asyncio as _aio, functools as _ft
     from modules.veille import exa_search, exa_similar
-    from core.database import get_api_keys
-    cles = get_api_keys()
+    from core.database import get_api_keys_effectives
+    cles = get_api_keys_effectives()
     if (req.url or "").strip():
         fn = _ft.partial(exa_similar, req.url, req.nb, req.depuis_jours, cles,
                          req.categorie or "")
@@ -4376,9 +4377,9 @@ async def exa_lire_pages(req: ExaLireReq):
     versable dans la base de connaissances si on le demande."""
     import asyncio as _aio, functools as _ft
     from modules.veille import exa_lire
-    from core.database import get_api_keys
+    from core.database import get_api_keys_effectives
     resultats, erreur = await _aio.get_event_loop().run_in_executor(
-        None, _ft.partial(exa_lire, req.urls, req.nb_caracteres, get_api_keys()))
+        None, _ft.partial(exa_lire, req.urls, req.nb_caracteres, get_api_keys_effectives()))
     if req.ingerer and resultats:
         from modules.enrichissement import ingest_text
         for r in resultats:
@@ -4397,15 +4398,15 @@ async def settings_services():
     Source unique qui alimente le formulaire des clés : ajouter un service se
     fait dans core/services.py, et l'interface suit."""
     from core.services import par_famille
-    from core.database import get_api_keys
-    return {"familles": par_famille(get_api_keys())}
+    from core.database import get_api_keys_effectives
+    return {"familles": par_famille(get_api_keys_effectives())}
 
 @app.get("/api/settings/rerank")
 async def get_rerank_settings():
     """Réglages du réordonnancement + ce qui s'appliquera VRAIMENT, expliqué."""
     from modules.reranker import moteur_disponible, seuil_pertinence
-    from core.database import get_api_keys
-    moteur, note = moteur_disponible(get_api_keys())
+    from core.database import get_api_keys_effectives
+    moteur, note = moteur_disponible(get_api_keys_effectives())
     return {
         "mode":   get_setting('rag_rerank_mode', 'auto'),
         "url":    get_setting('rag_rerank_url', ''),
@@ -4420,7 +4421,7 @@ async def set_rerank_settings(req: dict):
     """Enregistre les réglages puis renvoie l'effet réel : un réglage accepté
     mais sans effet (moteur choisi sans clé) doit être dit, pas deviné."""
     from modules.reranker import moteur_disponible, seuil_pertinence
-    from core.database import get_api_keys
+    from core.database import get_api_keys_effectives
     if req.get('mode') in ('auto', 'off', 'local', 'cohere', 'voyage', 'jina', 'llm'):
         set_setting('rag_rerank_mode', req['mode'])
     if 'url' in req:
@@ -4432,7 +4433,7 @@ async def set_rerank_settings(req: dict):
             set_setting('rag_rerank_seuil', str(min(1.0, max(0.0, float(req['seuil'])))))
         except (TypeError, ValueError):
             pass
-    moteur, note = moteur_disponible(get_api_keys())
+    moteur, note = moteur_disponible(get_api_keys_effectives())
     return {"status": "ok", "moteur_effectif": moteur, "explication": note,
             "seuil": seuil_pertinence()}
 
@@ -4446,8 +4447,8 @@ class BancRerankReq(BaseModel):
 async def banc_rerank_moteurs():
     """Ce que le banc d'essai peut interroger, et pourquoi le reste est hors course."""
     from modules.reranker import moteurs_testables
-    from core.database import get_api_keys
-    return {"moteurs": moteurs_testables(get_api_keys())}
+    from core.database import get_api_keys_effectives
+    return {"moteurs": moteurs_testables(get_api_keys_effectives())}
 
 @app.post("/api/rag/banc")
 async def banc_rerank(req: BancRerankReq):
@@ -4458,8 +4459,8 @@ async def banc_rerank(req: BancRerankReq):
     copiable et comparable d'une semaine à l'autre.
     """
     from modules.reranker import banc_essai
-    from core.database import get_api_keys
-    res = await banc_essai((req.question or "").strip(), get_api_keys(),
+    from core.database import get_api_keys_effectives
+    res = await banc_essai((req.question or "").strip(), get_api_keys_effectives(),
                            k=req.k or 10, top_n=req.top_n or 5,
                            moteurs=req.moteurs or None)
     if res.get("erreur"):
@@ -4487,17 +4488,35 @@ async def set_memoire_mode(req: SettingValue):
     return {"status": "ok"}
 
 @app.get("/api/settings/api-keys")
-async def get_api_keys():
+async def get_api_keys_status():
     """Quelles clés sont configurées — jamais leur valeur.
 
     La liste vient du CATALOGUE, pas d'une énumération recopiée ici. Celle
     qu'elle remplace omettait groq, cerebras, exa, cohere, voyage et jina :
     l'interface les croyait donc toujours absentes, et grisait leurs options
     même quand la clé existait.
+
+    Depuis le 03/12/2026, elle répond sur les clés EFFECTIVES (profil, puis clés
+    globales, puis environnement). Elle ne regardait que le profil : mesuré ce
+    jour-là, nadia héritait de anthropic, mistral et openai et l'interface
+    affichait « absente » — Laurent croyait devoir ressaisir des clés réglées
+    une fois pour toutes.
     """
     from core.services import SERVICES as _CATALOGUE
-    keys = _db_get_api_keys()
+    keys = get_api_keys_effectives()
     return {s['id']: bool(keys.get(s['id'])) for s in _CATALOGUE}
+
+
+@app.get("/api/settings/api-keys/sources")
+async def get_api_keys_sources():
+    """D'où vient chaque clé utilisée : profil, globale, environnement, ou aucune.
+
+    Seule l'ORIGINE sort, jamais la valeur : c'est ce qu'il faut pour écrire
+    « fournie par les clés globales » à côté du champ, au lieu de laisser croire
+    qu'il doit être rempli à nouveau.
+    """
+    from core.services import SERVICES as _CATALOGUE
+    return {s['id']: source_api_key(s['id']) for s in _CATALOGUE}
 
 @app.post("/api/settings/api-keys")
 async def save_api_keys(req: ApiKeysSetting):
@@ -4506,6 +4525,10 @@ async def save_api_keys(req: ApiKeysSetting):
     Rendre la liste plutôt qu'un simple « ok » : c'est exactement ce qui
     manquait pour s'apercevoir que six services étaient ignorés en silence.
     """
+    # Lecture BRUTE volontaire : on n'enregistre que les cles du profil.
+    # Les effectives incluent les cles globales et l'environnement ; les
+    # persister ici les figerait dans le profil, ou elles ne suivraient plus
+    # les changements de nimm_global.json.
     existing = _db_get_api_keys()
     utiles = req.cles_utiles()
     existing.update(utiles)
@@ -5041,21 +5064,21 @@ async def tts_speak(req: TTSRequest):
         if not style and voice.startswith('gemini:'):
             style = get_setting("gemini_tts_style", "")
         # Lire la clé API dans le contexte asyncio (avant le thread executor) —
-        # les ContextVar ne traversent pas vers le thread, donc get_api_keys()
+        # les ContextVar ne traversent pas vers le thread, donc get_api_keys_effectives()
         # DOIT être appelé ICI, pendant qu'on est encore dans le contexte
         # utilisateur, et non à l'intérieur de synthesize() (cf. bug voix Gemini
         # muettes malgré une clé configurée — ARCHITECTURE.md).
         _synth_key = ''
         if voice.startswith('voxtral:'):
             try:
-                from core.database import get_api_keys
-                _synth_key = (get_api_keys().get('mistral') or '').strip()
+                from core.database import get_api_keys_effectives
+                _synth_key = (get_api_keys_effectives().get('mistral') or '').strip()
             except Exception:
                 _synth_key = ''
         elif voice.startswith('gemini:'):
             try:
-                from core.database import get_api_keys
-                _keys = get_api_keys() or {}
+                from core.database import get_api_keys_effectives
+                _keys = get_api_keys_effectives() or {}
                 _synth_key = (_keys.get('gemini') or _keys.get('google') or '').strip()
             except Exception:
                 _synth_key = ''
@@ -5122,8 +5145,8 @@ async def voice_create(name: str = Form(...), language: str = Form("fr"),
                        gender: str = Form(""), file: UploadFile = File(...)):
     """Upload un audio + crée un profil de voix chez Mistral Voxtral."""
     import base64, json
-    from core.database import get_api_keys, create_voice_profile
-    keys = get_api_keys()
+    from core.database import get_api_keys_effectives, create_voice_profile
+    keys = get_api_keys_effectives()
     api_key = (keys.get("mistral") or "").strip()
     if not api_key:
         raise HTTPException(400, "Clé API Mistral non configurée.")
@@ -5206,8 +5229,8 @@ async def voice_list_mistral():
     if not get_current_user():
         _users = _load_users()
         if _users: set_user_context(_users[0]['id'])
-    from core.database import get_api_keys
-    api_key = (get_api_keys().get("mistral") or "").strip()
+    from core.database import get_api_keys_effectives
+    api_key = (get_api_keys_effectives().get("mistral") or "").strip()
     if not api_key:
         return {"error": "Clé API Mistral non configurée"}
     req = urllib.request.Request(
@@ -5229,14 +5252,14 @@ async def voice_test_tts(pid: str):
         _users = _load_users()
         if _users: set_user_context(_users[0]['id'])
     import json, urllib.request, traceback as _tb
-    from core.database import get_voice_profile, get_api_keys
+    from core.database import get_voice_profile, get_api_keys_effectives
     profile = get_voice_profile(pid)
     if not profile:
         return {"error": "Profil introuvable", "pid": pid}
     vid = profile.get("mistral_voice_id", "")
     if not vid:
         return {"error": "mistral_voice_id vide dans la DB", "profile": dict(profile)}
-    api_key = (get_api_keys().get("mistral") or "").strip()
+    api_key = (get_api_keys_effectives().get("mistral") or "").strip()
     if not api_key:
         return {"error": "Clé API Mistral non configurée"}
     body = json.dumps({"voice_id": vid, "input": "Test.", "response_format": "mp3"}).encode("utf-8")
@@ -5274,12 +5297,12 @@ async def voice_delete_profile(pid: str):
     if not get_current_user():
         _users = _load_users()
         if _users: set_user_context(_users[0]['id'])
-    from core.database import get_api_keys, get_voice_profile, delete_voice_profile
+    from core.database import get_api_keys_effectives, get_voice_profile, delete_voice_profile
     profile = get_voice_profile(pid)
     if not profile:
         raise HTTPException(404, "Profil introuvable.")
     # Tenter de supprimer chez Mistral
-    keys = get_api_keys()
+    keys = get_api_keys_effectives()
     api_key = (keys.get("mistral") or "").strip()
     if api_key and profile.get("mistral_voice_id"):
         try:
@@ -5335,7 +5358,7 @@ async def voice_import(file: UploadFile = File(...), recreate: str = Form("0")):
     if not get_current_user():
         _users = _load_users()
         if _users: set_user_context(_users[0]['id'])
-    from core.database import create_voice_profile, get_api_keys
+    from core.database import create_voice_profile, get_api_keys_effectives
     data = await file.read()
     buf = io.BytesIO(data)
     try:
@@ -5361,7 +5384,7 @@ async def voice_import(file: UploadFile = File(...), recreate: str = Form("0")):
     if recreate == "1":
         if not sample_bytes:
             raise HTTPException(400, "Impossible de recreer : aucun sample audio dans le fichier.")
-        api_key = (get_api_keys().get("mistral") or "").strip()
+        api_key = (get_api_keys_effectives().get("mistral") or "").strip()
         if not api_key:
             raise HTTPException(400, "Cle API Mistral non configuree.")
         body = json.dumps({
@@ -5401,8 +5424,8 @@ import urllib.request as _ur, urllib.error as _uerr, json as _json_mod
 
 def _mistral_api_key() -> str:
     """Retourne la clé API Mistral ou lève HTTPException."""
-    from core.database import get_api_keys
-    key = (get_api_keys().get('mistral') or '').strip()
+    from core.database import get_api_keys_effectives
+    key = (get_api_keys_effectives().get('mistral') or '').strip()
     if not key:
         raise HTTPException(400, "Clé API Mistral non configurée.")
     return key
@@ -5456,10 +5479,10 @@ async def mistral_agent_create(req: MistralAgentReq):
 @app.get('/api/mistral-agents/list')
 async def mistral_agents_list():
     """Liste les agents enregistrés localement + rafraîchit depuis Mistral si possible."""
-    from core.database import list_mistral_agents, upsert_mistral_agent, get_api_keys
+    from core.database import list_mistral_agents, upsert_mistral_agent, get_api_keys_effectives
     # Tenter de récupérer la liste depuis Mistral
     try:
-        key = (get_api_keys().get('mistral') or '').strip()
+        key = (get_api_keys_effectives().get('mistral') or '').strip()
         if key:
             data = _mistral_request('GET', 'beta/agents', api_key=key, timeout=8)
             for ag in (data.get('data') or []):
@@ -5688,8 +5711,8 @@ async def mistral_batch_submit(req: MistralBatchSubmitReq):
     Renvoie le job_id pour suivi.
     """
     import httpx, json as _json
-    from core.database import get_api_keys
-    api_key = (get_api_keys().get('mistral') or '').strip()
+    from core.database import get_api_keys_effectives
+    api_key = (get_api_keys_effectives().get('mistral') or '').strip()
     if not api_key:
         raise HTTPException(400, "Clé Mistral non configurée")
     lines = []
@@ -5739,8 +5762,8 @@ class AnthropicBatchSubmitReq(BaseModel):
     system: Optional[str] = None
 
 def _gemini_batch_headers():
-    from core.database import get_api_keys
-    key = (get_api_keys().get('gemini') or '').strip()
+    from core.database import get_api_keys_effectives
+    key = (get_api_keys_effectives().get('gemini') or '').strip()
     if not key:
         raise HTTPException(400, "Clé Gemini non configurée")
     return {"x-goog-api-key": key, "content-type": "application/json"}
@@ -5911,8 +5934,8 @@ async def gemini_batch_cancel(batch_id: str):
     return {"status": "ok", "batch": "JOB_STATE_CANCELLED"}
 
 def _anthropic_batch_headers():
-    from core.database import get_api_keys
-    key = (get_api_keys().get('anthropic') or '').strip()
+    from core.database import get_api_keys_effectives
+    key = (get_api_keys_effectives().get('anthropic') or '').strip()
     if not key:
         raise HTTPException(400, "Clé Anthropic non configurée")
     return {"x-api-key": key, "anthropic-version": "2023-06-01",
@@ -6022,8 +6045,8 @@ async def anthropic_batch_cancel(batch_id: str):
 async def mistral_batch_status(job_id: str):
     """Statut d'un job batch Mistral."""
     import httpx
-    from core.database import get_api_keys
-    api_key = (get_api_keys().get('mistral') or '').strip()
+    from core.database import get_api_keys_effectives
+    api_key = (get_api_keys_effectives().get('mistral') or '').strip()
     if not api_key:
         raise HTTPException(400, "Clé Mistral non configurée")
     async with httpx.AsyncClient(timeout=30) as client:
@@ -6047,8 +6070,8 @@ async def mistral_batch_status(job_id: str):
 async def mistral_batch_results(job_id: str):
     """Récupère les résultats d'un job batch terminé."""
     import httpx, json as _json
-    from core.database import get_api_keys
-    api_key = (get_api_keys().get('mistral') or '').strip()
+    from core.database import get_api_keys_effectives
+    api_key = (get_api_keys_effectives().get('mistral') or '').strip()
     if not api_key:
         raise HTTPException(400, "Clé Mistral non configurée")
     async with httpx.AsyncClient(timeout=60) as client:
@@ -6086,8 +6109,8 @@ async def mistral_batch_results(job_id: str):
 async def mistral_batch_cancel(job_id: str):
     """Annule un job batch en attente."""
     import httpx
-    from core.database import get_api_keys
-    api_key = (get_api_keys().get('mistral') or '').strip()
+    from core.database import get_api_keys_effectives
+    api_key = (get_api_keys_effectives().get('mistral') or '').strip()
     if not api_key:
         raise HTTPException(400, "Clé Mistral non configurée")
     async with httpx.AsyncClient(timeout=30) as client:
@@ -6104,7 +6127,7 @@ async def mistral_audio_voices():
     Liste les voix préréglées Mistral Audio Speech (GET /v1/audio/voices).
     """
     import httpx as _httpx
-    from core.database import get_api_keys as _gak
+    from core.database import get_api_keys_effectives as _gak
     _mkey = (_gak().get("mistral") or "").strip()
     if not _mkey:
         raise HTTPException(400, "Clé API Mistral non configurée.")
@@ -6140,7 +6163,7 @@ async def mistral_audio_speak(
     """
     import base64 as _b64
     from modules.tts import synthesize_mistral_speech
-    from core.database import get_api_keys as _gak2
+    from core.database import get_api_keys_effectives as _gak2
     _mkey2 = (_gak2().get("mistral") or "").strip()
     if not _mkey2:
         raise HTTPException(400, "Clé API Mistral non configurée.")
@@ -6188,7 +6211,7 @@ async def mistral_audio_analyze(file: UploadFile = File(...), prompt: str = Form
 
     # --- Tentative Voxtral ---
     try:
-        from core.database import get_api_keys as _gak
+        from core.database import get_api_keys_effectives as _gak
         _mkey = (_gak().get('mistral') or '').strip()
     except Exception:
         _mkey = ''
@@ -6257,7 +6280,7 @@ async def mistral_ocr(file: UploadFile = File(None), url: str = Form(default="")
     Retourne le texte extrait en Markdown.
     """
     import base64 as _b64, httpx as _httpx
-    from core.database import get_api_keys as _gak
+    from core.database import get_api_keys_effectives as _gak
     _mkey = (_gak().get("mistral") or "").strip()
     if not _mkey:
         # Repli : contexte utilisateur non initialisé (ex. appel hors session active)
@@ -6336,7 +6359,7 @@ async def vibe_upload_doc(file: UploadFile = File(...)):
     Retourne file_id + filename ; le fichier est attache a la conversation via une
     URL signee. Supprimable via DELETE /api/vibe/file/{file_id} (RGPD)."""
     import httpx as _httpx
-    from core.database import get_api_keys as _gak
+    from core.database import get_api_keys_effectives as _gak
     _mkey = (_gak().get("mistral") or "").strip()
     if not _mkey:
         try:
@@ -6373,7 +6396,7 @@ async def vibe_upload_doc(file: UploadFile = File(...)):
 async def vibe_delete_file(file_id: str):
     """Mode Vibe : supprime un document uploade chez Mistral (RGPD)."""
     import httpx as _httpx
-    from core.database import get_api_keys as _gak
+    from core.database import get_api_keys_effectives as _gak
     _mkey = (_gak().get("mistral") or "").strip()
     if not _mkey:
         return {"deleted": False, "reason": "no_key"}
@@ -6394,7 +6417,7 @@ async def upload_file(file: UploadFile = File(...)):
     filename = (file.filename or '').lower()
     api_keys = {}
     try:
-        api_keys = _db_get_api_keys()
+        api_keys = get_api_keys_effectives()
     except Exception:
         pass
 
@@ -6461,7 +6484,7 @@ async def image_generate(req: ImageGenRequest):
         raise HTTPException(400, "Prompt vide.")
     api_keys = {}
     try:
-        api_keys = _db_get_api_keys()
+        api_keys = get_api_keys_effectives()
     except Exception:
         pass
     # Lire le provider image configuré (priorité sur le paramètre de la requête)
@@ -6524,7 +6547,7 @@ async def image_edit(req: ImageEditRequest):
     """Retouche une image existante via Gemini."""
     api_keys = {}
     try:
-        api_keys = _db_get_api_keys()
+        api_keys = get_api_keys_effectives()
     except Exception:
         pass
     try:
@@ -7989,8 +8012,8 @@ def _musique_nom_sur(nom: str) -> str:
 async def musique_modeles():
     """Modèles Lyria disponibles, et si la clé Gemini est bien là."""
     from modules.musique import modeles_disponibles
-    from core.database import get_api_keys
-    return modeles_disponibles(get_api_keys())
+    from core.database import get_api_keys_effectives
+    return modeles_disponibles(get_api_keys_effectives())
 
 @app.post("/api/musique/generer")
 async def musique_generer(req: MusiqueRequest):
@@ -8001,9 +8024,9 @@ async def musique_generer(req: MusiqueRequest):
     """
     import json as _json
     from modules.musique import generer, decoder
-    from core.database import get_api_keys
+    from core.database import get_api_keys_effectives
     res = await generer((req.prompt or "").strip(), req.modele or 'clip',
-                        req.format or 'mp3', get_api_keys())
+                        req.format or 'mp3', get_api_keys_effectives())
     if res.get('erreur'):
         raise HTTPException(400, res['erreur'])
     octets = decoder(res.get('audio_b64', ''))
@@ -8281,8 +8304,8 @@ class ImagerieRequest(BaseModel):
 async def imagerie_options():
     """Modèles, formats et résolutions réglables."""
     from modules.imagerie import options
-    from core.database import get_api_keys
-    return options(get_api_keys())
+    from core.database import get_api_keys_effectives
+    return options(get_api_keys_effectives())
 
 @app.post("/api/imagerie/generer")
 async def imagerie_generer(req: ImagerieRequest):
@@ -8293,8 +8316,8 @@ async def imagerie_generer(req: ImagerieRequest):
     NIMM et rangée dans la fiche du fichier.
     """
     from modules.imagerie import generer, extension_pour
-    from core.database import get_api_keys, save_image
-    api_keys = get_api_keys()
+    from core.database import get_api_keys_effectives, save_image
+    api_keys = get_api_keys_effectives()
     res = await generer((req.prompt or "").strip(), req.modele or 'flash',
                         req.ratio or '1:1', req.taille or '1K', api_keys,
                         images_ref=req.images_ref or [])
@@ -8361,8 +8384,8 @@ async def image_decrire(req: DecrireImageRequest):
     que de retomber sur la consigne.
     """
     import base64 as _b64m
-    from core.database import get_api_keys
-    api_keys = get_api_keys()
+    from core.database import get_api_keys_effectives
+    api_keys = get_api_keys_effectives()
     donnees = req.b64 or ''
     if ',' in donnees[:100]:
         donnees = donnees.split(',', 1)[1]
@@ -8408,8 +8431,8 @@ class VideoEtatRequest(BaseModel):
 async def video_options():
     """Modèles Veo, formats, durées, et les règles de Google en clair."""
     from modules.video import options
-    from core.database import get_api_keys
-    return options(get_api_keys())
+    from core.database import get_api_keys_effectives
+    return options(get_api_keys_effectives())
 
 @app.post("/api/video/lancer")
 async def video_lancer(req: VideoLancerRequest):
@@ -8419,10 +8442,10 @@ async def video_lancer(req: VideoLancerRequest):
     minutes, un rechargement de page ne doit pas la faire disparaître.
     """
     from modules.video import lancer
-    from core.database import get_api_keys
+    from core.database import get_api_keys_effectives
     res = await lancer((req.prompt or "").strip(), req.modele or 'veo31',
                        req.ratio or '16:9', req.duree or '8',
-                       req.resolution or '720p', get_api_keys(),
+                       req.resolution or '720p', get_api_keys_effectives(),
                        negatif=req.negatif or '')
     if res.get('erreur'):
         raise HTTPException(400, res['erreur'])
@@ -8438,8 +8461,8 @@ async def video_etat(req: VideoEtatRequest):
     ses serveurs au bout de deux jours.
     """
     from modules.video import etat, telecharger
-    from core.database import get_api_keys
-    api_keys = get_api_keys()
+    from core.database import get_api_keys_effectives
+    api_keys = get_api_keys_effectives()
     st = await etat(req.operation or "", api_keys)
     if not st.get('fait'):
         return {"fait": False, "message": st.get('message', 'Génération en cours.'),

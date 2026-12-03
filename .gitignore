@@ -243,6 +243,11 @@ voices-v1.0.bin
 # Modèles lourds — Piper TTS
 piper_voices/
 
+# Modèles lourds — packs de langues Tesseract (OCR local), déposés par
+# INSTALLER_OCR_LOCAL.bat : environ 37 Mo, et ils se retéléchargent tout seuls
+# en relançant le lanceur. Aucune raison de les versionner.
+data/tessdata/
+
 # Logs applicatifs
 nimm.log
 nimm.log.1

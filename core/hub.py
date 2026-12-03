@@ -16,6 +16,7 @@ from typing import Optional, List, Dict, Tuple
 
 from core.database import (
     get_messages, add_message, get_setting, set_setting, get_api_keys,
+    get_api_keys_effectives, source_api_key,
     count_messages, count_memories, save_anecdote,
     get_last_user_message_time,
     get_rappels_actifs, create_rappel, update_rappel_date,
@@ -333,43 +334,15 @@ def load_settings(thread_id: str = None) -> dict:
     }
 
 def _load_api_keys() -> dict:
-    """Cascade : clés utilisateur (DB) → clés globales (nimm_global.json) → variables d'env."""
-    import os as _os
+    """Clés réellement utilisables — la cascade vit dans core/database.py.
 
-    # 1. Clés de l'utilisateur courant
-    user_keys = get_api_keys()
-
-    # 2. Clés globales partagées
-    _gpath = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'data', 'nimm_global.json')
-    global_keys = {}
-    if _os.path.exists(_gpath):
-        try:
-            with open(_gpath, 'r', encoding='utf-8') as _f:
-                global_keys = json.loads(_f.read()).get('api_keys', {})
-        except Exception:
-            pass
-
-    # 3. Fusion : user > global > env
-    _env_map = {
-        'anthropic':    'ANTHROPIC_API_KEY',
-        'deepseek':     'DEEPSEEK_API_KEY',
-        'groq':         'GROQ_API_KEY',
-        'cerebras':     'CEREBRAS_API_KEY',
-        'venice':       'VENICE_API_KEY',
-        'gemini':       'GEMINI_API_KEY',
-        'openai':       'OPENAI_API_KEY',
-        'openrouter':   'OPENROUTER_API_KEY',
-        'mistral':      'MISTRAL_API_KEY',
-        'stability_ai': 'STABILITY_AI_API_KEY',
-        'brave':        'BRAVE_API_KEY',
-        'tavily':       'TAVILY_API_KEY',
-    }
-    merged = {}
-    for _provider, _env in _env_map.items():
-        _val = user_keys.get(_provider) or global_keys.get(_provider) or _os.environ.get(_env, '')
-        if _val:
-            merged[_provider] = _val
-    return merged
+    Depuis le 03/12/2026, la cascade (profil → clés globales → environnement)
+    n'existe qu'une fois, dans `get_api_keys_effectives()`. Elle était recopiée
+    ici, et les autres modules (voix, recherche web, veille, OCR) lisaient les
+    clés du profil en direct : ils ignoraient donc les clés globales, et
+    répondaient « clé manquante » à un profil qui en héritait pour le chat.
+    """
+    return get_api_keys_effectives()
 
 def _load_provider_routing() -> dict:
     """Routing provider par type de tâche. Centralisé ici, rétrocompat totale."""
@@ -1556,8 +1529,13 @@ def build_system_prompt(mask: dict, memory_context: str, carnet_notes: list = No
         "posée en prose est une réponse ratée, même quand elle est pertinente.\n"
         "Et ne demande pas ce que tu peux VÉRIFIER toi-même : si un chemin de fichier ou de "
         "dossier est donné et que tu doutes de son existence ou de son contenu, va regarder "
-        "(list_files) avant toute question. On ne demande à l'utilisateur que ce qui est "
-        "indécidable sans lui.\n"
+        "(list_files pour un dossier, read_file pour le contenu d'un fichier — par passages, "
+        "avec les numéros de ligne) avant toute question. On ne demande à l'utilisateur que ce "
+        "qui est indécidable sans lui.\n"
+        "Et ne réponds JAMAIS que tu n'as pas accès à un fichier sans avoir essayé read_file : "
+        "tu lis le disque en LECTURE SEULE, partout où l'utilisateur désigne un chemin, y "
+        "compris les fichiers de code (.py, .js, .json…). Les seuls fichiers fermés sont les "
+        "secrets : clés d'API, profils, bases par profil, et fichiers de clés (.env, .pem).\n"
         "En sens inverse, n'abuse pas de cette règle : quand la demande est claire, agis "
         "sans demander. Ne l'applique jamais aux outils de simple consultation (search_*, "
         "get_*, lookup_*), ni à une conversation ordinaire — dans ces cas, réponds "

@@ -226,6 +226,33 @@ _NIMM_DATA_DIR = os.path.realpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'data'))
 
 
+def is_nimm_secret(path) -> bool:
+    """Vrai si `path` est un fichier DIRECT de data/ qui doit rester inaccessible.
+
+    Même règle que `_nimm_secret` écrite dans le gabarit injecté plus bas : le
+    sous-processus ne peut pas appeler cette fonction, la règle y est donc
+    recopiée. Les deux doivent rester alignées — le test permanent
+    « read_file : les secrets restent fermés » compare les deux, en exécutant
+    vraiment le gabarit.
+
+    Pourquoi cette version côté serveur : depuis le 03/12/2026, un outil de chat
+    peut LIRE n'importe quel fichier (read_file). Les clés d'API, les profils et
+    les bases par profil doivent rester la seule exception.
+    """
+    if isinstance(path, int):
+        return False
+    try:
+        rp = os.path.realpath(os.path.abspath(os.fspath(path)))
+    except Exception:
+        return False
+    rp = os.path.normcase(rp)
+    if os.path.dirname(rp) != os.path.normcase(_NIMM_DATA_DIR):
+        return False
+    _b = os.path.basename(rp)
+    return (_b.startswith('.nimm_') or _b == 'users.json'
+            or (_b.startswith('nimm_') and '.db' in _b))
+
+
 _NET_BLOCK_SNIPPET = (
     "try:\n"
     "    import socket as _nimm_sock\n"
