@@ -35,15 +35,19 @@ striprtf>=0.0.26          # .rtf
 # .odt et .epub : lus via zip + beautifulsoup4 (déjà présent), sans dépendance ajoutée
 
 # ── OCR ──
-# OCR cloud Mistral — qualité supérieure, nécessite une clé API Mistral
-# (renseignée dans les paramètres de NIMM) :
+# Trois moteurs, choisis par la politique `documents` (⚙️ Paramètres) :
+#   - deepseek : API /v1/tools/ocr (cloud, 0,225 $ les 1 000 pages). Passe par
+#     `requests`, déjà présent : aucun paquet de plus à installer ;
+#   - mistral  : OCR cloud Mistral, nécessite une clé API Mistral ;
+#   - local    : Tesseract, rien ne quitte la machine.
 mistralai>=1.0.0
 # OCR local de secours, SANS clé API (plan B, rien ne quitte la machine).
-# Nécessite EN PLUS les binaires système :
-#   - tesseract-ocr (+ langue française : tesseract-ocr-fra)
-#   - poppler-utils (pour rasteriser les PDF)
+# Nécessite EN PLUS le binaire système tesseract-ocr (+ langue française).
 pytesseract>=0.3.10
-pdf2image>=1.17.0
+pypdfium2>=4.0.0         # rasterise les PDF pour l'OCR local SANS poppler
+                         # (mesuré le 04/12/2026 : avec pdf2image seul, tout PDF
+                         # tombait sur « PDFInfoNotInstalledError » = 0 texte)
+pdf2image>=1.17.0        # secours si pypdfium2 manque : celui-ci exige poppler
 pillow>=10.0.0           # OCR local, ET retouche d'image locale exacte
                          # (recadrer, pivoter, agrandir, éclaircir)
 
