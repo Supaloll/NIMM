@@ -6528,6 +6528,40 @@ def test_modes_emploi_archives_et_interroges():
        "signalé, vision sur les seules pages utiles, chemins gardés, trombone en mémoire vive")
 
 
+def test_ocr_deepseek_nettoie_et_garde_le_bon_mode():
+    """DeepSeek OCR : sortie nettoyée, et mode rich_layout (pas text_recognition).
+
+    Mesuré le 04/12/2026 sur un scan dégradé : `text_recognition` est parti en
+    boucle sur une ligne de tirets et s'est arrêté tronqué (8 192 jetons pour
+    52 mots), là où `rich_layout_recognition` rendait les phrases dans le bon
+    ordre. Ce test verrouille les deux : le mode, et le nettoyage.
+    """
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(base, 'modules', 'enrichissement.py'), encoding='utf-8').read()
+    assert "purpose='rich_layout_recognition'" in src, \
+        'le mode OCR DeepSeek a change sans nouvelle mesure'
+
+    debut = src.index('def _sans_jetons_deepseek(')
+    fin = src.index('def ocr_deepseek(')
+    ns = {}
+    exec(compile(src[debut:fin], 'nettoyage_deepseek', 'exec'), ns)
+
+    fs = chr(0xFF5C)
+    jeton = '<' + fs + 'ref' + fs + '>'
+    fin_jeton = '<' + fs + '/ref' + fs + '>'
+    boite = '<' + fs + 'box' + fs + '>'
+    fin_boite = '<' + fs + '/box' + fs + '>'
+    brut = (jeton + 'title' + fin_jeton + boite + '[[101,33,326,81]]' + fin_boite
+            + " # l'Assurance Maladie" + chr(10)
+            + jeton + 'text' + fin_jeton + boite + '[[1,2,3,4]]' + fin_boite
+            + ' Avec toute mon attention.' + chr(10)
+            + 'image' + chr(10))
+    propre = ns['_nettoie_rich_layout'](brut)
+    attendu = ["l'Assurance Maladie", 'Avec toute mon attention.']
+    assert propre.split(chr(10)) == attendu, propre
+    ok('OCR DeepSeek : jetons et etiquettes retires, texte intact, mode rich_layout')
+
+
 def test_refus_fournisseur_pas_annonce_comme_illisible():
     """Un refus de budget (402) ne doit pas être annoncé « fichier illisible ».
 
@@ -6725,6 +6759,7 @@ if __name__ == '__main__':
                test_audit_lot2_promesses_et_accessibilite,
                test_modes_emploi_archives_et_interroges,
                test_chat_read_file,
+               test_ocr_deepseek_nettoie_et_garde_le_bon_mode,
                test_refus_fournisseur_pas_annonce_comme_illisible,
                test_db_jamais_lu_sans_import,
                test_consentement_documents_cloud]:

@@ -532,12 +532,13 @@ def ocr_local(path, is_image=False, lang="fra+eng"):
 
 
 def _moteur_documents() -> str:
-    """Choix de l'administrateur pour les documents : 'mistral', 'local', ou ''.
+    """Choix de l'administrateur pour les documents : 'deepseek', 'mistral', 'local', ou ''.
 
     Lue dans la politique globale (`data/nimm_global.json`, section `routing`,
     tâche `documents`). Vide = comportement historique : Mistral si une clé est
-    disponible, Tesseract sinon. C'est ce qui permet à Laurent de décider « Mistral
-    pour la reconnaissance de documents » une fois pour toutes (03/12/2026).
+    disponible, Tesseract sinon. Trois moteurs depuis le 04/12/2026 : `deepseek`
+    (API `/v1/tools/ocr`, meilleur ordre de lecture sur un scan dégradé),
+    `mistral`, et `local` (Tesseract, rien ne quitte la machine).
     """
     try:
         from core.database import get_politique_routing
@@ -545,6 +546,103 @@ def _moteur_documents() -> str:
         return valeur.strip().lower() if isinstance(valeur, str) else ''
     except Exception:
         return ''
+
+
+def _cle_deepseek():
+    """Clé DeepSeek effective (profil → clés globales → environnement)."""
+    try:
+        from core.database import get_api_keys_effectives
+        return (get_api_keys_effectives() or {}).get('deepseek') or None
+    except Exception:
+        return None
+
+
+def _nom_moteur_cloud():
+    """Nom du moteur cloud qui recevra le document, pour le dire à l'utilisateur."""
+    return 'DeepSeek' if _moteur_documents() == 'deepseek' else 'Mistral'
+
+
+def _sans_jetons_deepseek(txt):
+    """Retire les jetons de position <｜ref｜>… et <｜box｜>[[x1,y1,x2,y2]]…."""
+    fs = chr(0xFF5C)                      # le caractère ｜ des jetons
+    sortie = []
+    i = 0
+    while True:
+        debut = txt.find('<' + fs, i)
+        if debut < 0:
+            sortie.append(txt[i:])
+            return ''.join(sortie)
+        sortie.append(txt[i:debut])
+        fin = txt.find('>', debut)
+        if fin < 0:
+            return ''.join(sortie)
+        i = fin + 1
+        if txt.startswith('[[', i):
+            ferme = txt.find(']]', i)
+            if ferme >= 0:
+                i = ferme + 2
+
+
+def _nettoie_rich_layout(brut):
+    """Nettoie la sortie de DeepSeek OCR (mode rich_layout_recognition).
+
+    Deux choses à retirer, mesurées le 04/12/2026 : les jetons de position, et
+    l'étiquette de type de bloc que le service met en tête de chaque ligne
+    (`title`, `sub_title`, `text`, plus une ligne `image` seule). Les laisser
+    rendrait le texte illisible pour le modèle de chat.
+    """
+    txt = _sans_jetons_deepseek(brut or '')
+    lignes = []
+    for ligne in txt.split(chr(10)):
+        s = ligne.strip()
+        if not s or s == 'image':
+            continue
+        for prefixe in ('title ', 'sub_title ', 'text '):
+            if s.startswith(prefixe):
+                s = s[len(prefixe):].strip()
+                break
+        s = s.lstrip('#').strip()
+        if s:
+            lignes.append(s)
+    return chr(10).join(lignes).strip()
+
+
+def ocr_deepseek(path, api_key, is_image=False, purpose='rich_layout_recognition'):
+    """OCR via l'API DeepSeek `/v1/tools/ocr` — cloud, 0,225 $ les 1 000 pages.
+
+    Mode `rich_layout_recognition` et NON `text_recognition` : mesuré le
+    04/12/2026 sur un scan dégradé, le mode texte est parti en boucle sur une
+    ligne de tirets, a rempli sa sortie et s'est arrêté tronqué
+    (`finish_reason=length`, 8 192 jetons pour 52 mots) ; rich_layout rendait les
+    mêmes phrases complètes et dans le bon ordre, pour 402 mots.
+
+    Limites annoncées par le service : 100 Mio, 1 000 pages, 180 s au total.
+    Une réponse sans contenu est une ERREUR, pas un document vide : le service a
+    déjà renvoyé un texte vide au tout premier essai.
+    """
+    import os
+    import requests
+    if not api_key:
+        raise RuntimeError("OCR DeepSeek : aucune clé DeepSeek disponible.")
+    with open(path, 'rb') as f:
+        reponse = requests.post(
+            'https://api.deepseek.com/v1/tools/ocr',
+            headers={'Authorization': 'Bearer ' + str(api_key)},
+            files={'file': (os.path.basename(path), f)},
+            data={'purpose': purpose},
+            timeout=200)
+    if reponse.status_code != 200:
+        raise RuntimeError("OCR DeepSeek : HTTP %s — %s"
+                           % (reponse.status_code, (reponse.text or '')[:300]))
+    try:
+        data = reponse.json()
+    except Exception as e:
+        raise RuntimeError("OCR DeepSeek : réponse illisible (%s)." % e)
+    pages = data.get('pages') or []
+    brut = (chr(10) + chr(10)).join(pg.get('text') or '' for pg in pages)
+    if not brut.strip():
+        raise RuntimeError("OCR DeepSeek : aucun texte reconnu (réponse sans contenu).")
+    return _nettoie_rich_layout(brut)
 
 
 def _ocr(path, mistral_key, is_image=False):
@@ -558,6 +656,13 @@ def _ocr(path, mistral_key, is_image=False):
     choix = _moteur_documents()
     if choix == 'local':
         return ocr_local(path, is_image=is_image)
+    if choix == 'deepseek':
+        cle = _cle_deepseek()
+        if not cle:
+            raise RuntimeError(
+                "La politique des documents demande DeepSeek, mais aucune clé DeepSeek "
+                "n'est disponible. Vérifie les clés globales, ou choisis « local ».")
+        return ocr_deepseek(path, cle, is_image=is_image)
     if choix == 'mistral':
         if not mistral_key:
             raise RuntimeError(
@@ -615,11 +720,21 @@ def extract_any(path, filename, mistral_key=None, force_ocr=False, allow_cloud=F
 
     def _do_ocr(is_image):
         # Politique des documents : « local » veut dire rien ne quitte la machine,
-        # même si une clé Mistral existe. Le reste du temps, l'accord cloud reste
+        # quel que soit le fournisseur disponible. Sinon, l'accord cloud reste
         # demandé à l'utilisateur (aucune donnée ne part sans son feu vert).
-        if _moteur_documents() == 'local':
+        moteur = _moteur_documents()
+        if moteur == 'local':
             return ('ok', ocr_local(path, is_image=is_image))
-        # OCR requis : appliquer la politique cloud-sur-confirmation.
+        if moteur == 'deepseek':
+            if not allow_cloud:
+                return ('confirm', None)
+            cle = _cle_deepseek()
+            if not cle:
+                raise RuntimeError(
+                    "La politique des documents demande DeepSeek, mais aucune clé "
+                    "DeepSeek n'est disponible. Vérifie les clés, ou choisis « local ».")
+            return ('ok', ocr_deepseek(path, cle, is_image=is_image))
+        # OCR requis : appliquer la politique cloud-sur-confirmation (Mistral).
         if mistral_key and not allow_cloud:
             return ('confirm', None)
         if mistral_key and allow_cloud:
@@ -639,13 +754,13 @@ def extract_any(path, filename, mistral_key=None, force_ocr=False, allow_cloud=F
                 kind, txt = _do_ocr(False)  # PDF scanné -> OCR
             if kind == 'confirm':
                 return {'status': 'confirmation_required',
-                        'reason': "Ce PDF est scanné (pas de texte sélectionnable). Pour le lire, son image sera envoyée à l'OCR Mistral (cloud)."}
+                        'reason': "Ce PDF est scanné (pas de texte sélectionnable). Pour le lire, son image sera envoyée à l'OCR " + _nom_moteur_cloud() + " (cloud)."}
             return {'status': 'ok', 'text': txt, 'method': 'PDF (OCR)'}
         if ext in _EXT_IMAGE:
             kind, txt = _do_ocr(True)
             if kind == 'confirm':
                 return {'status': 'confirmation_required',
-                        'reason': "Cette image sera envoyée à l'OCR Mistral (cloud) pour en extraire le texte."}
+                        'reason': "Cette image sera envoyée à l'OCR " + _nom_moteur_cloud() + " (cloud) pour en extraire le texte."}
             return {'status': 'ok', 'text': txt, 'method': 'image (OCR)'}
         if ext == "rtf":
             return {'status': 'ok', 'text': extract_rtf(path), 'method': 'RTF'}

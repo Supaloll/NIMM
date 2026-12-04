@@ -22,13 +22,20 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
   **20 000** caractères (`_MAX_TEXTE_JOINT`, `main.py`), avec la taille réelle
   annoncée dans le message. Un PDF de quatre pages tenait à moitié, en silence.
 - **Suite de tests utilisable en console** : `reconfigure(encoding='utf-8')` en
-  tête de `tests/test_coanimm_agentique.py` — **124 scénarios au vert** sans
+  tête de `tests/test_coanimm_agentique.py` — **125 scénarios au vert** sans
   `PYTHONIOENCODING`.
 - **Cinq routes de la politique des clés réparées** : onze `_db` lus sans
   import local — Pylance le voyait, `py_compile` non. Un test permanent les
   surveille désormais, et l'écran de la politique s'affiche enfin.
+- **OCR DeepSeek câblé, et par défaut sur tous les profils** : mode
+  `rich_layout_recognition` (le mode texte part en boucle et se tronque),
+  jetons de position et étiquettes de bloc nettoyés, réponse vide traitée
+  comme une erreur. Mesuré meilleur que Tesseract sur un scan dégradé.
+  0,225 $ les 1 000 pages ; `local` reste disponible pour qui préfère que
+  rien ne sorte.
 - **OCR local des PDF réparé pour de vrai** : `pypdfium2` (déjà présent)
-  remplace poppler, rendu à 300 dpi. `documents` basculé sur `local`. Et un
+  remplace poppler, rendu à 300 dpi. `documents` d'abord basculé sur `local`,
+  puis sur `deepseek` le même soir. Et un
   refus de fournisseur (budget, clé, quota) est enfin dit clairement au lieu
   de « Impossible de lire ce fichier ».
 - **Consentement cloud des documents (option C)** : la question n'est posée
@@ -48,24 +55,15 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
    Vérifier : son chat part sur
    DeepSeek, ses champs de clés sont grisés, et la fenêtre « Nouveau fil »
    annonce « Réglé par l'administrateur » si elle essaie de changer un modèle.
-2. **Câbler l'OCR de DeepSeek** (API « File Parsing & OCR », 0,225 $ les
-   1 000 pages). Pourquoi : tout centraliser chez un seul fournisseur.
-   Attention : même politique `documents`, même garde-fou de consentement au
-   nuage, et **une mesure sur de vrais scans** avant d'en faire le défaut.
-   ⚠️ Constaté le 04/12/2026 : chez Mistral, le **budget API** est un réglage
-   distinct du crédit du compte (crédit présent, API refusée en 402). Vérifier
-   ce point avant de compter sur un OCR cloud, quel qu'il soit.
-   Vérifier : `documents → deepseek` fonctionne, et `documents → local` ne sort
-   toujours rien de la machine.
-3. **Lot 2 de CoaNIMM** : `search_in_files(dossier, motif)` et
+2. **Lot 2 de CoaNIMM** : `search_in_files(dossier, motif)` et
    `edit_file(chemin, ancien, nouveau)` avec comptage des occurrences. Pourquoi :
    sans eux, « lis et corrige ce fichier » reste un travail de script généré.
    Vérifier : « cherche `def ocr_local` dans modules/ » et « remplace ces trois
    lignes » passent par les outils, sans écrire de Python.
-4. **Lot 3 de CoaNIMM** : `enregistrer_bond(...)` depuis la conversation.
+3. **Lot 3 de CoaNIMM** : `enregistrer_bond(...)` depuis la conversation.
    Pourquoi : graver une méthode validée en skill sans passer par le panneau.
    Règle à conserver : rien ne s'écrit sans demande explicite.
-5. **Reste du cahier VSBot** (`docs/CAHIER_DES_CHARGES_VSBOT.md`) :
+4. **Reste du cahier VSBot** (`docs/CAHIER_DES_CHARGES_VSBOT.md`) :
    `list_tree`, écriture outillée **avec diff avant écriture**, annulation par
    étape, timeline. `read_file` est déjà la brique de lecture.
 
