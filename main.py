@@ -6468,6 +6468,30 @@ async def vibe_delete_file(file_id: str):
         return {"deleted": False, "reason": str(_e)[:200]}
 
 
+# Limite du texte inséré dans un message joint (PDF, fichier texte, code).
+# Mesurée le 04/12/2026 : c'était 4 000 caractères, sans le dire — un PDF de
+# quatre pages en fait environ 8 000, donc la moitié disparaissait.
+_MAX_TEXTE_JOINT = 20000
+
+
+def _texte_joint(text):
+    """Tronque le texte d'un fichier joint, JAMAIS en silence.
+
+    La coupe est annoncée dans le message, avec la vraie taille du document,
+    pour que le modèle ne réponde pas comme s'il avait tout lu. Un document
+    ÉPINGLÉ dans le fil n'est pas concerné : il est gardé jusqu'à 300 000
+    caractères (core/database.py, _THREAD_DOC_MAX_CAR).
+    """
+    text = text or ''
+    if len(text) <= _MAX_TEXTE_JOINT:
+        return text
+    reste = (f"{len(text)} caractères au total, seuls les "
+             f"{_MAX_TEXTE_JOINT} premiers sont ici. Épingle le document "
+             "dans le fil pour qu'il soit gardé en entier, ou demande la suite.")
+    # chr(10) plutôt qu'un antislash-n : la source reste lisible telle quelle.
+    return text[:_MAX_TEXTE_JOINT] + chr(10) + chr(10) + "[...] Texte coupé : " + reste
+
+
 @app.post("/api/upload")
 async def upload_file(file: UploadFile = File(...)):
     data     = await file.read()
@@ -6490,7 +6514,7 @@ async def upload_file(file: UploadFile = File(...)):
         except Exception:
             _ref = ''
         _entete = f"[PDF : {file.filename}" + (f" — téléversement {_ref}]" if _ref else "]")
-        return {"type": "pdf", "text": f"{_entete}\n{text[:4000]}"}
+        return {"type": "pdf", "text": f"{_entete}\n{_texte_joint(text)}"}
 
     # Image
     elif filename.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp')):
@@ -6521,7 +6545,7 @@ async def upload_file(file: UploadFile = File(...)):
         '.rs', '.go', '.rb', '.php', '.swift', '.kt', '.r', '.m'
     )):
         text = data.decode('utf-8', errors='replace')
-        return {"type": "text", "text": f"[Fichier : {file.filename}]\n{text[:4000]}"}
+        return {"type": "text", "text": f"[Fichier : {file.filename}]\n{_texte_joint(text)}"}
 
     else:
         return {"type": "error", "text": "[Format non supporté — utilise une image (jpg/png/webp), un PDF ou un fichier texte/code (.py, .json, .txt, .md…)]"}

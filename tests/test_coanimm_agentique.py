@@ -18,6 +18,12 @@ import types
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    # Console Windows en cp1252 : sans cela, le premier caractère non ASCII
+    # (une flèche) lève UnicodeEncodeError et la suite ne démarre pas.
+    sys.stdout.reconfigure(encoding='utf-8')
+except Exception:
+    pass
 
 import modules.coanimm as C            # noqa: E402
 import modules.coanimm_ops as O        # noqa: E402

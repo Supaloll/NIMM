@@ -1,12 +1,12 @@
 # Backlog NIMM 🥨
 
-_État au 03/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
+_État au 04/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
 `ARCHITECTURE.md`, ce qui **est** (le journal). Une ligne = une chose, avec son
 pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 
 ---
 
-## ✅ Fait aujourd'hui (pour ne pas le refaire)
+## ✅ Fait les 03 et 04/12/2026
 
 - `read_file` : le chat peut lire un fichier de code, par passages numérotés
   (commit `a160135`).
@@ -18,6 +18,14 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
   héritent, et ne peuvent pas y toucher.
 - **Vision sur DeepSeek** : `call_vision` acceptait tout sauf lui et retombait en
   silence sur Gemini — corrigé, testé.
+- **Texte joint 5 fois plus long, et la coupe enfin dite** : 4 000 →
+  **20 000** caractères (`_MAX_TEXTE_JOINT`, `main.py`), avec la taille réelle
+  annoncée dans le message. Un PDF de quatre pages tenait à moitié, en silence.
+- **Suite de tests utilisable en console** : `reconfigure(encoding='utf-8')` en
+  tête de `tests/test_coanimm_agentique.py` — **121 scénarios au vert** sans
+  `PYTHONIOENCODING`.
+- **Trois sauvegardes de `data/` supprimées** (elles contenaient les clés en
+  clair), après vérification du fichier en place.
 
 ---
 
@@ -47,37 +55,32 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 
 ---
 
-## 🤔 À décider (question posée, pas tranchée)
+## 🤔 Décidé, reste à câbler — ou repoussé
 
-6. **Consentement au nuage pour les documents.** Aujourd'hui, `documents =
-   mistral` choisit le moteur, mais l'envoi demande **encore l'accord du profil**.
-   Deux options : (A) la politique de l'administrateur vaut consentement
-   durable ; (B) on garde la question (état actuel). Un mot suffit pour basculer.
-7. **Mesurer les moteurs de vision** sur trois images à toi (photo de document,
-   photo de la vie, capture d'écran) : Gemini (défaut historique), Pixtral
+6. **Consentement au nuage pour les documents — TRANCHÉ le 04/12/2026 : la
+   question est posée UNE SEULE FOIS, puis l'accord vaut pour de bon.** Reste à
+   câbler : un réglage par profil (« j'autorise l'envoi à l'OCR cloud ») que le
+   chat et l'ingestion consultent, au lieu de redemander à chaque document.
+   Session dédiée : ça touche au consentement, donc niveau 3.
+7. **Mesurer les moteurs de vision — REPOUSSÉ le 04/12** (« on fait ça plus
+   tard »). Sur trois images à toi (photo de document, photo de la vie, capture
+   d'écran) : Gemini (défaut historique), Pixtral
    (Mistral), DeepSeek. Aucune mesure n'existe — on ne peut donc affirmer que
    « c'est mieux » pour aucun des trois.
-8. **Prénoms dans le dépôt public.** `ARCHITECTURE.md` et les tests nomment
-   Nadia, Maya, Maïssane, Innès (c'est antérieur à aujourd'hui). Le code se
-   partage, les données personnelles non : à décider si on les remplace par des
-   prénoms fictifs dans les lignes de journal.
-9. **Trois sauvegardes dorment dans `data/`** :
-   `nimm_global.json.bak_avant_politique_20261203`,
-   `..._politique2_...`, `..._vision_deepseek_...`. Elles contiennent les clés en
-   clair, sont ignorées par Git, et ne servent qu'en cas de regret. À supprimer
-   quand tout te paraîtra stable.
+8. **Prénoms dans le dépôt — TRANCHÉ le 04/12/2026 : on garde les prénoms
+   réels.** Nadia, Maya, Maïssane et Innès restent nommés dans `ARCHITECTURE.md`
+   et dans les tests : Laurent n'y voit pas d'objection, donc rien à faire.
 
 ---
 
 ## 🧹 Petites dettes, à ramasser un jour de pluie
 
-10. **La suite de tests ne démarre pas en console cp1252** — son premier `→`
-    lève `UnicodeEncodeError`. Elle se lance avec `PYTHONIOENCODING=utf-8`. Le
-    correctif propre : un `sys.stdout.reconfigure(encoding='utf-8')` en tête de
-    `tests/test_coanimm_agentique.py`.
-11. **Pièce jointe PDF tronquée à 4 000 caractères, sans le dire.** Pour un
-    document long, il faut l'épingler (là, la troncature est annoncée). À
-    afficher côté interface, plutôt que de laisser croire que tout est passé.
+11. **Épingler un PDF joint au trombone, sans donner son chemin.** Un document
+    long se lit en entier seulement par l'**épinglage** (⚙️ Paramètres →
+    Document du fil), qui demande un chemin ; la pièce jointe, elle, est coupée
+    à 20 000 caractères — coupe désormais annoncée. Pourquoi : éviter de faire
+    recopier un chemin. Attention : les octets d'un téléversement ne vont
+    JAMAIS sur disque (décision du 20/10), il faudrait épingler en mémoire.
 12. **RTK** : étudié le 03/12, non installé (aucun intérêt pour NIMM, un peu pour
     l'assistant). À réévaluer si les sessions de code deviennent bavardes.
 13. **Indra OCR** : étudié, non installé (~200 Mo, licence OpenRAIL-M, projet de
