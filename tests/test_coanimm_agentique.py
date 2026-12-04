@@ -6528,6 +6528,27 @@ def test_modes_emploi_archives_et_interroges():
        "signalé, vision sur les seules pages utiles, chemins gardés, trombone en mémoire vive")
 
 
+def test_micro_un_seul_appui_partout():
+    """Le bouton micro démarre l'écoute d'un seul appui — PC ET mobile.
+
+    Signalé par Laurent le 04/12/2026 : sur mobile, il fallait un second appui
+    dans une petite fenêtre. La cause était une seule ligne, ajoutée le
+    25/07/2026 (commit 997ca66, « petit commit me souviens plus quoi ») :
+    `if (_isMobile) { openMicPanel(); return; }`. Le panneau subsiste dans le
+    code mais plus aucun clic ne doit l'ouvrir.
+    """
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    js = open(os.path.join(base, 'frontend', 'app.js'), encoding='utf-8').read()
+    debut = js.index("micBtn.addEventListener('click'")
+    fin = js.index('});', debut)          # borne le handler, sans le commentaire d'après
+    handler = js[debut:fin]
+    assert 'openMicPanel' not in handler, \
+        'le clic sur le micro ouvre encore le panneau (deux appuis pour parler)'
+    assert '_startRecording()' in handler, 'le clic ne démarre plus l écoute'
+    assert '_stopRecording()' in handler, 'le clic ne peut plus arrêter l écoute'
+    ok('micro : un seul appui pour parler, sur PC comme sur mobile')
+
+
 def test_ocr_deepseek_nettoie_et_garde_le_bon_mode():
     """DeepSeek OCR : sortie nettoyée, et mode rich_layout (pas text_recognition).
 
@@ -6759,6 +6780,7 @@ if __name__ == '__main__':
                test_audit_lot2_promesses_et_accessibilite,
                test_modes_emploi_archives_et_interroges,
                test_chat_read_file,
+               test_micro_un_seul_appui_partout,
                test_ocr_deepseek_nettoie_et_garde_le_bon_mode,
                test_refus_fournisseur_pas_annonce_comme_illisible,
                test_db_jamais_lu_sans_import,

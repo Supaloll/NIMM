@@ -9058,8 +9058,12 @@ function escapeAttr(str) {
 // ══════════════════════════════════════════
 // STT — Reconnaissance vocale v2 (MediaRecorder côté client)
 // États : idle | loading | listening | processing
-// UX : PC = clic pour démarrer / clic pour arrêter
-//      Mobile = maintenir pour parler / relâcher pour transcrire
+// UX : clic pour démarrer / clic pour arrêter — IDENTIQUE sur PC et sur mobile
+//      depuis le 04/12/2026 (le panneau mobile à deux appuis a été retiré).
+//      Les anciens commentaires parlaient de « maintenir pour parler » : aucun
+//      touchstart/touchend n'existe sur ce bouton, et c'est VOULU — sur Android
+//      un appui long ouvre le menu contextuel (copier, tout sélectionner…).
+//      Confirmé par Laurent le 04/12/2026 : le push-to-talk est abandonné.
 // ══════════════════════════════════════════
 
 let _sttState    = 'idle';
@@ -9089,7 +9093,7 @@ function _setSttState(state) {
             break;
         case 'listening':
             micBtn.innerHTML = '<span class="stt-waves"><span></span><span></span><span></span></span>';
-            micBtn.title     = _isMobile ? 'Relâcher pour transcrire' : 'Cliquer pour arrêter';
+            micBtn.title     = 'Cliquer pour arrêter';
             micBtn.classList.add('mic-listening');
             break;
         case 'processing':
@@ -9323,16 +9327,29 @@ document.getElementById('newline-btn')?.addEventListener('click', () => {
     userInput.dispatchEvent(new Event('input'));
 });
 
-// ── Binding UX — desktop : direct ; mobile : ouvre le panneau dédié (retour visuel + gros bouton) ──
+// ── Binding UX : un seul appui, sur PC COMME sur mobile ──
+// Demande de Laurent le 04/12/2026 : « sur mobile, juste un appui pour parler ».
+// La ligne `if (_isMobile) { openMicPanel(); return; }`, ajoutée le 25/07/2026
+// (commit 997ca66, « petit commit me souviens plus quoi »), imposait un SECOND
+// appui dans le panneau. Elle est retirée : le panneau `#mic-panel` n'est plus
+// ouvert par personne (voir la note à sa définition plus bas).
+//
+// NE PAS RÉINTRODUIRE DE PUSH-TO-TALK (« maintenir pour parler »). Ce n'est pas
+// un oubli : c'est un ABANDON VOLONTAIRE, confirmé par Laurent le 04/12/2026 —
+// sur Android, un appui long ouvre le menu contextuel du navigateur (copier,
+// tout sélectionner, partager…), ce qui rend le geste inutilisable.
 micBtn.addEventListener('click', () => {
-    if (_isMobile) { openMicPanel(); return; }
     if (_sttState === 'listening') _stopRecording();
     else _startRecording();
 });
 
 // ══════════════════════════════════════════
-// MOBILE — Panneau micro
+// MOBILE — Panneau micro (INUTILISÉ depuis le 04/12/2026)
 // ══════════════════════════════════════════
+// Plus personne n'appelle openMicPanel() : le bouton 🎙️ démarre l'écoute d'un
+// seul appui, sur mobile aussi (demande de Laurent). Le code reste en place
+// parce que ses boutons sont câblés au chargement du module : le retirer est un
+// nettoyage à faire d'un bloc (HTML + JS + CSS), noté au backlog.
 
 function openMicPanel() {
     const panel   = document.getElementById('mic-panel');

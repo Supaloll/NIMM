@@ -22,11 +22,15 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
   **20 000** caractères (`_MAX_TEXTE_JOINT`, `main.py`), avec la taille réelle
   annoncée dans le message. Un PDF de quatre pages tenait à moitié, en silence.
 - **Suite de tests utilisable en console** : `reconfigure(encoding='utf-8')` en
-  tête de `tests/test_coanimm_agentique.py` — **125 scénarios au vert** sans
+  tête de `tests/test_coanimm_agentique.py` — **126 scénarios au vert** sans
   `PYTHONIOENCODING`.
 - **Cinq routes de la politique des clés réparées** : onze `_db` lus sans
   import local — Pylance le voyait, `py_compile` non. Un test permanent les
   surveille désormais, et l'écran de la politique s'affiche enfin.
+- **Micro : un seul appui pour parler, sur mobile aussi.** Une ligne de
+  juillet (`997ca66`, « me souviens plus quoi ») ouvrait un panneau au lieu
+  de démarrer l'écoute. Retirée ; le panneau survit dans le code mais son
+  en-tête dit qu'il est inutilisé, et la dette est notée plus bas.
 - **OCR DeepSeek câblé, et par défaut sur tous les profils** : mode
   `rich_layout_recognition` (le mode texte part en boucle et se tronque),
   jetons de position et étiquettes de bloc nettoyés, réponse vide traitée
@@ -94,3 +98,9 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
     l'assistant). À réévaluer si les sessions de code deviennent bavardes.
 13. **Indra OCR** : étudié, non installé (~200 Mo, licence OpenRAIL-M, projet de
     deux mois). Candidat si l'OCR local ou Mistral déçoit sur de vrais documents.
+14. **Panneau micro inutilisé** : `#mic-panel` (une quinzaine de lignes
+    dans `index.html`, ~90 lignes de JS, du CSS) n'est plus ouvert par
+    personne depuis le 04/12/2026 — le 🎙️ démarre l'écoute d'un seul appui.
+    Pourquoi le retirer : du code mort qui fait croire à une fonction. À
+    faire d'un bloc (HTML + JS + CSS ensemble), sinon les écouteurs câblés
+    au chargement lèvent une erreur.
