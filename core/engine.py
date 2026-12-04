@@ -2034,15 +2034,20 @@ async def call_vision(image_b64: str, media_type: str, prompt: str,
                       vision_model: str = None) -> str:
     """
     Analyse d'image — routage selon vision_provider.
-    Gemini : API dédiée. Anthropic/OpenAI/Ollama : call_llm avec images.
+    Gemini : API dédiée. Anthropic/OpenAI/Ollama/DeepSeek : call_llm avec images.
     vision_model : modèle spécifique (ex. pixtral-large-latest) ; None = défaut du provider.
+
+    DeepSeek ajouté le 03/12/2026 : `deepseek-flash` accepte les images (Vision ✓ sur
+    la page de tarifs de l'API), et `_call_openai_compat` savait déjà les envoyer.
+    Sans cette branche, choisir DeepSeek pour la vision retombait SILENCIEUSEMENT
+    sur Gemini — un réglage sans effet, exactement ce que NIMM s'interdit.
     """
     provider = vision_provider.lower() if vision_provider else 'gemini'
 
     if provider in ('gemini', 'auto', ''):
         return await call_gemini_vision(image_b64, media_type, prompt, api_keys)
 
-    elif provider in ('anthropic', 'openai', 'ollama'):
+    elif provider in ('anthropic', 'openai', 'ollama', 'deepseek'):
         images = [{'data': image_b64, 'media_type': media_type}]
         return await call_llm(
             messages=[{'role': 'user', 'content': prompt}],

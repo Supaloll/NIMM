@@ -40,16 +40,17 @@ def ok(nom):
 class Bac:
     """Remplace les clés du profil, les clés globales et l'environnement."""
 
-    def __init__(self, profil=None, globales=None, env=None):
+    def __init__(self, profil=None, globales=None, env=None, routing=None):
         self.profil = profil or {}
         self.globales = globales or {}
         self.env = env or {}
+        self.routing = routing or {}
         self.dossier = tempfile.mkdtemp(prefix='nimm_cles_test_')
         self.fichier = os.path.join(self.dossier, 'nimm_global.json')
 
     def __enter__(self):
         with open(self.fichier, 'w', encoding='utf-8') as f:
-            json.dump({'api_keys': self.globales}, f)
+            json.dump({'api_keys': self.globales, 'routing': self.routing}, f)
         self._get = db.get_api_keys
         self._fichier = db._API_KEYS_GLOBAL_FILE
         self._env = dict(os.environ)
@@ -105,6 +106,105 @@ def test_hub_delegue_a_la_source_unique():
     ok("cles : hub._load_api_keys delegue a get_api_keys_effectives")
 
 
+def test_politique_globale():
+    """La politique de l'administrateur se range dans nimm_global.json."""
+    with Bac(globales={'deepseek': 'cle'}) as bac:
+        assert db.get_politique_routing() == {}, 'politique vide au depart'
+        db.set_politique_routing({'chat': 'deepseek', 'image': 'gemini'})
+        assert db.get_politique_routing() == {'chat': 'deepseek', 'image': 'gemini'}
+        # Fusion : une autre tâche ne doit pas effacer les précédentes.
+        db.set_politique_routing({'documents': 'mistral'})
+        assert db.get_politique_routing()['chat'] == 'deepseek'
+        assert db.get_politique_routing()['documents'] == 'mistral'
+        # Chaîne vide = retirer la tâche ; None = ne rien toucher.
+        db.set_politique_routing({'image': '', 'chat': None})
+        politique = db.get_politique_routing()
+        assert 'image' not in politique and politique['chat'] == 'deepseek', politique
+        # Les clés du même fichier survivent à l'écriture de la politique.
+        contenu = json.load(open(bac.fichier, encoding='utf-8'))
+        assert contenu['api_keys']['deepseek'] == 'cle', contenu
+    ok("politique : enregistree, fusionnee, retirable, cles preservees")
+
+
+def test_politique_passe_devant_le_profil():
+    """La politique s'applique aux AUTRES profils ; l'administrateur garde les siens."""
+    with Bac(routing={'chat': 'deepseek', 'image': 'gemini', 'documents': 'mistral'}):
+        ancien_get, ancien_admin = hub.get_setting, hub.is_current_user_admin
+        hub.get_setting = lambda k, d=None: {
+            'provider': 'mistral', 'provider_routing': '{"chat": {"provider": "anthropic"}}'
+        }.get(k, d)
+        try:
+            # 1) Profil ordinaire : la politique gagne.
+            hub.is_current_user_admin = lambda: False
+            routing = hub._load_provider_routing()
+            assert routing['chat'] == 'deepseek', routing
+            assert routing['image'] == 'gemini', routing
+            settings = {'provider': 'mistral', 'model': 'mistral-small-latest',
+                        'provider_routing': routing}
+            prov, model = hub.get_task_provider_model('chat', settings)
+            assert prov == 'deepseek', (prov, model)
+            # Modèle None = celui par défaut du fournisseur (le moteur le résout),
+            # sinon on enverrait un modèle Mistral à DeepSeek.
+            assert model is None, (prov, model)
+            # Le repli reste possible pour les tâches hors politique.
+            assert routing['titre'] == {}, routing
+            # 2) Administrateur : sa politique ne se retourne pas contre lui.
+            hub.is_current_user_admin = lambda: True
+            routing_admin = hub._load_provider_routing()
+            assert routing_admin['chat'] != 'deepseek', routing_admin
+        finally:
+            hub.get_setting, hub.is_current_user_admin = ancien_get, ancien_admin
+    ok("politique : appliquee aux autres profils, pas a l administrateur")
+
+
+def test_verrouillage_administrateur():
+    """Clés globales, politique et routage : l'administrateur seul écrit."""
+    main = open(os.path.join(RACINE, 'main.py'), encoding='utf-8').read()
+    assert "Seul le profil administrateur définit la politique" in main, \
+        'la politique doit etre refusee aux non-administrateurs (403)'
+    assert "Seul le profil administrateur peut modifier les clés globales" in main, \
+        'les cles globales doivent etre refusees aux non-administrateurs'
+    assert 'ignorees = sorted([k for k in utiles if k in fournies])' in main, \
+        'une cle fournie par le serveur ne doit pas etre enregistree par un profil'
+    assert "refusees = sorted([k for k in updates if k in politique])" in main, \
+        'une tache fixee par la politique ne doit pas etre modifiee par un profil'
+    assert '/api/settings/policy' in main
+    enr = open(os.path.join(RACINE, 'modules', 'enrichissement.py'),
+               encoding='utf-8').read()
+    assert 'def _moteur_documents' in enr and "== 'local'" in enr, \
+        'la politique documents doit etre lue par l OCR'
+    ok("politique : ecritures reservees a l administrateur, OCR branche dessus")
+
+
+def test_vision_deepseek_route():
+    """Choisir DeepSeek pour la vision ne doit pas retomber en silence sur Gemini.
+
+    `deepseek-flash` accepte les images (Vision ✓ sur la page de tarifs de l'API
+    DeepSeek, vérifiée le 03/12/2026) et `_call_openai_compat` savait déjà les
+    envoyer. `call_vision` ne connaissait pas le fournisseur : tout choix inconnu
+    partait sur Gemini, sans le dire.
+    """
+    import asyncio
+    import core.engine as eng
+
+    appels = {}
+
+    async def faux_call_llm(**kw):
+        appels['provider'] = kw.get('provider')
+        appels['images'] = kw.get('images')
+        return 'description'
+
+    ancien = eng.call_llm
+    eng.call_llm = faux_call_llm
+    try:
+        asyncio.run(eng.call_vision('AAAA', 'image/png', 'décris', 'deepseek', {'deepseek': 'x'}))
+    finally:
+        eng.call_llm = ancien
+    assert appels.get('provider') == 'deepseek', appels
+    assert appels.get('images'), 'les images doivent etre transmises au fournisseur'
+    ok("vision : DeepSeek route vers le moteur, pas vers Gemini")
+
+
 def test_plus_aucune_lecture_en_direct():
     """Aucun module ne doit relire les clés du profil pour s'en servir."""
     fautifs = []
@@ -135,7 +235,10 @@ def test_sauvegarde_reste_sur_le_profil():
 
 if __name__ == '__main__':
     for fn in (test_ordre_de_la_cascade, test_origine_annoncee,
-               test_hub_delegue_a_la_source_unique, test_plus_aucune_lecture_en_direct,
+               test_hub_delegue_a_la_source_unique, test_politique_globale,
+               test_politique_passe_devant_le_profil, test_verrouillage_administrateur,
+               test_vision_deepseek_route,
+               test_plus_aucune_lecture_en_direct,
                test_sauvegarde_reste_sur_le_profil):
         fn()
     print()

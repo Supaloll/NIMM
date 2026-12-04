@@ -2448,17 +2448,71 @@ API_KEYS_ENV = {
 _API_KEYS_GLOBAL_FILE = os.path.join(DATA_DIR, 'nimm_global.json')
 
 
-def _cles_globales() -> dict:
-    """Clés partagées de `data/nimm_global.json` (section `api_keys`)."""
+def _lire_global() -> dict:
+    """Contenu de `data/nimm_global.json` (dict vide si absent ou illisible)."""
     try:
         if os.path.exists(_API_KEYS_GLOBAL_FILE):
             with open(_API_KEYS_GLOBAL_FILE, 'r', encoding='utf-8') as f:
                 data = json.loads(f.read())
             if isinstance(data, dict):
-                return data.get('api_keys') or {}
+                return data
     except Exception as e:
-        print('[CLES] Lecture des cles globales impossible : ' + str(e))
+        print('[CLES] Lecture de nimm_global.json impossible : ' + str(e))
     return {}
+
+
+def _ecrire_global(data: dict) -> None:
+    """Écrit `data/nimm_global.json` sans toucher aux autres sections."""
+    with open(_API_KEYS_GLOBAL_FILE, 'w', encoding='utf-8') as f:
+        f.write(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _cles_globales() -> dict:
+    """Clés partagées de `data/nimm_global.json` (section `api_keys`)."""
+    cles = _lire_global().get('api_keys') or {}
+    return cles if isinstance(cles, dict) else {}
+
+
+def get_cles_globales_fournies() -> list:
+    """Fournisseurs pour lesquels l'administrateur fournit déjà une clé.
+
+    Sert à DEUX choses : dire à l'écran « fournie par les clés globales », et
+    empêcher un profil non-administrateur de saisir une clé qui serait de toute
+    façon ignorée.
+    """
+    return sorted([p for p, v in _cles_globales().items() if (v or '').strip()])
+
+
+def get_politique_routing() -> dict:
+    """Politique de routage décidée par l'administrateur (section `routing`).
+
+    Mesuré le 03/12/2026 : le routage (chat, image, vision, memoire, titre,
+    synthese, coanimm, web_search) vivait PAR PROFIL. Laurent paie les clés et
+    veut décider une fois pour toutes quelle clé sert à quelle fonction, sans que
+    Nadia, Maya, Maïssane et Innès puissent y toucher.
+    """
+    politique = _lire_global().get('routing') or {}
+    return politique if isinstance(politique, dict) else {}
+
+
+def set_politique_routing(routing: dict) -> dict:
+    """Enregistre la politique de routage (fusion, rien d'autre n'est écrasé).
+
+    Une valeur None est ignorée ; une chaîne vide RETIRE la tâche de la
+    politique (le profil reprend la main pour cette tâche-là).
+    """
+    data = _lire_global()
+    actuelle = data.get('routing') if isinstance(data.get('routing'), dict) else {}
+    for tache, valeur in (routing or {}).items():
+        if valeur is None:
+            continue
+        if isinstance(valeur, str) and not valeur.strip():
+            actuelle.pop(tache, None)
+        else:
+            actuelle[tache] = valeur
+    data['routing'] = actuelle
+    _ecrire_global(data)
+    return actuelle
 
 
 def source_api_key(provider: str) -> str:

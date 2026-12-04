@@ -1103,17 +1103,109 @@ async function _oublierTousAppareils() {
     } catch (e) { _nimm_toast && _nimm_toast('Opération impossible.', 'error'); }
 }
 
+// ── Politique des clés et des modèles (administrateur) ─────────────────
+// Décidée par celui qui paie les clés (03/12/2026) : quelle clé sert à quelle
+// fonction, pour tous les profils. Les profils non-administrateurs la lisent,
+// ne la modifient pas, et le serveur refuse de toute façon leurs écritures.
+function _politiqueValeur(routing, tache) {
+    const v = (routing || {})[tache];
+    if (typeof v === 'string') return v;
+    return (v && v.provider) || '';
+}
+
+function _politiqueSection(policy, isAdmin) {
+    const routing = (policy && policy.routing) || {};
+    const taches = [
+        ['chat', 'Discussion (chat)'],
+        ['image', 'Génération d\'images'],
+        ['vision', 'Lecture d\'images'],
+        ['documents', 'Reconnaissance de documents'],
+        ['memoire', 'Extraction des souvenirs'],
+        ['titre', 'Titres de conversation'],
+        ['synthese', 'Synthèses'],
+        ['coanimm', 'CoaNIMM (scripts)'],
+        ['web_search', 'Recherche web']
+    ];
+    if (!isAdmin) {
+        const lignes = taches.filter(t => _politiqueValeur(routing, t[0]))
+            .map(t => '<li>' + t[1] + ' : <strong>'
+                    + _escHtml(_politiqueValeur(routing, t[0])) + '</strong></li>');
+        return '<div class="settings-section">'
+            + '<h4>🎚️ Politique des clés et des modèles</h4>'
+            + '<p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 8px">'
+            + 'Décidée par l\'administrateur : elle s\'applique à ce profil et ne se modifie pas ici.</p>'
+            + (lignes.length ? '<ul style="margin:0 0 0 18px;font-size:0.85rem">'
+                             + lignes.join('') + '</ul>'
+                             : '<p style="font-size:0.85rem">Aucune politique définie.</p>')
+            + '</div>';
+    }
+    let html = '<div class="settings-section">'
+        + '<h4>🎚️ Politique des clés et des modèles</h4>'
+        + '<p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px">'
+        + 'Quelle clé sert à quelle fonction, pour TOUS les profils. '
+        + 'Laisser « selon le profil » pour ne rien imposer.</p>'
+        + '<div class="api-keys-grid">';
+    taches.forEach(function (t) {
+        const tache = t[0];
+        const courant = _politiqueValeur(routing, tache);
+        let choix = (tache === 'documents') ? ['mistral', 'local'] : _svcIds().slice();
+        if (courant && choix.indexOf(courant) < 0) choix.unshift(courant);
+        const options = ['<option value="">— selon le profil —</option>'].concat(
+            choix.map(function (p) {
+                const libelle = (p === 'local') ? 'local (Tesseract, rien ne sort)'
+                              : (p === 'mistral' && tache === 'documents') ? 'mistral (OCR cloud)'
+                              : p.replace('_', ' ');
+                return '<option value="' + _escHtml(p) + '"'
+                     + (p === courant ? ' selected' : '') + '>' + libelle + '</option>';
+            }));
+        html += '<label for="policy-' + tache + '">' + t[1] + '</label>'
+              + '<select id="policy-' + tache + '" data-policy-tache="' + tache + '">'
+              + options.join('') + '</select>';
+    });
+    html += '</div>'
+        + '<button onclick="_savePolitique()" style="margin-top:10px;padding:6px 14px;'
+        + 'border-radius:8px;background:var(--accent);color:#fff;border:none;cursor:pointer;'
+        + 'font-size:0.85rem">💾 Enregistrer la politique</button>'
+        + '<div id="policy-status" role="status" aria-live="polite" '
+        + 'style="font-size:0.85rem;margin-top:8px"></div></div>';
+    return html;
+}
+
+async function _savePolitique() {
+    const routing = {};
+    document.querySelectorAll('[data-policy-tache]').forEach(function (el) {
+        routing[el.dataset.policyTache] = el.value;   // '' retire la tâche de la politique
+    });
+    const zone = document.getElementById('policy-status');
+    try {
+        const r = await fetch('/api/settings/policy', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ routing: routing })
+        });
+        const d = await r.json().catch(function () { return {}; });
+        if (!r.ok) {
+            if (zone) zone.textContent = 'Refusé : ' + (d.detail || 'profil administrateur requis.');
+            return;
+        }
+        if (zone) zone.textContent = '✅ Politique enregistrée.';
+        _loadUsersTab();
+    } catch (e) {
+        if (zone) zone.textContent = 'Enregistrement impossible : ' + e.message;
+    }
+}
+
 async function _loadUsersTab() {
     const wrap = document.getElementById('users-tab-content');
     if (!wrap) return;
     wrap.innerHTML = '<div style="color:var(--text-muted);font-size:0.85rem">Chargement…</div>';
 
-    const [users, serverMode, globalKeys, extKeys, appareils] = await Promise.all([
+    const [users, serverMode, globalKeys, extKeys, appareils, policy] = await Promise.all([
         fetch('/api/users').then(r => r.json()).catch(() => []),
         fetch('/api/settings/server-mode').then(r => r.json()).catch(() => ({ enabled: false })),
         fetch('/api/settings/global-keys').then(r => r.json()).catch(() => ({})),
         fetch('/api/settings/ext-keys').then(r => r.json()).catch(() => ({services:[]})),
         fetch('/api/session/appareils').then(r => r.json()).catch(() => []),
+        fetch('/api/settings/policy').then(r => r.json()).catch(() => ({})),
     ]);
 
     const me = users.find(u => u.id === _currentUserId) || { id: _currentUserId, name: _currentUserId, admin: false };
@@ -1201,6 +1293,7 @@ const isAdmin = me.admin;
         html += `</div>
         <button onclick="_saveGlobalKeys()" style="margin-top:10px;padding:6px 14px;border-radius:8px;background:var(--accent);color:#fff;border:none;cursor:pointer;font-size:0.85rem">💾 Sauvegarder clés globales</button>
     </div>
+    ${_politiqueSection(policy, isAdmin)}
 
     <div class="settings-section" id="mistral-agents-section">
         <h4>🤖 Agents Mistral (Vibe)</h4>
@@ -5537,11 +5630,30 @@ function _autoSaveFlash(el) {
 
 // ── Sauvegarde routing partiel (un seul champ modifié) ──
 async function _saveRouting(field, value) {
-    await fetch('/api/settings/routing', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ [field]: value })
-    });
+    try {
+        const r = await fetch('/api/settings/routing', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ [field]: value })
+        });
+        const d = await r.json().catch(function () { return {}; });
+        // Une tâche fixée par la politique de l'administrateur n'est pas
+        // modifiable depuis un profil : le serveur la refuse, et on le DIT.
+        // Avant le 03/12/2026 la réponse était ignorée — le choix semblait
+        // pris et ne l'était pas.
+        if (d && d.refusees && d.refusees.length) {
+            const libelles = {
+                chat: 'la discussion', vision: 'la lecture d’images',
+                image: 'la génération d’images', memoire: 'la mémoire',
+                titre: 'les titres', synthese: 'les synthèses',
+                coanimm: 'CoaNIMM', web_search: 'la recherche web',
+                documents: 'la reconnaissance de documents'
+            };
+            const quoi = libelles[field] || field;
+            _nimm_toast && _nimm_toast(
+                'Réglé par l’administrateur : ' + quoi + ' ne se change pas ici.', 'error');
+        }
+    } catch (e) { /* réseau : rien de plus à dire ici */ }
 }
 
 // ── Surveille l'état du modèle embeddings (loading → ready) ──
@@ -6669,10 +6781,12 @@ function _svcEchappe(t) {
 async function _chargerServices() {
     const hote = document.getElementById('api-keys-auto');
     try {
-        const [d, sources] = await Promise.all([
+        const [d, sources, policy] = await Promise.all([
             fetch('/api/settings/services').then(r => r.json()),
-            fetch('/api/settings/api-keys/sources').then(r => r.json()).catch(() => ({}))
+            fetch('/api/settings/api-keys/sources').then(r => r.json()).catch(() => ({})),
+            fetch('/api/settings/policy').then(r => r.json()).catch(() => ({}))
         ]);
+        const estAdmin = !!(policy && policy.admin);
         _SERVICES = (d.familles || []).reduce((a, f) => a.concat(f.services || []), []);
         if (!hote) return;
         hote.innerHTML = (d.familles || []).map(function (f) {
@@ -6694,7 +6808,13 @@ async function _chargerServices() {
                 // sans alourdir l'étiquette du champ.
                 return '<label for="' + id + '">' + _svcEchappe(sv.nom) + '</label>'
                      + '<input type="password" id="' + id + '" placeholder="' + _svcEchappe(ph)
-                     + '" aria-describedby="' + id + '-role">'
+                     + '" aria-describedby="' + id + '-role"'
+                     // Une clé fournie par le serveur n'est pas saisissable par un
+                     // profil non-administrateur : elle serait ignorée à l'usage.
+                     + ((!estAdmin && origine === 'globale')
+                        ? ' disabled title="Fournie par les cles globales : geree par le profil administrateur."'
+                        : '')
+                     + '>'
                      + '<div id="' + id + '-role" style="grid-column:1/-1;font-size:0.75rem;'
                      + 'color:var(--text-muted);margin:-4px 0 8px;">' + _svcEchappe(sv.role || '')
                      + (sv.console ? ' <a href="' + _svcEchappe(sv.console)

@@ -16,7 +16,8 @@ from typing import Optional, List, Dict, Tuple
 
 from core.database import (
     get_messages, add_message, get_setting, set_setting, get_api_keys,
-    get_api_keys_effectives, source_api_key,
+    get_api_keys_effectives, source_api_key, get_politique_routing,
+    is_current_user_admin,
     count_messages, count_memories, save_anecdote,
     get_last_user_message_time,
     get_rappels_actifs, create_rappel, update_rappel_date,
@@ -345,7 +346,16 @@ def _load_api_keys() -> dict:
     return get_api_keys_effectives()
 
 def _load_provider_routing() -> dict:
-    """Routing provider par type de tâche. Centralisé ici, rétrocompat totale."""
+    """Routing provider par type de tâche — la politique admin s'applique AUX AUTRES.
+
+    Ordre : valeurs par défaut du profil → routage enregistré dans le profil →
+    politique de `data/nimm_global.json`, mais **seulement pour un profil
+    non-administrateur**. Décidé le 03/12/2026 : Laurent paie les clés et choisit
+    DeepSeek pour le chat, Gemini pour les images, Mistral pour les documents —
+    et Nadia, Maya, Maïssane et Innès en héritent. Lui garde ses propres réglages :
+    une politique qui s'appliquerait aussi à l'administrateur changerait son chat
+    sans qu'il l'ait demandé.
+    """
     raw = get_setting('provider_routing', '{}')
     try:
         saved = json.loads(raw)
@@ -361,7 +371,13 @@ def _load_provider_routing() -> dict:
         'coanimm':  {},
         'web_search': {},
     }
-    return {**defaults, **saved}
+    effectif = {**defaults, **saved}
+    try:
+        if not is_current_user_admin():
+            effectif.update(get_politique_routing())
+    except Exception as e:
+        print(f"[HUB] Politique de routage ignorée : {e}")
+    return effectif
 
 
 def get_task_provider_model(task: str, settings: dict) -> tuple:
@@ -375,6 +391,15 @@ def get_task_provider_model(task: str, settings: dict) -> tuple:
         return 'ollama', settings.get('model')
     routing = settings.get('provider_routing', {}) or {}
     entry = routing.get(task)
+    # Une politique d'administrateur peut désigner le fournisseur par une simple
+    # chaîne ('deepseek'). On accepte les deux formes ; le modèle reste celui par
+    # défaut du fournisseur — le moteur le résout, et corrige un modèle qui
+    # appartiendrait à un autre fournisseur (engine._modele_pour).
+    if isinstance(entry, str) and entry.strip():
+        prov = entry.strip()
+        if prov == 'codestral':
+            return 'mistral', 'codestral-latest'
+        return prov, None
     # Shortcut 'codestral' : alias Mistral avec modele force
     if isinstance(entry, dict) and entry.get('provider') == 'codestral':
         return 'mistral', 'codestral-latest'

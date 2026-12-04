@@ -495,9 +495,39 @@ def ocr_local(path, is_image=False, lang="fra+eng"):
     return "\n\n".join(_img_ocr(p) for p in pages).strip()
 
 
+def _moteur_documents() -> str:
+    """Choix de l'administrateur pour les documents : 'mistral', 'local', ou ''.
+
+    Lue dans la politique globale (`data/nimm_global.json`, section `routing`,
+    tâche `documents`). Vide = comportement historique : Mistral si une clé est
+    disponible, Tesseract sinon. C'est ce qui permet à Laurent de décider « Mistral
+    pour la reconnaissance de documents » une fois pour toutes (03/12/2026).
+    """
+    try:
+        from core.database import get_politique_routing
+        valeur = (get_politique_routing() or {}).get('documents') or ''
+        return valeur.strip().lower() if isinstance(valeur, str) else ''
+    except Exception:
+        return ''
+
+
 def _ocr(path, mistral_key, is_image=False):
     """Choisit l'OCR : Mistral si une clé est dispo (meilleure qualité),
-    sinon Tesseract en local (sans clé). Erreur explicite si aucun n'est dispo."""
+    sinon Tesseract en local (sans clé). Erreur explicite si aucun n'est dispo.
+
+    La politique des documents passe devant : `local` force Tesseract (rien ne
+    quitte la machine), `mistral` exige Mistral et le dit clairement si la clé
+    manque, au lieu de retomber en silence sur un OCR de moindre qualité.
+    """
+    choix = _moteur_documents()
+    if choix == 'local':
+        return ocr_local(path, is_image=is_image)
+    if choix == 'mistral':
+        if not mistral_key:
+            raise RuntimeError(
+                "La politique des documents demande Mistral, mais aucune clé Mistral "
+                "n'est disponible. Vérifie les clés globales, ou choisis « local ».")
+        return ocr_mistral(path, mistral_key, is_image=is_image)
     if mistral_key:
         return ocr_mistral(path, mistral_key, is_image=is_image)
     try:
@@ -525,6 +555,11 @@ def extract_any(path, filename, mistral_key=None, force_ocr=False, allow_cloud=F
     ext = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
 
     def _do_ocr(is_image):
+        # Politique des documents : « local » veut dire rien ne quitte la machine,
+        # même si une clé Mistral existe. Le reste du temps, l'accord cloud reste
+        # demandé à l'utilisateur (aucune donnée ne part sans son feu vert).
+        if _moteur_documents() == 'local':
+            return ('ok', ocr_local(path, is_image=is_image))
         # OCR requis : appliquer la politique cloud-sur-confirmation.
         if mistral_key and not allow_cloud:
             return ('confirm', None)

@@ -207,7 +207,10 @@ data/nimm_*.db.bak*
 # ...couvre les deux formes de sauvegarde (bak-AAAAMMJJ et bak_avant_<quoi>_<date>) :
 # la ligne d'origine n'ignorait que le tiret, donc les copies datées écrites par
 # l'assistant apparaissaient comme fichiers à publier (constaté le 02/12/2026).
-data/nimm_global.json
+# Clés globales ET leurs sauvegardes : un motif avec * couvre les .bak, qui
+# contiennent les clés en clair (leçon du 03/12/2026 : la copie datée prise avant
+# d'écrire la politique apparaissait comme fichier à committer).
+data/nimm_global.json*
 data/users.json
 data/.nimm_unlock_secret
 data/.nimm_api_keyfile

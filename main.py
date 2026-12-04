@@ -548,6 +548,12 @@ class RoutingSetting(BaseModel):
     memoire:  Optional[Dict[str, str]] = None
     titre:    Optional[Dict[str, str]] = None
     synthese: Optional[Dict[str, str]] = None
+    # Ajoutés le 03/12/2026 : ils étaient envoyés par l'interface et Pydantic les
+    # ignorait en silence — le routage CoaNIMM et la recherche web ne pouvaient
+    # donc jamais être enregistrés.
+    coanimm:    Optional[Dict[str, str]] = None
+    web_search: Optional[Dict[str, str]] = None
+    documents:  Optional[str] = None
 
 
 # ══════════════════════════════════════════
@@ -1289,13 +1295,21 @@ async def save_routing(req: RoutingSetting):
         current = {}
     # Fusionner uniquement les champs fournis
     updates = req.dict(exclude_none=True)
+    # Les tâches fixées par la politique de l'administrateur ne se changent pas
+    # depuis un profil : on les écarte et on le DIT, plutôt que d'enregistrer un
+    # réglage qui serait ignoré à l'usage.
+    refusees = []
+    if not _db.is_current_user_admin():
+        politique = _db.get_politique_routing()
+        refusees = sorted([k for k in updates if k in politique])
+        updates = {k: v for k, v in updates.items() if k not in politique}
     current.update(updates)
     set_setting('provider_routing', json.dumps(current))
     # Rétrocompat : sync les clés individuelles
     if 'chat'   in updates: set_setting('provider',        updates['chat'])
     if 'vision' in updates: set_setting('vision_provider', updates['vision'])
     if 'image'  in updates: set_setting('image_provider',  updates['image'])
-    return {"status": "ok", "routing": current}
+    return {"status": "ok", "routing": current, "refusees": refusees}
 
 
 # ─────────── MODERATION ───────────
@@ -4525,15 +4539,22 @@ async def save_api_keys(req: ApiKeysSetting):
     Rendre la liste plutôt qu'un simple « ok » : c'est exactement ce qui
     manquait pour s'apercevoir que six services étaient ignorés en silence.
     """
-    # Lecture BRUTE volontaire : on n'enregistre que les cles du profil.
-    # Les effectives incluent les cles globales et l'environnement ; les
-    # persister ici les figerait dans le profil, ou elles ne suivraient plus
-    # les changements de nimm_global.json.
+    # Lecture BRUTE volontaire : on n'enregistre que les clés du profil. Les
+    # effectives incluent les clés globales et l'environnement ; les persister ici
+    # les figerait dans le profil, où elles ne suivraient plus nimm_global.json.
     existing = _db_get_api_keys()
     utiles = req.cles_utiles()
+    # Un profil non-administrateur ne peut pas saisir une clé que l'administrateur
+    # fournit déjà : elle serait ignorée à l'usage, et la laisser enregistrer
+    # ferait croire le contraire. On le DIT au lieu de le taire.
+    ignorees = []
+    if not _db.is_current_user_admin():
+        fournies = _db.get_cles_globales_fournies()
+        ignorees = sorted([k for k in utiles if k in fournies])
+        utiles = {k: v for k, v in utiles.items() if k not in fournies}
     existing.update(utiles)
     _db_set_api_keys(existing)
-    return {"status": "ok", "enregistrees": sorted(utiles)}
+    return {"status": "ok", "enregistrees": sorted(utiles), "ignorees": ignorees}
 
 
 @app.get("/api/settings/global-keys")
@@ -4554,6 +4575,9 @@ async def get_global_keys():
 @app.post("/api/settings/global-keys")
 async def save_global_keys(req: ApiKeysSetting):
     """Sauvegarde les clés globales dans nimm_global.json (admin uniquement)."""
+    if not _db.is_current_user_admin():
+        raise HTTPException(403, detail=(
+            "Seul le profil administrateur peut modifier les clés globales."))
     import os as _os
     _gpath = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'data', 'nimm_global.json')
     existing = {}
@@ -4573,6 +4597,39 @@ async def save_global_keys(req: ApiKeysSetting):
     with open(_gpath, 'w', encoding='utf-8') as _f:
         _f.write(json.dumps(existing, ensure_ascii=False, indent=2))
     return {"status": "ok"}
+
+
+@app.get("/api/settings/policy")
+async def get_policy():
+    """Politique des clés et des modèles : quelle clé sert à quelle fonction.
+
+    Lue par tout le monde (l'écran doit pouvoir l'afficher), modifiable par le
+    seul administrateur. Ne contient AUCUNE valeur de clé, seulement des
+    fournisseurs et des noms de tâches.
+    """
+    return {
+        "routing": _db.get_politique_routing(),
+        "admin": _db.is_current_user_admin(),
+        "cles_globales": _db.get_cles_globales_fournies(),
+        "documents": (_db.get_politique_routing() or {}).get("documents", ""),
+    }
+
+
+@app.post("/api/settings/policy")
+async def set_policy(req: dict = Body(...)):
+    """Définit la politique (administrateur uniquement).
+
+    Corps accepté : {"routing": {"chat": "deepseek", "image": "gemini", ...}}
+    ou directement la table des tâches. Chaîne vide = retirer la tâche de la
+    politique, le profil reprend la main pour celle-là.
+    """
+    if not _db.is_current_user_admin():
+        raise HTTPException(403, detail=(
+            "Seul le profil administrateur définit la politique des clés et des "
+            "modèles. Les autres profils en héritent."))
+    routing = req.get("routing") if isinstance(req.get("routing"), dict) else req
+    actuelle = _db.set_politique_routing(routing)
+    return {"status": "ok", "routing": actuelle}
 
 @app.get("/api/settings/personality-mode")
 async def get_personality_mode():

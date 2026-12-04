@@ -1,0 +1,84 @@
+# Backlog NIMM 🥨
+
+_État au 03/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
+`ARCHITECTURE.md`, ce qui **est** (le journal). Une ligne = une chose, avec son
+pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
+
+---
+
+## ✅ Fait aujourd'hui (pour ne pas le refaire)
+
+- `read_file` : le chat peut lire un fichier de code, par passages numérotés
+  (commit `a160135`).
+- **OCR local réparé** : binaire Tesseract cherché, pack français dans
+  `data/tessdata/`, `INSTALLER_OCR_LOCAL.bat` pour vérifier en double-clic.
+- **Clés partagées** : une seule cascade (profil → globales → environnement),
+  l'écran dit d'où vient chaque clé.
+- **Politique des clés par fonction** : l'administrateur décide, les profils
+  héritent, et ne peuvent pas y toucher.
+- **Vision sur DeepSeek** : `call_vision` acceptait tout sauf lui et retombait en
+  silence sur Gemini — corrigé, testé.
+
+---
+
+## ⏳ À faire bientôt (déjà décidé, pas encore fait)
+
+1. **Tester avec Nadia**, demain quand elle aura son code. Rien à préparer : la
+   politique s'applique à son **premier message**. Vérifier : son chat part sur
+   DeepSeek, ses champs de clés sont grisés, et la fenêtre « Nouveau fil »
+   annonce « Réglé par l'administrateur » si elle essaie de changer un modèle.
+2. **Câbler l'OCR de DeepSeek** (API « File Parsing & OCR », 0,225 $ les
+   1 000 pages). Pourquoi : tout centraliser chez un seul fournisseur.
+   Attention : même politique `documents`, même garde-fou de consentement au
+   nuage, et **une mesure sur de vrais scans** avant d'en faire le défaut.
+   Vérifier : `documents → deepseek` fonctionne, et `documents → local` ne sort
+   toujours rien de la machine.
+3. **Lot 2 de CoaNIMM** : `search_in_files(dossier, motif)` et
+   `edit_file(chemin, ancien, nouveau)` avec comptage des occurrences. Pourquoi :
+   sans eux, « lis et corrige ce fichier » reste un travail de script généré.
+   Vérifier : « cherche `def ocr_local` dans modules/ » et « remplace ces trois
+   lignes » passent par les outils, sans écrire de Python.
+4. **Lot 3 de CoaNIMM** : `enregistrer_bond(...)` depuis la conversation.
+   Pourquoi : graver une méthode validée en skill sans passer par le panneau.
+   Règle à conserver : rien ne s'écrit sans demande explicite.
+5. **Reste du cahier VSBot** (`docs/CAHIER_DES_CHARGES_VSBOT.md`) :
+   `list_tree`, écriture outillée **avec diff avant écriture**, annulation par
+   étape, timeline. `read_file` est déjà la brique de lecture.
+
+---
+
+## 🤔 À décider (question posée, pas tranchée)
+
+6. **Consentement au nuage pour les documents.** Aujourd'hui, `documents =
+   mistral` choisit le moteur, mais l'envoi demande **encore l'accord du profil**.
+   Deux options : (A) la politique de l'administrateur vaut consentement
+   durable ; (B) on garde la question (état actuel). Un mot suffit pour basculer.
+7. **Mesurer les moteurs de vision** sur trois images à toi (photo de document,
+   photo de la vie, capture d'écran) : Gemini (défaut historique), Pixtral
+   (Mistral), DeepSeek. Aucune mesure n'existe — on ne peut donc affirmer que
+   « c'est mieux » pour aucun des trois.
+8. **Prénoms dans le dépôt public.** `ARCHITECTURE.md` et les tests nomment
+   Nadia, Maya, Maïssane, Innès (c'est antérieur à aujourd'hui). Le code se
+   partage, les données personnelles non : à décider si on les remplace par des
+   prénoms fictifs dans les lignes de journal.
+9. **Trois sauvegardes dorment dans `data/`** :
+   `nimm_global.json.bak_avant_politique_20261203`,
+   `..._politique2_...`, `..._vision_deepseek_...`. Elles contiennent les clés en
+   clair, sont ignorées par Git, et ne servent qu'en cas de regret. À supprimer
+   quand tout te paraîtra stable.
+
+---
+
+## 🧹 Petites dettes, à ramasser un jour de pluie
+
+10. **La suite de tests ne démarre pas en console cp1252** — son premier `→`
+    lève `UnicodeEncodeError`. Elle se lance avec `PYTHONIOENCODING=utf-8`. Le
+    correctif propre : un `sys.stdout.reconfigure(encoding='utf-8')` en tête de
+    `tests/test_coanimm_agentique.py`.
+11. **Pièce jointe PDF tronquée à 4 000 caractères, sans le dire.** Pour un
+    document long, il faut l'épingler (là, la troncature est annoncée). À
+    afficher côté interface, plutôt que de laisser croire que tout est passé.
+12. **RTK** : étudié le 03/12, non installé (aucun intérêt pour NIMM, un peu pour
+    l'assistant). À réévaluer si les sessions de code deviennent bavardes.
+13. **Indra OCR** : étudié, non installé (~200 Mo, licence OpenRAIL-M, projet de
+    deux mois). Candidat si l'OCR local ou Mistral déçoit sur de vrais documents.
