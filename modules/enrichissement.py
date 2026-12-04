@@ -446,11 +446,48 @@ def _configurer_ocr_local():
     return pytesseract, dispo
 
 
+def _pages_pdf_en_images(path, dpi=300):
+    """Rend les pages d'un PDF en images, SANS poppler quand c'est possible.
+
+    `pypdfium2` (déjà dans l'environnement) fait le travail en pur wheel ;
+    `pdf2image` n'est gardé qu'en secours. Avant le 04/12/2026, seul pdf2image
+    servait : sans poppler, TOUT l'OCR local des PDF échouait sur
+    « PDFInfoNotInstalledError » — découvert en mesurant deux vrais scans, après
+    avoir pourtant réparé Tesseract le 03/12. 300 dpi : les scans dégradés en ont
+    besoin, et 72 dpi (la taille d'une page en points) donnerait de la bouillie.
+    """
+    try:
+        import pypdfium2 as pdfium
+    except Exception:
+        pdfium = None
+    if pdfium is not None:
+        doc = pdfium.PdfDocument(path)
+        try:
+            echelle = max(1.0, float(dpi) / 72.0)
+            images = []
+            for i in range(len(doc)):
+                page = doc[i]
+                try:
+                    bitmap = page.render(scale=echelle)
+                    try:
+                        images.append(bitmap.to_pil())
+                    finally:
+                        bitmap.close()
+                finally:
+                    page.close()
+            return images
+        finally:
+            doc.close()
+    from pdf2image import convert_from_path   # secours seulement : exige poppler
+    return convert_from_path(path, dpi=dpi)
+
+
 def ocr_local(path, is_image=False, lang="fra+eng"):
     """OCR LOCAL via Tesseract — plan B sans clé API, rien ne quitte la machine.
 
-    Nécessite : pytesseract + Pillow (pip), le binaire système `tesseract-ocr`,
-    et pour les PDF `pdf2image` (pip) + `poppler` (système).
+    Nécessite : pytesseract + Pillow (pip) + le binaire système `tesseract-ocr`.
+    Pour les PDF : `pypdfium2` (déjà installé) ; `poppler` n'est plus nécessaire,
+    il ne reste qu'en secours via pdf2image.
 
     Le binaire est CHERCHÉ (PATH, Program Files, dossier local) et les langues
     viennent de `data/tessdata/` dès qu'il est garni. Seules les langues
@@ -488,10 +525,9 @@ def ocr_local(path, is_image=False, lang="fra+eng"):
     if is_image:
         return _img_ocr(Image.open(path))
     try:
-        from pdf2image import convert_from_path
-    except Exception:
-        raise RuntimeError("OCR local des PDF indisponible : pip install pdf2image (+ poppler système).")
-    pages = convert_from_path(path)
+        pages = _pages_pdf_en_images(path)
+    except Exception as e:
+        raise RuntimeError("OCR local des PDF impossible : " + str(e))
     return "\n\n".join(_img_ocr(p) for p in pages).strip()
 
 
@@ -537,6 +573,29 @@ def _ocr(path, mistral_key, is_image=False):
             "Aucun OCR disponible. Renseigne une clé API Mistral dans les paramètres, "
             "ou installe l'OCR local (Tesseract). Détail : " + str(e)
         )
+
+
+def _message_erreur_fournisseur(e):
+    """Traduit un refus de fournisseur en message utile, au lieu de « illisible ».
+
+    Mesuré le 04/12/2026 : la clé Mistral était valide mais le compte n'avait pas
+    de budget API (HTTP 402, code 2314). NIMM répondait « Impossible de lire ce
+    fichier » — on cherchait du côté du fichier, alors que le fournisseur refusait
+    la demande. Le message doit dire QUI refuse et QUOI FAIRE.
+    """
+    txt = str(e or '')
+    bas = txt.lower()
+    if '402' in bas or 'subscription' in bas or 'billing' in bas:
+        return ("le fournisseur d'OCR refuse la demande : budget API absent ou épuisé. "
+                "Recharge le budget dans sa console, ou passe la politique des documents "
+                "sur « local » (Tesseract, sur ta machine).")
+    if '401' in bas or 'unauthorized' in bas or 'invalid api key' in bas \
+            or 'authentication' in bas:
+        return ("le fournisseur d'OCR refuse la clé (invalide ou expirée). "
+                "Vérifie la clé API dans ⚙️ Paramètres.")
+    if '429' in bas or 'rate limit' in bas or 'quota' in bas:
+        return "le fournisseur d'OCR limite les appels (quota atteint). Réessaie plus tard."
+    return txt
 
 
 def extract_any(path, filename, mistral_key=None, force_ocr=False, allow_cloud=False):
@@ -603,7 +662,8 @@ def extract_any(path, filename, mistral_key=None, force_ocr=False, allow_cloud=F
     except RuntimeError as e:
         return {'status': 'error', 'message': str(e)}
     except Exception as e:
-        return {'status': 'error', 'message': f"Impossible de lire ce fichier : {e}"}
+        return {'status': 'error',
+                'message': "Lecture impossible : " + _message_erreur_fournisseur(e)}
 
 
 def ingest_file(path, filename, mistral_key=None, expiration=None, force_ocr=False):
@@ -643,5 +703,6 @@ def ingest_file(path, filename, mistral_key=None, expiration=None, force_ocr=Fal
         return {"ok": False, "erreur": str(e)}
     except Exception as e:
         print(f"[ENRICH] Échec lecture fichier : {e}")
-        return {"ok": False, "erreur": "Impossible de lire ce fichier."}
+        return {"ok": False,
+                "erreur": "Lecture impossible : " + _message_erreur_fournisseur(e)}
     return ingest_text(filename, texte, source="fichier:" + filename, expiration=expiration)

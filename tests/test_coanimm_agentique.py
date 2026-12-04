@@ -6528,6 +6528,32 @@ def test_modes_emploi_archives_et_interroges():
        "signalé, vision sur les seules pages utiles, chemins gardés, trombone en mémoire vive")
 
 
+def test_refus_fournisseur_pas_annonce_comme_illisible():
+    """Un refus de budget (402) ne doit pas être annoncé « fichier illisible ».
+
+    Le 04/12/2026, la clé Mistral était valide mais le compte n'avait pas de
+    budget API : NIMM répondait « Impossible de lire ce fichier », ce qui faisait
+    chercher du côté du fichier. La fonction est extraite du source, donc ce test
+    ne dépend ni d'un import de module ni d'un état laissé par un autre scénario.
+    """
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(base, 'modules', 'enrichissement.py'), encoding='utf-8').read()
+    extrait = src[src.index('def _message_erreur_fournisseur('):]
+    extrait = extrait[:extrait.index(chr(10) + 'def ', 10)]
+    ns = {}
+    exec(compile(extrait, 'message_erreur', 'exec'), ns)
+    message = ns['_message_erreur_fournisseur']
+
+    budget = message(Exception('Status 402. {"code":"BILLING_NO_API_BUDGET_CONFIGURED"}'))
+    assert 'budget' in budget.lower(), budget
+    assert 'local' in budget.lower(), 'le message doit donner la porte de sortie'
+    assert 'impossible de lire ce fichier' not in budget.lower(), budget
+    assert 'clé' in message(Exception('HTTP 401 Unauthorized')).lower()
+    assert 'quota' in message(Exception('429 rate limit')).lower()
+    assert message(Exception('disque plein')) == 'disque plein', 'rien ne doit être masqué'
+    ok('refus fournisseur : budget et clé expliqués, cause inconnue laissée telle quelle')
+
+
 def test_db_jamais_lu_sans_import():
     """_db ne doit jamais être lu sans import local (py_compile ne le voit pas).
 
@@ -6699,6 +6725,7 @@ if __name__ == '__main__':
                test_audit_lot2_promesses_et_accessibilite,
                test_modes_emploi_archives_et_interroges,
                test_chat_read_file,
+               test_refus_fournisseur_pas_annonce_comme_illisible,
                test_db_jamais_lu_sans_import,
                test_consentement_documents_cloud]:
         fn()
