@@ -2649,6 +2649,36 @@ body {
     background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+/* ── Modale « Nouveau fil » : compacte ──
+   Objectif : tenir entièrement à l'écran, sans défilement. Les règles sont
+   portées par #new-thread-modal pour ne pas toucher aux autres fenêtres, qui
+   partagent .modal-box. Les marges fines vivent en ligne dans index.html ;
+   ici seulement ce qu'un style en ligne ne peut pas faire (padding et gap du
+   conteneur, qui sont des propriétés de .modal-box). */
+#new-thread-modal .modal-box {
+    padding: 14px;
+    gap: 0;
+    max-height: 92vh;
+}
+
+#new-thread-modal .new-thread-mode-btn {
+    padding: 5px;
+    font-size: 0.8rem;
+}
+
+/* Repli « Options avancées » : le <summary> reste natif, donc déjà pilotable
+   au clavier (Entrée/Espace) et annoncé par NVDA. Aucun aria-* n'est ajouté
+   à la main : details/summary porte son état tout seul. On resserre juste les
+   libellés des réglages avancés, qui n'avaient aucun espacement vertical. */
+#new-thread-modal .settings-section > .routing-label {
+    font-size: 0.78rem;
+    margin-top: 6px;
+}
+
+#new-thread-modal .settings-section > .routing-label + .routing-select {
+    margin-top: 2px;
+}
+
 .btn-primary {
     background: var(--accent-dark);
     border: 1px solid var(--accent);
