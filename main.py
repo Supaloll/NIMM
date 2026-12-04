@@ -1299,6 +1299,7 @@ async def save_routing(req: RoutingSetting):
     # depuis un profil : on les écarte et on le DIT, plutôt que d'enregistrer un
     # réglage qui serait ignoré à l'usage.
     refusees = []
+    import core.database as _db
     if not _db.is_current_user_admin():
         politique = _db.get_politique_routing()
         refusees = sorted([k for k in updates if k in politique])
@@ -4207,6 +4208,24 @@ async def set_local_mode(req: dict):
         set_setting('ollama_model', str(req['ollama_model']).strip())
     return {"status": "ok"}
 
+
+# ── Consentement durable pour les documents et l'OCR cloud (04/12/2026) ──
+# Décision de Laurent : la question est posée UNE SEULE FOIS, puis l'accord vaut
+# pour de bon. Réglage PAR PROFIL, révocable en décochant la case.
+@app.get("/api/settings/documents-cloud")
+async def get_documents_cloud():
+    return {"consenti": get_setting('documents_cloud_consenti', '') == '1'}
+
+
+@app.post("/api/settings/documents-cloud")
+async def set_documents_cloud(req: dict):
+    if 'consenti' in req:
+        # Chaîne vide plutôt qu'un supprimé : la ligne existe et dit « non ».
+        set_setting('documents_cloud_consenti', '1' if req.get('consenti') else '')
+    return {"status": "ok",
+            "consenti": get_setting('documents_cloud_consenti', '') == '1'}
+
+
 @app.get("/api/settings/stt-turbo")
 async def get_stt_turbo():
     return {"enabled": get_setting('stt_turbo', 'false') == 'true'}
@@ -4548,6 +4567,7 @@ async def save_api_keys(req: ApiKeysSetting):
     # fournit déjà : elle serait ignorée à l'usage, et la laisser enregistrer
     # ferait croire le contraire. On le DIT au lieu de le taire.
     ignorees = []
+    import core.database as _db
     if not _db.is_current_user_admin():
         fournies = _db.get_cles_globales_fournies()
         ignorees = sorted([k for k in utiles if k in fournies])
@@ -4575,6 +4595,7 @@ async def get_global_keys():
 @app.post("/api/settings/global-keys")
 async def save_global_keys(req: ApiKeysSetting):
     """Sauvegarde les clés globales dans nimm_global.json (admin uniquement)."""
+    import core.database as _db
     if not _db.is_current_user_admin():
         raise HTTPException(403, detail=(
             "Seul le profil administrateur peut modifier les clés globales."))
@@ -4607,6 +4628,7 @@ async def get_policy():
     seul administrateur. Ne contient AUCUNE valeur de clé, seulement des
     fournisseurs et des noms de tâches.
     """
+    import core.database as _db
     return {
         "routing": _db.get_politique_routing(),
         "admin": _db.is_current_user_admin(),
@@ -4623,6 +4645,7 @@ async def set_policy(req: dict = Body(...)):
     ou directement la table des tâches. Chaîne vide = retirer la tâche de la
     politique, le profil reprend la main pour celle-là.
     """
+    import core.database as _db
     if not _db.is_current_user_admin():
         raise HTTPException(403, detail=(
             "Seul le profil administrateur définit la politique des clés et des "

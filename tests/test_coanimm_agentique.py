@@ -6528,6 +6528,100 @@ def test_modes_emploi_archives_et_interroges():
        "signalé, vision sur les seules pages utiles, chemins gardés, trombone en mémoire vive")
 
 
+def test_db_jamais_lu_sans_import():
+    """_db ne doit jamais être lu sans import local (py_compile ne le voit pas).
+
+    Les routes de la politique des clés (03/12/2026) appelaient `_db` sans
+    l'importer : NameError à l'usage, invisible pour py_compile, mais signalé
+    par Pylance le 04/12/2026. Ce contrôle couvre main.py, core/ et modules/.
+    """
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def noms_lies(noeud):
+        lies, a_voir = set(), [noeud]
+        while a_voir:
+            n = a_voir.pop()
+            for e in ast.iter_child_nodes(n):
+                if isinstance(e, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                  ast.Lambda, ast.ClassDef)):
+                    continue
+                if isinstance(e, ast.Name) and isinstance(e.ctx, (ast.Store, ast.Del)):
+                    lies.add(e.id)
+                elif isinstance(e, ast.arg):
+                    lies.add(e.arg)
+                elif isinstance(e, ast.alias):
+                    lies.add(e.asname or e.name.split('.')[0])
+                elif isinstance(e, ast.ExceptHandler) and e.name:
+                    lies.add(e.name)
+                a_voir.append(e)
+        return lies
+
+    fautes = []
+
+    def visite(noeud, pile, fichier):
+        if isinstance(noeud, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            pile.append(noms_lies(noeud))
+            for e in ast.iter_child_nodes(noeud):
+                visite(e, pile, fichier)
+            pile.pop()
+            return
+        if isinstance(noeud, ast.Name) and noeud.id == '_db' and isinstance(noeud.ctx, ast.Load):
+            if not any('_db' in p for p in pile):
+                fautes.append('%s:%d' % (fichier, noeud.lineno))
+            return
+        for e in ast.iter_child_nodes(noeud):
+            visite(e, pile, fichier)
+
+    fichiers = [os.path.join(base, 'main.py')]
+    for dossier in ('core', 'modules'):
+        chemin = os.path.join(base, dossier)
+        if os.path.isdir(chemin):
+            fichiers += [os.path.join(chemin, f) for f in sorted(os.listdir(chemin))
+                         if f.endswith('.py')]
+    for fichier in fichiers:
+        arbre = ast.parse(open(fichier, encoding='utf-8').read(), fichier)
+        visite(arbre, [], os.path.relpath(fichier, base))
+
+    assert not fautes, '_db lu sans import local : ' + ', '.join(fautes)
+    ok('_db : jamais lu sans import local dans main.py, core/ et modules/')
+
+
+def test_consentement_documents_cloud():
+    """Option C (04/12/2026) : l'accord documents est donné une fois, puis retenu.
+
+    core.database est remplacé par une doublure, comme font les autres scénarios
+    de ce fichier (certains laissent la leur en place) : aucune base n'est
+    touchée. Vérifié : pas d'accord au départ, mémorisation au premier oui, pas
+    de rappel au deuxième, et révocation possible depuis les Paramètres.
+    """
+    import core as _core
+    store = {}
+    faux = types.ModuleType('core.database')
+    faux.get_setting = lambda k, d=None: store.get(k, d)
+    faux.set_setting = lambda k, v: store.__setitem__(k, v)
+    # `import core.database as db` passe par l'ATTRIBUT du paquet core : remplacer
+    # seulement sys.modules ne suffit pas (piege verifie le 04/12/2026).
+    ancien_sys = sys.modules.get('core.database')
+    ancien_attr = getattr(_core, 'database', None)
+    sys.modules['core.database'] = faux
+    _core.database = faux
+    try:
+        assert O._consentement_cloud_memorise() is False, 'accord present sans avoir ete donne'
+        assert O._memoriser_consentement_cloud() is True,  'le premier oui nest pas memorise'
+        assert O._consentement_cloud_memorise() is True,   'accord donne mais non relu'
+        assert O._memoriser_consentement_cloud() is False, 'annonce repetee au deuxieme appel'
+        faux.set_setting(O._CLE_CONSENTEMENT, '')
+        assert O._consentement_cloud_memorise() is False,  'revocation sans effet'
+    finally:
+        if ancien_sys is not None:
+            sys.modules['core.database'] = ancien_sys
+        else:
+            sys.modules.pop('core.database', None)
+        if ancien_attr is not None:
+            _core.database = ancien_attr
+    ok('consentement documents cloud : memorise une fois, annonce une fois, revocable')
+
+
 if __name__ == '__main__':
     for fn in [test_succes_direct, test_echec_puis_reparation, test_critique_puis_correction,
                test_capacite_manquante, test_arret_sur_erreur, test_wrapper_non_stream,
@@ -6604,6 +6698,8 @@ if __name__ == '__main__':
                test_volet_institutionnel_cite_et_verifie,
                test_audit_lot2_promesses_et_accessibilite,
                test_modes_emploi_archives_et_interroges,
-               test_chat_read_file]:
+               test_chat_read_file,
+               test_db_jamais_lu_sans_import,
+               test_consentement_documents_cloud]:
         fn()
     print(f"\nTOUS LES TESTS PASSENT ({len(PASSED)} scénarios).")

@@ -22,8 +22,15 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
   **20 000** caractères (`_MAX_TEXTE_JOINT`, `main.py`), avec la taille réelle
   annoncée dans le message. Un PDF de quatre pages tenait à moitié, en silence.
 - **Suite de tests utilisable en console** : `reconfigure(encoding='utf-8')` en
-  tête de `tests/test_coanimm_agentique.py` — **121 scénarios au vert** sans
+  tête de `tests/test_coanimm_agentique.py` — **123 scénarios au vert** sans
   `PYTHONIOENCODING`.
+- **Cinq routes de la politique des clés réparées** : onze `_db` lus sans
+  import local — Pylance le voyait, `py_compile` non. Un test permanent les
+  surveille désormais, et l'écran de la politique s'affiche enfin.
+- **Consentement cloud des documents (option C)** : la question n'est posée
+  qu'UNE fois. Le chat mémorise l'accord au premier « oui » et le dit ; une
+  case dans ⚙️ Paramètres (« 📄 Documents et OCR cloud ») montre l'état et
+  permet de le retirer. Réglage par profil ; le mode local reste prioritaire.
 - **Trois sauvegardes de `data/` supprimées** (elles contenaient les clés en
   clair), après vérification du fichier en place.
 
@@ -32,7 +39,9 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 ## ⏳ À faire bientôt (déjà décidé, pas encore fait)
 
 1. **Tester avec Nadia**, demain quand elle aura son code. Rien à préparer : la
-   politique s'applique à son **premier message**. Vérifier : son chat part sur
+   politique s'applique à son **premier message**. (Les routes de la politique
+   viennent d'être réparées le 04/12 : c'est exactement ce qui aurait bloqué.)
+   Vérifier : son chat part sur
    DeepSeek, ses champs de clés sont grisés, et la fenêtre « Nouveau fil »
    annonce « Réglé par l'administrateur » si elle essaie de changer un modèle.
 2. **Câbler l'OCR de DeepSeek** (API « File Parsing & OCR », 0,225 $ les
@@ -57,17 +66,12 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 
 ## 🤔 Décidé, reste à câbler — ou repoussé
 
-6. **Consentement au nuage pour les documents — TRANCHÉ le 04/12/2026 : la
-   question est posée UNE SEULE FOIS, puis l'accord vaut pour de bon.** Reste à
-   câbler : un réglage par profil (« j'autorise l'envoi à l'OCR cloud ») que le
-   chat et l'ingestion consultent, au lieu de redemander à chaque document.
-   Session dédiée : ça touche au consentement, donc niveau 3.
-7. **Mesurer les moteurs de vision — REPOUSSÉ le 04/12** (« on fait ça plus
+6. **Mesurer les moteurs de vision — REPOUSSÉ le 04/12** (« on fait ça plus
    tard »). Sur trois images à toi (photo de document, photo de la vie, capture
    d'écran) : Gemini (défaut historique), Pixtral
    (Mistral), DeepSeek. Aucune mesure n'existe — on ne peut donc affirmer que
    « c'est mieux » pour aucun des trois.
-8. **Prénoms dans le dépôt — TRANCHÉ le 04/12/2026 : on garde les prénoms
+7. **Prénoms dans le dépôt — TRANCHÉ le 04/12/2026 : on garde les prénoms
    réels.** Nadia, Maya, Maïssane et Innès restent nommés dans `ARCHITECTURE.md`
    et dans les tests : Laurent n'y voit pas d'objection, donc rien à faire.
 

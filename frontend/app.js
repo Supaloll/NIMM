@@ -13267,6 +13267,44 @@ document.getElementById('coanimm-save-cancel')?.addEventListener('click', () => 
 })();
 
 // ══════════════════════════════════════════
+// CONSENTEMENT DURABLE — documents et OCR cloud (04/12/2026)
+// ══════════════════════════════════════════
+// Décision de Laurent : la question est posée UNE SEULE FOIS. Le chat mémorise
+// l'accord au premier « oui » ; cette case est le retour arrière, et le seul
+// endroit où l'on voit l'état.
+(function () {
+    var toggle = document.getElementById('documents-cloud-toggle');
+    var msg = document.getElementById('documents-cloud-msg');
+    if (!toggle) return;
+
+    function updateMsg() {
+        if (!msg) return;
+        msg.textContent = toggle.checked
+            ? 'Accord enregistré : NIMM ne redemandera plus pour les documents.'
+            : 'Aucun accord : NIMM demandera avant chaque envoi au cloud.';
+    }
+    async function load() {
+        try {
+            var d = await fetch('/api/settings/documents-cloud').then(function (r) { return r.json(); });
+            toggle.checked = !!d.consenti;
+            updateMsg();
+        } catch (e) {}
+    }
+    async function save() {
+        try {
+            await fetch('/api/settings/documents-cloud', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ consenti: toggle.checked })
+            });
+            updateMsg();
+        } catch (e) {}
+    }
+    toggle.addEventListener('change', save);
+    document.getElementById('toggle-settings')?.addEventListener('click', load);
+    load();
+})();
+
+// ══════════════════════════════════════════
 // MODERATION MISTRAL
 // ══════════════════════════════════════════
 (function () {

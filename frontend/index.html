@@ -669,6 +669,23 @@
 
         <div class="settings-divider"></div>
 
+        <div class="setting-group" id="documents-cloud-section">
+            <label>📄 Documents et OCR cloud</label>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
+                <label class="toggle-switch">
+                    <input type="checkbox" id="documents-cloud-toggle" aria-label="Autoriser durablement l'envoi des documents à l'OCR cloud" aria-describedby="documents-cloud-desc">
+                    <span class="toggle-slider"></span>
+                </label>
+                <span id="documents-cloud-desc" style="font-size:0.78rem;color:var(--text-muted);">
+                    J'autorise l'envoi de mes documents (scans, PDF image) à l'OCR cloud.<br>
+                    <em>Une fois cochée, NIMM ne redemande plus : le contenu du document part chez le fournisseur choisi. Décoche pour être redemandé. Le mode local reste prioritaire.</em>
+                </span>
+            </div>
+            <div id="documents-cloud-msg" role="status" aria-live="polite" style="margin-top:6px;font-size:0.78rem;min-height:1.2em;"></div>
+        </div>
+
+        <div class="settings-divider"></div>
+
         <div class="setting-group" id="moderation-section">
             <label>🛡️ Modération (Mistral)</label>
             <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">

@@ -272,6 +272,40 @@ def op_delete(path, allowed_dirs):
         return f"[Erreur] Suppression impossible : {e}"
 
 
+# ──────────────────────────────────────────
+# Consentement cloud durable pour les documents (option C, 04/12/2026)
+# ──────────────────────────────────────────
+# Décision de Laurent : la question est posée UNE SEULE FOIS, puis l'accord vaut
+# pour les documents suivants. Réglage PAR PROFIL (table settings), donc chaque
+# profil a le sien et il est révocable dans ⚙️ Paramètres → Documents et OCR cloud.
+_CLE_CONSENTEMENT = 'documents_cloud_consenti'
+
+_NOTE_CONSENTEMENT = (chr(10) + chr(10) + "[J'ai noté ton accord : je ne te redemanderai "
+                      "plus pour les documents. Tu peux le retirer dans ⚙️ Paramètres → "
+                      "Documents et OCR cloud.]")
+
+
+def _consentement_cloud_memorise():
+    """Le profil a-t-il déjà donné son accord pour l'envoi des documents au cloud ?"""
+    try:
+        import core.database as db
+        return str(db.get_setting(_CLE_CONSENTEMENT, '') or '') == '1'
+    except Exception:
+        return False
+
+
+def _memoriser_consentement_cloud():
+    """Retient l'accord donné une fois. True si c'est NOUVEAU (à annoncer)."""
+    try:
+        import core.database as db
+        if str(db.get_setting(_CLE_CONSENTEMENT, '') or '') == '1':
+            return False
+        db.set_setting(_CLE_CONSENTEMENT, '1')
+        return True
+    except Exception:
+        return False
+
+
 def op_extract_text(path, allow_cloud=False, thread_id=None):
     """Extrait le texte d'un document et le renvoie (lecture seule).
 
@@ -279,6 +313,9 @@ def op_extract_text(path, allow_cloud=False, thread_id=None):
     + OCR). Politique cloud-sur-confirmation : si un OCR cloud (Mistral) est requis
     et non encore autorisé, renvoie un message demandant la confirmation.
     """
+    # Option C (04/12/2026) : un accord déjà donné vaut pour tous les documents.
+    if not allow_cloud and _consentement_cloud_memorise():
+        allow_cloud = True
     p = os.path.abspath(os.path.expanduser((path or '').strip()))
     if not os.path.isfile(p):
         return f"[Erreur] Fichier introuvable : {p}"
@@ -307,6 +344,8 @@ def op_extract_text(path, allow_cloud=False, thread_id=None):
     _MAX = 6000
     if len(text) > _MAX:
         text = text[:_MAX] + "\n…[texte tronqué, document plus long]"
+    if allow_cloud and _memoriser_consentement_cloud():
+        text += _NOTE_CONSENTEMENT
     return f"Texte extrait de {os.path.basename(p)} (méthode : {res.get('method','?')}) :\n\n" + text
 
 
@@ -400,7 +439,7 @@ OPS_TOOLS = [
           "Extrait le texte d'un document (PDF, Word, RTF, ODT, EPUB, HTML, ou image scannée) et te le rend. "
           "Lecture seule, fonctionne sur n'importe quel fichier indiqué par l'utilisateur. "
           "Si le document est scanné et nécessite un OCR cloud (Mistral), l'outil demande d'abord confirmation : "
-          "ne mets allow_cloud à true qu'APRÈS un accord explicite de l'utilisateur pour envoyer le contenu au cloud.",
+          "ne mets allow_cloud à true qu'APRÈS un accord explicite de l'utilisateur pour envoyer le contenu au cloud. Un accord durable peut déjà être enregistré : dans ce cas l'outil l'applique seul et il ne faut PAS redemander.",
           {"path": {"type": "string", "description": "Chemin complet du fichier à lire."},
            "allow_cloud": {"type": "boolean", "description": "true uniquement si l'utilisateur a explicitement accepté l'envoi du contenu à l'OCR cloud Mistral. false par défaut."}},
           ["path"]),
@@ -422,6 +461,9 @@ async def op_summarize(path, allow_cloud=False, thread_id=None):
     ne transite pas par la conversation). Politique « cloud sur confirmation » :
     l'OCR cloud (extract_any) ET l'envoi au LLM de synthèse cloud exigent allow_cloud=true.
     En mode local (Ollama), le contenu reste sur la machine, sans confirmation."""
+    # Option C (04/12/2026) : un accord déjà donné vaut pour tous les documents.
+    if not allow_cloud and _consentement_cloud_memorise():
+        allow_cloud = True
     p = os.path.abspath(os.path.expanduser((path or '').strip()))
     if not os.path.isfile(p):
         return f"[Erreur] Fichier introuvable : {p}"
@@ -471,6 +513,8 @@ async def op_summarize(path, allow_cloud=False, thread_id=None):
         )
     except Exception as e:
         return f"[Erreur] Résumé impossible : {e}"
+    if allow_cloud and _memoriser_consentement_cloud():
+        summary = (summary or '') + _NOTE_CONSENTEMENT
     lieu = "en local" if (local_mode or str(provider) == 'ollama') else f"via {provider}"
     return f"Résumé de {os.path.basename(p)} ({lieu}) :\n\n" + (summary or '').strip()
 
@@ -480,6 +524,9 @@ async def op_expurgate_doc(path, consigne='', fmt='docx', allow_cloud=False, thr
     """Extrait le texte d'un document, l'expurge (violence/sexualite/grossierete),
     puis produit un nouveau document dans le meme format. Politique cloud sur confirmation."""
     import os as _os
+    # Option C (04/12/2026) : un accord déjà donné vaut pour tous les documents.
+    if not allow_cloud and _consentement_cloud_memorise():
+        allow_cloud = True
     p = _os.path.abspath(_os.path.expanduser((path or '').strip()))
     if not _os.path.isfile(p):
         return f"[Erreur] Fichier introuvable : {p}"
@@ -550,6 +597,8 @@ async def op_expurgate_doc(path, consigne='', fmt='docx', allow_cloud=False, thr
         _os.makedirs(ws, exist_ok=True)
         dest = _os.path.join(ws, f"{base}_expurge_{int(time.time())}.{fmt}")
         shutil.move(out_path, dest)
+        if allow_cloud and _memoriser_consentement_cloud():
+            return f"Document expurge produit : {dest}" + _NOTE_CONSENTEMENT
         return f"Document expurge produit : {dest}"
     except Exception as e:
         return f"[Erreur] Impossible de produire le document : {e}"
@@ -562,6 +611,7 @@ ASYNC_OPS_TOOLS = [
           "puis le résume, et ne renvoie QUE le résumé (le texte intégral ne passe pas dans la conversation). "
           "Si le résumé nécessite un envoi au cloud (OCR Mistral ou LLM de synthèse cloud), l'outil demande "
           "d'abord confirmation : ne mets allow_cloud à true qu'APRÈS un accord explicite de l'utilisateur. "
+          "Un accord durable peut déjà être enregistré : dans ce cas l'outil l'applique seul, sans redemander. "
           "En mode local, le contenu reste sur la machine.",
           {"path": {"type": "string", "description": "Chemin complet du document à résumer."},
            "allow_cloud": {"type": "boolean", "description": "true uniquement si l'utilisateur a explicitement accepté l'envoi du contenu au cloud. false par défaut."}},
@@ -570,7 +620,8 @@ ASYNC_OPS_TOOLS = [
           "Extrait le texte d'un document (PDF, Word, ODT, EPUB, image scannée) et produit une "
           "version expurgée (violence, sexualité, grossièretés retirées ou adoucies), "
           "enregistrée dans le workspace. Politique cloud sur confirmation : "
-          "mettre allow_cloud=true uniquement après accord explicite.",
+          "mettre allow_cloud=true uniquement après accord explicite. "
+          "Un accord durable peut déjà exister : l'outil l'applique seul, sans redemander.",
           {"path": {"type": "string", "description": "Chemin complet du document à expurger."},
            "consigne": {"type": "string", "description": "Consigne supplémentaire (optionnelle)."},
            "fmt": {"type": "string", "description": "Format de sortie : docx (défaut), pdf, epub, html."},
