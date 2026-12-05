@@ -16997,22 +16997,24 @@ document.addEventListener('keydown', (e) => {
 //      chiffre change (aria-hidden), et ce sont les jalons qui parlent.
 // ══════════════════════════════════════════
 
-// Plan d'essai, écrit à la main. Les images sont des dessins provisoires
-// (frontend/coach_demo), remplacées par data/coach_img à l'étape 0.
+// Plan d'essai, écrit à la main. Depuis que le catalogue existe (étape 0), il
+// utilise les VRAIES photos : la route /api/coach/image les sert depuis
+// data/coach_img, où TELECHARGER_IMAGES_COACH.bat les range. Si elles manquent,
+// l'image est simplement retirée de l'écran et le nom + la consigne restent.
 var _COACH_PLAN_ESSAI = {
     titre: 'Séance de test',
     etapes: [
         { exercice_id: 'squat', nom: 'Squat',
-          consigne: 'Pieds écartés à la largeur des épaules, descends en gardant le dos droit jusqu\'à ce que les cuisses soient parallèles au sol.',
-          images: ['/static/coach_demo/squat_1.svg', '/static/coach_demo/squat_2.svg'],
+          consigne: 'Pieds écartés à la largeur des épaules, descends en gardant le dos droit jusqu\'à ce que les cuisses soient parallèles au sol, puis remonte en poussant dans les talons.',
+          images: ['/api/coach/image/Bodyweight_Squat/0.jpg', '/api/coach/image/Bodyweight_Squat/1.jpg'],
           duree_effort: 20, duree_repos: 10 },
-        { exercice_id: 'gainage', nom: 'Gainage',
+        { exercice_id: 'planche', nom: 'Planche',
           consigne: 'Sur les avant-bras, corps aligné des talons à la tête, ventre serré. Ne bloque pas ta respiration.',
-          images: ['/static/coach_demo/gainage_1.svg', '/static/coach_demo/gainage_2.svg'],
+          images: ['/api/coach/image/Plank/0.jpg', '/api/coach/image/Plank/1.jpg'],
           duree_effort: 20, duree_repos: 10 },
-        { exercice_id: 'montees_genoux', nom: 'Montées de genoux',
-          consigne: 'Sur place, monte les genoux à hauteur de hanche, en posant bien le pied au sol entre chaque montée.',
-          images: ['/static/coach_demo/genoux_1.svg', '/static/coach_demo/genoux_2.svg'],
+        { exercice_id: 'sauts_rapides', nom: 'Montées de genoux rapides',
+          consigne: 'Sur place, monte les genoux à hauteur de hanche le plus vite possible, en posant bien le pied entre chaque montée.',
+          images: ['/api/coach/image/Fast_Skipping/0.jpg', '/api/coach/image/Fast_Skipping/1.jpg'],
           duree_effort: 15, duree_repos: 0 }
     ]
 };
@@ -17021,6 +17023,7 @@ var _coach          = null;   // séance en cours, ou null
 var _coachAudio     = null;   // AudioContext, créé au clic
 var _coachWake      = null;   // WakeLockSentinel
 var _coachAnnonceId = 0;
+var _coachImageSignalee = false;   // « photos absentes » dit une seule fois
 
 function _coachEl(id) { return document.getElementById(id); }
 
@@ -17480,6 +17483,21 @@ function _coachTerminer() {
     // d'attente, pas de blocage du décompte.
     document.querySelectorAll('#coach-avis button').forEach(function (b) {
         b.addEventListener('click', function () { _coachNoterAvis(b.dataset.avis); });
+    });
+
+    // Photos non téléchargées : on retire l'image plutôt que d'afficher une
+    // icône cassée, et on le dit UNE fois. Le nom et la consigne restent
+    // lisibles, et la séance n'est jamais bloquée pour ça.
+    ['coach-img-a', 'coach-img-b'].forEach(function (id) {
+        const img = _coachEl(id);
+        if (!img) return;
+        img.addEventListener('error', function () {
+            img.classList.remove('active');
+            img.removeAttribute('src');
+            if (_coachImageSignalee) return;
+            _coachImageSignalee = true;
+            _coachAnnoncer('Photos absentes : lance TELECHARGER_IMAGES_COACH.bat.');
+        });
     });
 
     // Bouton PROVISOIRE de l'étape 1 : un plan écrit à la main. Il disparaîtra

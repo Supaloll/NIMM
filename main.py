@@ -8068,6 +8068,35 @@ async def images_file(filename: str):
     return FileResponse(filepath)
 
 
+# ── Coach sportif : photos des exercices ──
+# Les images ne sont PAS dans le dépôt (elles sont lourdes et viennent de
+# free-exercise-db) : outils/telecharger_images_coach.py les range dans
+# data/coach_img/. Cette route les sert sans exposer le reste du disque.
+_COACH_IMG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              'data', 'coach_img')
+
+
+@app.get("/api/coach/image/{source}/{nom}")
+async def coach_image(source: str, nom: str):
+    """Sert une photo d'exercice du coach (position 0 ou 1).
+
+    `source` est l'identifiant de l'exercice dans free-exercise-db. Les deux
+    segments sont VALIDÉS ici : sans ce contrôle, un appelant pourrait envoyer
+    « ..\\..\\ » et lire n'importe quel fichier du disque. Le chemin n'est donc
+    jamais construit à partir d'une chaîne libre.
+    """
+    import re as _re
+    if not _re.fullmatch(r'[A-Za-z0-9_.\-]+', source or ''):
+        raise HTTPException(400, "Nom d'exercice invalide")
+    if nom not in ('0.jpg', '1.jpg'):
+        raise HTTPException(400, "Position invalide (0.jpg ou 1.jpg)")
+    filepath = os.path.join(_COACH_IMG_DIR, source, nom)
+    if not os.path.isfile(filepath):
+        raise HTTPException(404, "Image introuvable : lance le telechargement des images du coach")
+    return FileResponse(filepath)
+
+
+
 @app.patch("/api/images/{img_id}")
 async def images_rename(img_id: int, req: ImageRenameRequest):
     """Renomme une image (nom DB uniquement)."""

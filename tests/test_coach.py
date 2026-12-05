@@ -86,6 +86,67 @@ def entre(source, ouverture, fermeture):
 
 
 # ══════════════════════════════════════════
+# 0. Le catalogue (etape 0 du chantier)
+# ══════════════════════════════════════════
+
+CATALOGUE = json.loads(lire(os.path.join('modules', 'coach', 'catalogue.json')))
+exos = CATALOGUE['exercices']
+
+assert len(exos) >= 40, "catalogue trop court : " + str(len(exos))
+ids = [e['id'] for e in exos]
+assert len(ids) == len(set(ids)), "identifiants en double"
+ok("catalogue : " + str(len(exos)) + " exercices, identifiants uniques")
+
+# Les identifiants servent de cles et de noms de dossier : ASCII simple.
+mauvais = [i for i in ids if not re.fullmatch(r'[a-z0-9_]+', i)]
+assert not mauvais, "identifiants non conformes : " + str(mauvais)
+ok("catalogue : identifiants en minuscules, sans accent ni espace")
+
+fautes = []
+for e in exos:
+    if e['type'] not in CATALOGUE['types']:
+        fautes.append(e['id'] + ' type')
+    if not e['zones'] or not set(e['zones']) <= set(CATALOGUE['zones']):
+        fautes.append(e['id'] + ' zones')
+    if e['materiel'] not in CATALOGUE['materiels']:
+        fautes.append(e['id'] + ' materiel')
+    if e['niveau'] not in (1, 2, 3):
+        fautes.append(e['id'] + ' niveau')
+    if len(e['consigne']) < 40:
+        fautes.append(e['id'] + ' consigne trop courte')
+    if len(e['images']) != 2:
+        fautes.append(e['id'] + ' images')
+    if not all(i.startswith('coach_img/') for i in e['images']):
+        fautes.append(e['id'] + ' chemin image')
+    if not all(e['source'] in i for i in e['images']):
+        fautes.append(e['id'] + ' image / source')
+assert not fautes, "exercices invalides : " + str(fautes)
+ok("catalogue : types, zones, materiels, niveaux et images coherents")
+
+# Chaque type doit pouvoir fournir une seance : sans souplesse ni cardio, le
+# module coach ne pourrait pas honorer une demande.
+for t in CATALOGUE['types']:
+    n = len([e for e in exos if e['type'] == t])
+    assert n >= 6, "trop peu d'exercices de type " + t + " : " + str(n)
+ok("catalogue : chaque type a de quoi composer une seance")
+
+# Tout doit etre faisable a la maison : aucun materiel de sport.
+INTERDITS = ('barbell', 'dumbbell', 'machine', 'cable', 'kettlebell', 'bar')
+fautes = [e['id'] for e in exos
+          if any(m in e['materiel'] for m in INTERDITS)]
+assert not fautes, "materiel de sport dans le catalogue : " + str(fautes)
+ok("catalogue : aucun materiel de sport, seulement des objets de maison")
+
+assert os.path.exists(os.path.join(RACINE, 'outils',
+                                   'telecharger_images_coach.py'))
+assert os.path.exists(os.path.join(RACINE, 'TELECHARGER_IMAGES_COACH.bat'))
+ok("catalogue : script de telechargement et lanceur double-clic presents")
+
+# Les photos ne doivent jamais entrer dans le depot (droits + poids).
+assert 'data/coach_img/' in lire('.gitignore'), "images non exclues du depot"
+ok("catalogue : les photos sont exclues du depot")
+
+# ══════════════════════════════════════════
 # 1. Le panneau et ses noms accessibles
 # ══════════════════════════════════════════
 
@@ -221,6 +282,25 @@ ok("fin : le ressenti saisi revient dans le resume de seance")
 
 assert "querySelectorAll('#coach-avis button')" in cablage, "avis non cables"
 ok("avis : les quatre boutons sont cables")
+
+# ══════════════════════════════════════════
+# 2 ter. Les photos passent par le serveur
+# ══════════════════════════════════════════
+# Le lecteur ne lit pas les fichiers sur disque : il demande les images a une
+# route. C'est aussi ce qui satisfait le test permanent de contrat d'interface
+# (une route ajoutee a main.py doit etre appelee quelque part).
+
+plan_essai = bloc(JS, 'var _COACH_PLAN_ESSAI')
+assert '/api/coach/image/' in plan_essai, "le plan de test n'utilise pas la route"
+assert '/static/coach_demo/' not in plan_essai, "le plan de test utilise encore les dessins"
+ok("photos : le plan de test passe par /api/coach/image")
+
+assert "addEventListener('error'" in JS
+assert 'TELECHARGER_IMAGES_COACH.bat' in JS, "l'absence de photos n'est pas expliquee"
+ok("photos : une photo manquante est retiree et signalee, sans bloquer")
+
+assert '/api/coach/image/{source}/{nom}' in lire('main.py')
+ok("photos : la route existe dans main.py")
 
 # ══════════════════════════════════════════
 # 3. Les fonctions du lecteur, EXECUTEES par node

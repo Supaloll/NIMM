@@ -67,9 +67,24 @@ réseau une fois la séance lancée.
 
 ## Étape 0 — Le catalogue 📚
 
-**But** : disposer de ~40 exercices en français, **sans matériel — poids du
-corps uniquement** (précision de Laurent, 05/12/2026 : pas de chaise non plus),
-répartis entre renforcement, cardio et souplesse.
+**But** : disposer de ~40 exercices en français, **sans matériel de sport — poids
+du corps et objets courants d'une maison** (précision de Laurent, 05/12/2026 :
+« type chaise, ce qu'on trouve dans une maison en gros »), répartis entre
+renforcement, cardio et souplesse.
+
+**Le « kit maison » retenu** (à compléter si besoin) :
+
+| Objet | Ce qu'on en fait |
+|---|---|
+| Chaise ou tabouret stable | dips entre deux chaises, step-up, fentes bulgares, pont fessier, gainage incliné |
+| Mur | chaise contre le mur, pompes au mur, gainage debout, élévations |
+| Serviette | tirage horizontal, glisse au sol (ischio), appui pour la souplesse |
+| Table ou plan de travail | pompes inclinées, gainage incliné |
+| Bouteille d'eau (1,5 L) | petit lest pour les élévations et les rotations |
+| Manche à balai | bâton au-dessus de la tête, rotations, équilibre |
+
+Le champ `materiel` du catalogue prend donc `aucun`, `chaise`, `mur`,
+`serviette`, `table`, `bouteille` ou `balai`.
 
 **Précisions vérifiées à la source** (dépôt `yuhonas/free-exercise-db`,
 licence **Unlicense**, 800+ exercices) :
@@ -100,9 +115,46 @@ ajouté au `.gitignore`.
 unique, chaque `images` pointe vers un fichier réellement présent après le
 script, et chaque consigne tient en deux phrases.
 
-- [ ] Catalogue écrit et relu par Laurent (les consignes, il les lira debout)
-- [ ] Script de téléchargement + `.gitignore`
-- [ ] Images vérifiées à l'écran (une planche de contrôle)
+- [x] Catalogue écrit (40 exercices) — la relecture par Laurent reste à faire
+- [x] Script de téléchargement + `.gitignore`
+- [x] Images téléchargées et vérifiées sur une planche de contrôle
+
+**Livré le 05/12/2026** :
+
+- `modules/coach/catalogue.json` : **40 exercices** — 24 renforcement, 8 cardio,
+  8 souplesse ; 31 sans matériel, 5 avec une chaise, 2 au mur, 1 au manche à
+  balai, 1 avec une bouteille. Chaque exercice porte son identifiant de la
+  source (`source`), un nom et une consigne en français, son type, ses zones,
+  son matériel, son niveau (1 à 3) et **deux** chemins d'images.
+- `outils/telecharger_images_coach.py` + **`TELECHARGER_IMAGES_COACH.bat`** :
+  double-clic, idempotent (ne retélécharge pas ce qui existe), et il écrit une
+  **planche de contrôle** (`data/coach_img/planche.html`) qu'il ouvre tout seul.
+- `data/coach_img/` : 80 photos, 3,8 Mo, **exclues du dépôt** (vérifié par
+  `git check-ignore`). Le catalogue versionné ne contient que des chemins.
+- Route **`GET /api/coach/image/{source}/{nom}`** dans `main.py` : les deux
+  segments sont validés (lettres, chiffres, `_`, `.`, `-` uniquement) et
+  `nom` doit valoir `0.jpg` ou `1.jpg` — un chemin fourni par l'appelant
+  permettrait de lire n'importe quel fichier du disque.
+- Le **plan de test du lecteur** utilise maintenant les vraies photos (squat,
+  planche, montées de genoux) : il reste branché si `data/coach_img` est
+  absent, l'image est alors retirée de l'écran et l'absence est dite une fois.
+
+**Trois corrections trouvées en regardant la planche, pas en relisant** :
+
+1. « Chaise contre le mur » (source `Sit_Squats`) : la photo montre en réalité un
+   **squat avec un bâton tenu devant**. Devenu « Squat avec bâton au-dessus de
+   la tête », matériel `balai` — l'image et la consigne disent maintenant la
+   même chose.
+2. « Patineur » (source `Skating`) : la photo montre un **homme à vélo**, casque
+   sur la tête. Remplacé par `Lateral_Bound` → « Saut latéral ».
+3. « Élévations de mollets » et « Sauts sur chaise » : consignes ajustées (appui
+   au mur ou à une table ; et pour les sauts, **marche d'escalier ou chaise
+   solide et stable** — une chaise qui bascule, c'est une chute).
+
+**Ce qu'il faut savoir avant de regarder** : cinq ou six photos viennent d'une
+salle de sport, avec des machines ou des haltères visibles en fond ou dans les
+mains. Le **mouvement** est le bon, mais l'image n'est pas « salon ». Si ça
+gêne, on remplacera ces quelques photos par des pictogrammes maison.
 
 ---
 
@@ -403,3 +455,5 @@ puis lancer.
 | 05/12/2026 | — | Feuille de route créée, transposée au code réel | Lecture, aucun code touché |
 | 05/12/2026 | 1 | Lecteur de séance livré : panneau, déroulé effort/repos, gros compte à rebours, images alternées, pause, passer, arrêt confirmé, Échap, bip 3-2-1, Wake Lock. Trois exercices écrits à la main, six images provisoires. | `node --check` OK, `tests/test_coach.py` 22 scénarios au vert, `tests/test_coanimm_agentique.py` 126 scénarios au vert, mesure Chromium : pas de défilement à 1280×720, 1366×768, 390×844 |
 | 05/12/2026 | 1 | Retour de Laurent traité : au repos, plus d'image ni de nom (le doublon « Repos » disparaît), décompte en petit, et question « Comment était ce mouvement ? » (très dur / dur / normal / facile) qui ne bloque rien. L'avis revient dans le résumé de fin. | `tests/test_coach.py` 28 scénarios ; mesure Chromium : décompte qui continue pendant le clic (10 → 8), aucun défilement non plus en 390×844 |
+| 05/12/2026 | 0 | Catalogue de 40 exercices (24 renforcement, 8 cardio, 8 souplesse) en français, sans matériel de sport : 5 avec une chaise, 2 au mur, 1 au balai, 1 à la bouteille. Script de téléchargement en double-clic, 80 photos, planche de contrôle. Le lecteur utilise désormais les vraies photos. | `tests/test_coach.py` 38 scénarios, `tests/test_coanimm_agentique.py` 126 scénarios, 80 images chargées et 0 cassée dans Chromium, `git check-ignore` confirme que les photos restent hors du dépôt |
+| 05/12/2026 | 0 | Reste à faire : Laurent relit la planche (`data\coach_img\planche.html`) — consignes et photos | — |

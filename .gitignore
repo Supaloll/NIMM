@@ -251,6 +251,12 @@ piper_voices/
 # en relançant le lanceur. Aucune raison de les versionner.
 data/tessdata/
 
+# Photos des exercices du coach sportif : téléchargées par
+# TELECHARGER_IMAGES_COACH.bat (80 images, domaine public, jamais commitées).
+# Le catalogue versionné (modules/coach/catalogue.json) ne contient que les
+# chemins.
+data/coach_img/
+
 # Logs applicatifs
 nimm.log
 nimm.log.1
