@@ -67,8 +67,9 @@ réseau une fois la séance lancée.
 
 ## Étape 0 — Le catalogue 📚
 
-**But** : disposer de ~40 exercices en français, sans matériel ou avec une
-chaise, répartis entre renforcement, cardio et souplesse.
+**But** : disposer de ~40 exercices en français, **sans matériel — poids du
+corps uniquement** (précision de Laurent, 05/12/2026 : pas de chaise non plus),
+répartis entre renforcement, cardio et souplesse.
 
 **Précisions vérifiées à la source** (dépôt `yuhonas/free-exercise-db`,
 licence **Unlicense**, 800+ exercices) :
@@ -81,10 +82,11 @@ licence **Unlicense**, 800+ exercices) :
 - `level` = `beginner` / `intermediate` / `expert` → mappé sur 1 / 2 / 3 ;
 - `category` = `strength` / `stretching` / `cardio` / `plyometrics`… → mappé sur
   `renforcement` / `souplesse` / `cardio` ;
-- `equipment` = `body only` (ou absent) pour le sans-matériel. **La base ne
-  connaît pas la chaise** : les quelques exercices « chaise » seront des
-  adaptations assumées d'exercices existants (appui, step-up, pont fessier sur
-  chaise), marquées `materiel: "chaise"` dans notre catalogue ;
+- `equipment` = `body only` (ou absent) pour le sans-matériel. **Périmètre
+  resserré le 05/12/2026 : poids du corps uniquement, pas de chaise.** Les
+  exercices qui demandent un appui ou un meuble sont donc écartés, même quand
+  ils seraient faciles à adapter. Dans notre catalogue, tous portent
+  `materiel: "aucun"` ;
 - la traduction des noms et des consignes est faite **une fois**, ici, et
   versionnée : aucun appel LLM au lancement d'une séance. Le fichier source
   anglais n'est pas commité, seul notre catalogue traduit l'est.
@@ -388,6 +390,11 @@ puis lancer.
   garde, elle, le grand chiffre figé : une pause n'a pas de durée connue à
   l'avance, un compte à rebours n'y aurait pas de sens. À confirmer par Laurent
   s'il voyait autre chose.
+- **Le dernier exercice n'a pas d'avis possible** : une séance finit sur un
+  effort, sans repos derrière, donc la question ne s'affiche jamais pour lui. Et
+  cliquer « Passer » saute le repos, donc saute aussi la question. À régler avec
+  l'étape 3 : proposer le ressenti sur l'écran de fin pour l'exercice resté sans
+  réponse.
 
 ## Journal d'avancement
 
