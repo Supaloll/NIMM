@@ -1,0 +1,290 @@
+# -*- coding: utf-8 -*-
+"""Tests du coach sportif — étape 1 (le lecteur de séance).
+
+Ce que ces tests vérifient, et COMMENT :
+  - le panneau existe, chaque bouton porte un nom accessible, le compte à
+    rebours n'est pas dans une zone qui parle, la zone d'annonce survit à
+    l'écran de fin ;
+  - les deux gardes posées dans app.js sont bien là : Échap ne ferme pas le
+    panneau sans confirmation, un clic à côté ne le ferme pas non plus ;
+  - le chrono se calcule sur performance.now(), le Wake Lock est redemandé au
+    retour d'onglet ;
+  - et surtout : _coachTotal et _coachSecondes sont EXTRAITES du vrai app.js et
+    EXÉCUTÉES par node. Réimplémenter la logique en Python testerait une copie
+    au lieu du code — le genre de test qui rassure à tort.
+
+Aucun navigateur, aucun réseau, aucune base : lecture de fichiers et node.
+Exécution : python tests/test_coach.py  (depuis la racine du projet)
+"""
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+try:
+    # Console Windows en cp1252 : sans cela, le premier caractère non ASCII
+    # leve UnicodeEncodeError et la suite ne demarre pas.
+    sys.stdout.reconfigure(encoding='utf-8')
+except Exception:
+    pass
+
+PASSED = []
+IGNORES = []
+
+
+def ok(nom):
+    PASSED.append(nom)
+    print("OK — " + nom)
+
+
+def ignore(nom, raison):
+    IGNORES.append(nom)
+    print("IGNORE — " + nom + " (" + raison + ")")
+
+
+def lire(chemin_relatif):
+    with io.open(os.path.join(RACINE, chemin_relatif), 'r',
+                 encoding='utf-8') as f:
+        return f.read()
+
+
+HTML = lire(os.path.join('frontend', 'index.html'))
+JS = lire(os.path.join('frontend', 'app.js'))
+CSS = lire(os.path.join('frontend', 'styles.css'))
+
+
+def bloc(source, ancre):
+    """Texte de la declaration qui commence a `ancre`, accolades equilibrees.
+
+    Suffisant ici : aucune des declarations visees ne contient d'accolade dans
+    une chaine de caracteres.
+    """
+    i = source.index(ancre)
+    debut = source.index('{', i)
+    profondeur = 0
+    for j in range(debut, len(source)):
+        c = source[j]
+        if c == '{':
+            profondeur += 1
+        elif c == '}':
+            profondeur -= 1
+            if profondeur == 0:
+                return source[i:j + 1]
+    raise ValueError("accolades non equilibrees apres : " + ancre)
+
+
+def entre(source, ouverture, fermeture):
+    i = source.index(ouverture)
+    j = source.index(fermeture, i)
+    return source[i:j + len(fermeture)]
+
+
+# ══════════════════════════════════════════
+# 1. Le panneau et ses noms accessibles
+# ══════════════════════════════════════════
+
+panneau = entre(HTML, '<div id="coach-panel"', '</div>\n</div>')
+assert 'coach-panel' in panneau, "panneau introuvable"
+ok("panneau : #coach-panel present dans index.html")
+
+assert 'role="dialog"' in panneau, "le panneau doit etre un dialogue"
+assert 'aria-modal="true"' in panneau, "aria-modal manquant"
+assert 'aria-labelledby="coach-titre"' in panneau, "aria-labelledby manquant"
+ok("panneau : dialogue modal, nomme par son titre")
+
+# Chaque bouton du panneau doit avoir un nom accessible : un aria-label, ou un
+# texte visible (le texte visible compte comme nom accessible).
+boutons = re.findall(r'<button[^>]*id="(coach-[a-z-]+)"[^>]*>(.*?)</button>',
+                     panneau, re.DOTALL)
+assert len(boutons) >= 6, "boutons attendus manquants : " + str(len(boutons))
+sans_nom = []
+for ident, contenu in boutons:
+    texte = re.sub(r'<[^>]+>', '', contenu).strip()
+    nomme = ('aria-label' in panneau[panneau.index('id="' + ident + '"'):][:400]
+             or texte)
+    if not nomme:
+        sans_nom.append(ident)
+assert not sans_nom, "boutons sans nom accessible : " + str(sans_nom)
+ok("panneau : " + str(len(boutons)) + " boutons, chacun avec un nom accessible")
+
+# Le gros chiffre change chaque seconde : il ne doit PAS etre annonce.
+compte = entre(panneau, 'id="coach-compte"', '>')
+assert 'aria-hidden="true"' in compte, "le compte a rebours doit etre aria-hidden"
+ok("panneau : le compte a rebours est aria-hidden (pas de bavardage)")
+
+# La zone d'annonce doit vivre HORS de #coach-seance, sinon « Seance terminee »
+# n'est jamais lu : l'element qui la porte est masque a l'ecran de fin.
+seance = entre(panneau, '<div id="coach-seance">', 'id="coach-confirm"')
+assert 'coach-statut' not in seance, "la zone role=status est dans #coach-seance"
+assert 'id="coach-statut"' in panneau and 'role="status"' in panneau
+assert 'aria-live="polite"' in panneau
+ok("panneau : la zone role=status survit a l'ecran de fin")
+
+# L'images est decorative : le nom et la consigne portent l'information.
+assert 'id="coach-image-zone" class="coach-image-zone" aria-hidden="true"' in panneau
+assert panneau.count('alt=""') == 2, "les deux images doivent avoir alt vide"
+ok("panneau : images decoratives (alt vide, zone aria-hidden)")
+
+# Le bouton provisoire vit dans la barre d'actions de la saisie : il doit
+# annoncer clairement ce qu'il fait, puisqu'il ne ressemble a rien d'autre.
+assert 'id="coach-demo-btn"' in HTML, "bouton de test absent"
+demo = entre(HTML, 'id="coach-demo-btn"', '</button>')
+assert 'aria-label="Lancer la séance de test' in demo, "bouton de test sans nom"
+ok("bouton de test : present, avec un nom accessible")
+
+# ══════════════════════════════════════════
+# 2. Les gardes dans app.js (les pieges du projet)
+# ══════════════════════════════════════════
+
+# a) Le gestionnaire global ferme TOUTES les modales sur Echap. Sans la garde,
+#    une seance serait abandonnee au premier Echap, ecran allume.
+echap = entre(JS, "// ── Accessibilité : Échap ferme les modales", '});')
+assert 'coach-panel' in echap, "Echap fermerait le panneau sans confirmation"
+ok("garde : Echap ne ferme pas le panneau de seance")
+
+# b) Un clic a cote d'une modale la ferme. Meme consequence.
+clic = entre(JS, "// Clic en dehors de la modal", '});')
+assert "overlay.id === 'coach-panel'" in clic, "le clic exterieur ferme le panneau"
+ok("garde : un clic a cote ne ferme pas le panneau")
+
+# c) Le chrono se calcule sur l'horloge, pas sur un compteur incremente.
+restant = bloc(JS, 'function _coachRestant')
+assert 'performance.now()' in restant, "le chrono doit se calculer sur performance.now()"
+assert 'phaseDebut' in restant and 'phaseDuree' in restant
+ok("chrono : calcule sur performance.now(), pas un compteur qui derive")
+
+# d) Reprise apres pause : on recale le depart sur le temps qui restait.
+reprise = bloc(JS, 'function _coachBasculerPause')
+assert 'restantPause' in reprise and 'phaseDebut = performance.now()' in reprise
+ok("pause : la reprise recale le chrono sur le temps restant")
+
+# e) Wake Lock : demande, relache, et redemande au retour d'onglet.
+assert "navigator.wakeLock.request('screen')" in JS
+assert 'function _coachRelacherEcran' in JS
+cablage = entre(JS, '(function _coachCabler()', '})();')
+assert 'visibilitychange' in cablage, "le Wake Lock doit etre redemande au retour"
+ok("ecran : Wake Lock demande, relache, redemande sur visibilitychange")
+
+# f) Pas de confirm() ni d'alert() dans le lecteur : ils bloquent NVDA.
+lecteur = JS[JS.index('// COACH — LECTEUR DE SÉANCE'):]
+for interdit in ('confirm(', 'alert('):
+    assert interdit not in lecteur, "interdit dans le lecteur : " + interdit
+assert 'coach-confirm' in lecteur
+ok("arret : confirmation dans la page, sans confirm() ni alert()")
+
+# g) Les jalons sont annonces, pas le compte a rebours.
+tick = bloc(JS, 'function _coachTick')
+assert 'compte === 3' in tick, "le jalon 3-2-1 doit exister"
+assert 'coach-compte' in tick
+assert '_coachAnnoncer(' in tick
+ok("annonces : jalons seulement (3-2-1), jamais chaque seconde")
+
+# ══════════════════════════════════════════
+# 3. Les fonctions du lecteur, EXECUTEES par node
+# ══════════════════════════════════════════
+# On extrait le VRAI code d'app.js et on le lance : si la logique change, le
+# test le voit. Une reimplementation Python ne verrait rien.
+
+node = shutil.which('node')
+if not node:
+    ignore("fonctions du lecteur executees par node", "node introuvable")
+else:
+    morceaux = [bloc(JS, 'var _COACH_PLAN_ESSAI'),
+                bloc(JS, 'function _coachTotal'),
+                bloc(JS, 'function _coachSecondes')]
+    essai = """
+const plan = _COACH_PLAN_ESSAI;
+const sortie = {
+    total: _coachTotal(plan),
+    nb: plan.etapes.length,
+    images: plan.etapes.map(e => (e.images || []).length),
+    efforts: plan.etapes.map(e => e.duree_effort),
+    repos: plan.etapes.map(e => e.duree_repos),
+    s20: _coachSecondes(20),
+    s1: _coachSecondes(1),
+    s60: _coachSecondes(60),
+    s75: _coachSecondes(75),
+    s125: _coachSecondes(125),
+    vide: _coachTotal({ etapes: [] })
+};
+console.log(JSON.stringify(sortie));
+"""
+    dossier = tempfile.mkdtemp(prefix='nimm_coach_')
+    chemin = os.path.join(dossier, 'essai.js')
+    try:
+        with io.open(chemin, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(morceaux) + essai)
+        r = subprocess.run([node, chemin], capture_output=True, text=True,
+                           encoding='utf-8', timeout=30)
+        if r.returncode != 0:
+            raise AssertionError("node a echoue : " + (r.stderr or '')[:400])
+        d = json.loads(r.stdout.strip().splitlines()[-1])
+
+        # Le plan d'essai : trois exercices, deux images chacun, et AUCUN repos
+        # apres le dernier (une seance finit sur un effort).
+        assert d['nb'] == 3, "le plan d'essai doit avoir 3 exercices"
+        assert d['images'] == [2, 2, 2], "deux images par exercice attendues"
+        assert d['repos'][-1] == 0, "le dernier exercice ne doit pas avoir de repos"
+        assert all(e > 0 for e in d['efforts']), "un effort nul ne dure rien"
+        ok("plan d'essai : 3 exercices, 2 images chacun, pas de repos final")
+
+        # 20 + 10 + 20 + 10 + 15 = 75 s. Le repos final n'est pas compte.
+        assert d['total'] == 75, "duree attendue 75 s, obtenu " + str(d['total'])
+        ok("duree : _coachTotal compte 75 s, sans le repos final")
+
+        assert d['vide'] == 0, "un plan vide doit durer 0 s"
+        ok("duree : un plan vide ne plante pas et dure 0 s")
+
+        assert d['s20'] == '20 secondes', d['s20']
+        assert d['s1'] == '1 seconde', d['s1']
+        assert d['s60'] == '1 minute', d['s60']
+        assert d['s75'] == '1 minute 15', d['s75']
+        assert d['s125'] == '2 minutes 5', d['s125']
+        ok("durees en mots : 20 secondes, 1 seconde, 1 minute, 1 minute 15")
+    finally:
+        shutil.rmtree(dossier, ignore_errors=True)
+
+# ══════════════════════════════════════════
+# 4. Les images provisoires et les styles
+# ══════════════════════════════════════════
+
+IMAGES = ['squat_1.svg', 'squat_2.svg', 'gainage_1.svg', 'gainage_2.svg',
+          'genoux_1.svg', 'genoux_2.svg']
+for nom in IMAGES:
+    chemin = os.path.join(RACINE, 'frontend', 'coach_demo', nom)
+    assert os.path.exists(chemin), "image manquante : " + nom
+ok("images : les 6 positions provisoires sont presentes")
+
+for nom in IMAGES:
+    chemin = os.path.join(RACINE, 'frontend', 'coach_demo', nom)
+    with io.open(chemin, 'r', encoding='utf-8') as f:
+        svg = f.read()
+    assert svg.lstrip().startswith('<svg'), "ce n'est pas un SVG : " + nom
+    assert 'viewBox="0 0 320 240"' in svg, "taille inattendue : " + nom
+ok("images : les 6 SVG sont valides (320 x 240, fond opaque)")
+
+assert '.coach-compte' in CSS and 'clamp(' in CSS, "le compte a rebours doit etre gros"
+assert '@media (prefers-reduced-motion: reduce)' in CSS
+assert '.coach-image {' in CSS, "les images doivent etre superposees"
+ok("styles : gros compte a rebours, images superposees, mouvement reduit respecte")
+
+# Les deux fichiers portent le meme numero de version : sinon un navigateur
+# garde l'ancien app.js et la nouveaute n'apparait pas.
+m_css = re.search(r'styles\.css\?v=([0-9a-z-]+)', HTML)
+m_js = re.search(r'app\.js\?v=([0-9a-z-]+)', HTML)
+assert m_css and m_js, "numero de version absent de index.html"
+assert m_css.group(1) == m_js.group(1), "styles et app.js n'ont pas la meme version"
+ok("cache-busting : styles.css et app.js portent la meme version (" + m_js.group(1) + ")")
+
+# ══════════════════════════════════════════
+print("")
+if IGNORES:
+    print("IGNORES : " + ", ".join(IGNORES))
+print("TOUS LES TESTS PASSENT (" + str(len(PASSED)) + " scenarios).")
+

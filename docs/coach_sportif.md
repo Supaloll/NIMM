@@ -1,0 +1,393 @@
+# Coach sportif — feuille de route
+
+> Note du 05/12/2026. Feuille de route élaborée par Laurent avec Claude.AI, puis
+> relue par Cline et transposée au code réel de NIMM (noms de fichiers, routes et
+> fonctions vérifiés dans le dépôt, pas supposés). **Rien n'est encore codé** :
+> chaque étape se valide avant de passer à la suivante, et l'application reste
+> fonctionnelle après chaque étape.
+
+---
+
+## Ce que c'est
+
+Un coach de séance à la maison : NIMM construit un plan d'exercices selon la
+durée, le type et la zone du corps demandés, puis le déroule seul — image, nom,
+consigne, gros compte à rebours, voix, bips — pendant que Laurent fait ses
+exercices, loin de l'écran. Les avis donnés pendant la séance nourrissent la
+séance suivante.
+
+## Où vit quoi — architecture retenue 🧭
+
+| Morceau | Emplacement | Rôle |
+|---|---|---|
+| Catalogue traduit | `modules/coach/catalogue.json` (nouveau) | ~40 exercices en français, versionné |
+| Images | `data/coach_img/` (nouveau, **exclu du dépôt**) | 2 images par exercice, téléchargées à la demande |
+| Logique du coach | `modules/coach.py` (nouveau) | filtrage du catalogue, plan, validation, statistiques |
+| Passerelle | `core/hub.py` | une fonction d'entrée qui délègue à `modules/coach.py` |
+| Routes | `main.py` | plan de séance, avis, séances, journal |
+| Tables | `core/database.py` → `init_db()` | `avis_exercices`, `seances` (bases **par profil**) |
+| Lecteur de séance | `frontend/index.html` + `frontend/app.js` + `frontend/styles.css` | panneau plein écran type `#live-panel` |
+| Masque | `modules/masks/coach.json` (nouveau) | voix, encouragements, conseils |
+| Ce document | `docs/coach_sportif.md` | avancement (une seule source, pas deux journaux) |
+
+**Pourquoi pas un simple module Python** : la partie serveur est petite (filtrer,
+appeler le LLM, valider, compter). L'essentiel du travail est dans le navigateur :
+un chrono juste, une image qui alterne, un écran qui ne s'éteint pas, une voix qui
+part au bon moment. Les deux vivent séparément, et le lecteur ne dépend pas du
+réseau une fois la séance lancée.
+
+## Règles de conduite du chantier
+
+- Avant toute modification : lire `.clinerules`, puis le haut du Changelog
+  d'`ARCHITECTURE.md`. Ne jamais lire `frontend/app.js` (16 966 lignes),
+  `index.html` (2 664 lignes) ni `ARCHITECTURE.md` en entier : chercher d'abord,
+  puis lire la plage utile.
+- Architecture Hub-and-Spoke : aucun module n'appelle un autre module
+  directement ; tout ce qui est commun passe par `core/hub.py`.
+- Bases SQLite **par profil** : `data/nimm_<profil>.db`. Le fichier
+  `data/nimm.db` est vide et ne doit jamais servir.
+- Réutiliser l'existant, jamais réinventer : TTS (`modules/tts.py`,
+  `POST /api/tts/speak`), STT (`modules/stt.py`, `POST /api/stt/transcribe`),
+  appels LLM (`core/engine.py`), carte guidée du quiz
+  (`_attachQuizListeners`, `frontend/app.js`), panneau de confirmation
+  `#coanimm-confirm-panel`, notification accessible `_notify()`
+  (`frontend/app.js`).
+- Accessibilité non négociable : tout au clavier, chaque bouton avec un nom
+  accessible, annonces dans une zone `role="status"`, jamais de `confirm()` du
+  navigateur (il bloque NVDA et le clavier).
+- Modifications ciblées, jamais de réécriture d'un fichier existant ; UTF-8
+  strict, aucun repli d'encodage.
+- Après chaque étape : `node --check frontend/app.js`, `python -m py_compile`
+  sur les fichiers Python touchés, `python tests/test_coach.py` (à créer) et
+  `python tests/test_coanimm_agentique.py` (le filet de non-régression, 126
+  scénarios au vert au 04/12/2026).
+- Une étape validée = une proposition de commit, pas d'accumulation.
+
+---
+
+## Étape 0 — Le catalogue 📚
+
+**But** : disposer de ~40 exercices en français, sans matériel ou avec une
+chaise, répartis entre renforcement, cardio et souplesse.
+
+**Précisions vérifiées à la source** (dépôt `yuhonas/free-exercise-db`,
+licence **Unlicense**, 800+ exercices) :
+
+- fichier combiné : `dist/exercises.json` ; images par exercice :
+  `exercises/<id>/0.jpg` et `exercises/<id>/1.jpg` — **deux positions**, ce qui
+  sert directement à l'alternance prévue à l'étape 1 ;
+- champs disponibles : `id`, `name`, `force`, `level`, `mechanic`, `equipment`,
+  `primaryMuscles`, `secondaryMuscles`, `instructions`, `category`, `images` ;
+- `level` = `beginner` / `intermediate` / `expert` → mappé sur 1 / 2 / 3 ;
+- `category` = `strength` / `stretching` / `cardio` / `plyometrics`… → mappé sur
+  `renforcement` / `souplesse` / `cardio` ;
+- `equipment` = `body only` (ou absent) pour le sans-matériel. **La base ne
+  connaît pas la chaise** : les quelques exercices « chaise » seront des
+  adaptations assumées d'exercices existants (appui, step-up, pont fessier sur
+  chaise), marquées `materiel: "chaise"` dans notre catalogue ;
+- la traduction des noms et des consignes est faite **une fois**, ici, et
+  versionnée : aucun appel LLM au lancement d'une séance. Le fichier source
+  anglais n'est pas commité, seul notre catalogue traduit l'est.
+
+**Livrables** : `modules/coach/catalogue.json`,
+`outils/telecharger_images_coach.py` (double-clic possible, télécharge dans
+`data/coach_img/`, ne retélécharge pas ce qui existe déjà), `data/coach_img/`
+ajouté au `.gitignore`.
+
+**Vérification** : les 40 exercices sont lisibles en JSON, chaque `id` est
+unique, chaque `images` pointe vers un fichier réellement présent après le
+script, et chaque consigne tient en deux phrases.
+
+- [ ] Catalogue écrit et relu par Laurent (les consignes, il les lira debout)
+- [ ] Script de téléchargement + `.gitignore`
+- [ ] Images vérifiées à l'écran (une planche de contrôle)
+
+---
+
+## Étape 1 — Le lecteur de séance ⏱️
+
+**C'est l'étape qui compte le plus.** Tant que le lecteur ne tourne pas
+parfaitement avec un plan écrit à la main, on ne passe pas à la suite.
+
+**But** : un panneau plein écran qui reçoit un plan JSON et le déroule seul.
+
+**Précisions techniques** (les pièges sont connus, autant les écrire) :
+
+- **Panneau** : `#coach-panel`, sur le modèle de `#live-panel`
+  (`frontend/index.html`) — `role="dialog"`, focus déplacé dedans, fermeture au
+  clavier. Le récap de séance restera dans le fil de chat (étape 5), le panneau
+  ne s'ouvre qu'au clic « C'est parti ».
+- **Chrono** : calculé sur `performance.now()`, pas un compteur incrémenté par
+  `setInterval`. En arrière-plan, le navigateur étrangle les minuteurs à une
+  seconde ou plus : un compteur incrémenté dérive, et une pause mal placée fait
+  perdre le fil. On calcule toujours l'écart sur l'horloge réelle.
+- **Images** : précharger les deux images de l'exercice courant **et** du
+  suivant au démarrage de la séance ; sinon la première seconde de chaque
+  exercice affiche du vide. L'alternance (1 image par seconde) est une
+  animation : elle doit se figer si `prefers-reduced-motion` est actif.
+- **Bip 3-2-1** : généré par `AudioContext` (déjà utilisé ailleurs dans
+  `app.js`), aucun fichier son. Sur mobile, un contexte audio créé sans geste
+  utilisateur reste muet : on le crée pendant le clic « C'est parti ».
+- **Wake Lock** : `navigator.wakeLock.request('screen')`. Trois pièges :
+  contexte sécurisé obligatoire (localhost ou HTTPS), le verrou est **relâché
+  automatiquement** dès que l'onglet passe en arrière-plan — il faut le
+  redemander sur `visibilitychange` —, et son échec ne doit jamais empêcher la
+  séance. Il est relâché explicitement à la fin, à l'arrêt et à la fermeture.
+- **Annonces** : un changement d'exercice = une annonce dans une zone
+  `role="status"`. **Jamais le compte à rebours seconde par seconde** : un
+  lecteur d'écran en ferait une litanie. On annonce les jalons utiles (début
+  d'effort, repos, prochain exercice, 3-2-1, fin).
+- **Échap et arrêt** : ni `confirm()` ni `alert()`. Le panneau affiche lui-même
+  « Arrêter la séance ? Oui / Non », sur le modèle de
+  `#coanimm-confirm-panel`. Échap fait la même chose, mais ne doit pas être le
+  seul chemin : en mode navigation NVDA, Échap sort du mode formulaire avant
+  d'atteindre la page — le bouton « Arrêter » reste donc cliquable et tabulable.
+- **Pause** : vrai gel — chrono, images, voix et bips s'arrêtent, et l'état
+  « en pause » est annoncé.
+
+**Livrable de test** : un bouton provisoire qui lance un plan écrit à la main
+(trois exercices, durées courtes), pour mesurer sans dépendre du module coach.
+
+**Vérification** : séance de 3 minutes menée en vrai, avec un chrono du
+téléphone à côté ; pause de 30 s ; arrêt en plein effort ; changement d'onglet
+en cours de séance ; écran qui reste allumé ; tout au clavier, NVDA allumé.
+
+- [x] Panneau + déroulé (image, nom, consigne, compte à rebours)
+- [x] Pause / Passer / Arrêter, avec confirmation dans la page
+- [x] Wake Lock demandé, suivi, relâché
+- [ ] Bouton de test et premiers essais réels
+
+**Livré le 05/12/2026** (choix de Laurent : le lecteur d'abord, avec trois
+exercices écrits à la main — voir « Ordre de travail conseillé ») :
+
+- `#coach-panel` dans `frontend/index.html`, sur le modèle de `#live-panel` :
+  dialogue modal, nommé par son titre, piège de focus hérité de `_openModal`.
+- Le lecteur dans `frontend/app.js` : `_coachOuvrir`, `_coachTick`,
+  `_coachLancerPhase`, `_coachPhaseSuivante`, `_coachBasculerPause`,
+  `_coachPasser`, `_coachDemanderArret`, `_coachTerminer`, `_coachStopper`.
+- Deux gardes posées dans `app.js`, parce que le code existant les rendait
+  dangereuses : Échap fermait **toutes** les modales (séance abandonnée, écran
+  resté allumé) et un clic à côté d'une modale la fermait aussi.
+- Styles dans `frontend/styles.css`, dont une correction née de la mesure : la
+  consigne et « Prochain exercice » étaient rognés par les boutons, même piège
+  que le panneau Live (un enfant flex compressible). Règle posée : le texte ne
+  cède jamais, l'image cède.
+- Six images provisoires dans `frontend/coach_demo/` (deux positions par
+  exercice), remplacées par `data/coach_img` à l'étape 0.
+- `tests/test_coach.py` : 22 scénarios, dont l'exécution réelle de
+  `_coachTotal` et `_coachSecondes` par node (extraites d'`app.js`, jamais
+  réimplémentées en Python).
+
+**Mesuré dans un vrai Chromium** (Playwright, page servie en local) :
+compte à rebours de 128 px, aucune barre de défilement à 1280×720, 1366×768 et
+390×844, focus sur « Pause » à l'ouverture et sur « Fermer » à la fin, Échap
+qui ferme l'écran de fin au lieu de rouvrir une confirmation.
+
+**Décisions prises en chemin** (elles ne sont pas dans la roadmap d'origine) :
+
+- la **dernière étape n'a pas de repos** : une séance finit sur un effort ;
+- **Passer** sort de la pause (on vient de demander explicitement à avancer) ;
+- **« Non, continuer »** reprend vraiment la séance, sinon on croit à un bug ;
+- le jalon **3-2-1 est un seul message** (« Trois, deux, un ») avec un bip,
+  pas trois annonces séparées.
+
+---
+
+## Étape 2 — La voix 🔊
+
+**But** : le lecteur parle avec la voix de NIMM.
+
+- Les annonces passent par `POST /api/tts/speak` (déjà en place, `main.py`),
+  avec la voix résolue comme partout (`_resolveVoice()`, `frontend/app.js`).
+- **Pré-génération** : toutes les annonces sont demandées au démarrage, en
+  parallèle, **sans bloquer le départ** — la séance commence dès que la
+  première annonce est prête, les suivantes arrivent au fil de l'eau.
+- **Cache mémoire** : une annonce déjà synthétisée n'est jamais redemandée
+  (le texte est la clé). Sinon, dix séances identiques = dix fois la facture
+  et dix fois l'attente.
+- **Déverrouillage audio** au clic « C'est parti » (politique d'autoplay des
+  navigateurs mobiles) : un buffer muet joué pendant le geste suffit.
+- **La pause coupe la voix, la reprise la relance.** Si le TTS échoue (clé,
+  quota, réseau), la séance continue **en silence** et le dit une seule fois
+  dans la zone `role="status"`.
+- À trancher : le « 3, 2, 1 » est-il dit par la voix, ou seulement bipé ?
+  Superposer les deux est pénible à l'oreille.
+
+- [ ] Annonces pré-générées et jouées au bon moment
+- [ ] Pause / reprise de la voix
+- [ ] Repli silencieux vérifié (TTS coupé volontairement)
+
+---
+
+## Étape 3 — Les avis pendant la séance ✍️
+
+**But** : recueillir le ressenti à chaud, sans jamais interrompre la séance.
+
+- Barre toujours visible sous l'exercice : 👍, 👎, « Trop dur », « Trop
+  facile », « Ça tire », plus un champ texte avec la dictée vocale.
+- Un avis est rattaché à l'exercice **affiché au moment du clic** (pas à celui
+  qui commence). Enregistrement **non bloquant** : l'interface ne gèle pas, la
+  séance ne se met jamais en pause, et un échec réseau ne se voit qu'une fois
+  (« Avis noté » ou « Avis non enregistré », dans la zone `role="status"`).
+- **Table `avis_exercices`** dans la base du profil : `date`, `seance_id`,
+  `exercice_id`, `avis`, `texte`. Création dans `core/database.py::init_db()` —
+  c'est une **modification de structure SQLite**, donc validation explicite
+  avant, et copie datée des bases concernées.
+- Route dans `main.py`, passage par `core/hub.py`.
+- **Point de vigilance** : la dictée actuelle (`_startRecording` /
+  `_stopRecording`, `app.js`) écrit son résultat dans `#userInput` (la zone de
+  saisie du chat). La réutiliser telle quelle enverrait le texte de l'avis dans
+  la conversation. Il faut une cible paramétrable, sans toucher au comportement
+  du chat.
+- **Pratique** : pendant un gainage, on ne tient pas le téléphone. Un appui sur
+  le micro lance un enregistrement de quelques secondes qui s'arrête tout seul
+  est probablement le bon geste (à trancher).
+
+- [ ] Table + route + hub (validation de Laurent, copie datée)
+- [ ] Barre d'avis et enregistrement non bloquant
+- [ ] Dictée vocale vers le champ d'avis, pas vers le chat
+
+---
+
+## Étape 4 — Le module coach (plan par le LLM) 🧠
+
+**But** : transformer « 20 min, renforcement, bas du corps, niveau 2 » en plan
+d'exercices.
+
+- `modules/coach.py` reçoit durée, type(s), zone(s), niveau. Il **filtre
+  d'abord le catalogue lui-même** (type, zones, exclusion des exercices marqués
+  « Ça tire » et non réautorisés), puis n'envoie au LLM **que les identifiants
+  restants**, avec la demande d'un plan JSON.
+- **Validation stricte** : tout identifiant hors liste est rejeté ; effort borné
+  à 20-60 s, repos à 10-60 s ; la durée totale doit coller à la demande
+  (tolérance à préciser). En cas d'échec : **une seule** nouvelle demande, puis
+  un plan par défaut construit sans LLM, déterministe et toujours valide.
+- `core/hub.py` expose une fonction d'entrée qui délègue, sur le modèle de
+  `generate_tab_synthesis()` (qui délègue à `modules/bibliotheque.py`) : la
+  logique reste dans le module, pas dans le Hub.
+- Route dans `main.py`.
+
+- [ ] Filtrage du catalogue
+- [ ] Appel LLM + validation + plan par défaut
+- [ ] Route et test hors ligne (`tests/test_coach.py`)
+
+---
+
+## Étape 5 — Le déclenchement depuis le chat 💬
+
+**But** : demander une séance en langage naturel, obtenir une carte récap,
+puis lancer.
+
+- Extraction de la durée, du type et de la zone **par règles d'abord**
+  (expressions régulières françaises : « 20 minutes », « cardio », « les
+  jambes »), avec les valeurs par défaut (20 min, renforcement, corps entier)
+  sans poser de question. Le LLM ne sert qu'en repli : c'est gratuit, immédiat
+  et testable hors ligne.
+- Carte récap dans le fil : liste des exercices, durée, puces modifiables pour
+  type et zone (qui régénèrent le plan), bouton « C'est parti ».
+- **Jamais de démarrage sans ce clic** — le clic sert aussi de geste pour
+  l'audio et le Wake Lock.
+- **C'est l'étape la plus intrusive** : elle touche le flux de réponse du chat
+  (mécanique des blocs `%%…%%` et rendu `renderMessage`). Elle vient donc après
+  que le lecteur et le module tournent, et elle est testée sur une conversation
+  normale avant d'être considérée comme acquise.
+- Alternative plus simple, si le chat résiste : un bouton « Séance » dans la
+  barre d'outils qui ouvre le choix durée / type / zone. Le chat n'est pas
+  touché du tout.
+
+- [ ] Extraction par règles + défauts
+- [ ] Carte récap + puces + régénération
+- [ ] Bouton « C'est parti » vers le lecteur
+
+---
+
+## Étape 6 — Le journal et les conseils 📈
+
+**But** : que la séance suivante tienne compte des précédentes.
+
+- **Table `seances`** dans la base du profil : `date`, `plan`, `type`, `zones`,
+  `statut` (terminée / partielle), `dernier exercice atteint`, `ressenti final`
+  (Facile / Correct / Dur, proposé à l'écran de fin **et** après un arrêt).
+  Même précaution que l'étape 3 : modification de structure SQLite, validation
+  et copie datée.
+- **Calculs sans LLM**, dans `modules/coach.py` : zones et types délaissés
+  depuis 7/14 jours, exercices souvent notés « Trop dur » ou « Ça tire »,
+  séances arrêtées et à quel exercice.
+- Ces chiffres sont **donnés** au LLM pour formuler un conseil court sur la
+  carte récap ; ils servent aussi à ajuster la difficulté (bornée au niveau 3).
+- Si « Ça tire » revient sur une même zone, le coach le signale et conseille
+  d'en parler à un professionnel de santé — **sans jamais poser de diagnostic**.
+- Bouton dans la carte pour **réautoriser** un exercice écarté.
+
+- [ ] Table `seances` (validation de Laurent, copie datée)
+- [ ] Statistiques calculées et testées hors ligne
+- [ ] Conseil sur la carte + ajustement de difficulté
+- [ ] Signalement « Ça tire » et réautorisation
+
+---
+
+## Étape 7 — Le masque Coach 🎭
+
+**But** : une voix et un ton dédiés aux annonces, encouragements et conseils.
+
+- Un fichier `modules/masks/coach.json`, sur le modèle des masques existants
+  (18 fichiers dans `modules/masks/`, certains non publiés), avec son champ
+  `voice` — c'est le masque qui porte la voix, comme partout dans NIMM.
+- Utilisable aussi dans le chat pour parler de sport — mais l'usage premier
+  reste la séance.
+
+- [ ] Masque créé, relu, et voix vérifiée à l'oreille
+
+---
+
+## Ordre de travail conseillé 🚦
+
+> **Décision de Laurent, 05/12/2026 : le lecteur d'abord** (option B). Le
+> lecteur est construit avec trois exercices écrits à la main et des images
+> provisoires, pour mesurer tout de suite le risque réel — chrono, pause, arrêt,
+> écran allumé. Le catalogue (étape 0) vient après. L'ordre ci-dessous reste
+> celui du chantier, une fois le lecteur validé à l'usage.
+
+1. **Étape 0** (catalogue) — sans elle, rien à dérouler.
+2. **Étape 1** (lecteur) — la plus importante, celle qui doit être parfaite.
+3. **Étape 2** (voix) — juste après : c'est ce qui rend le lecteur utilisable
+   les yeux ailleurs.
+4. **Étape 3** (avis) — tôt exprès : les premiers essais produisent alors de
+   vraies données pour l'étape 6.
+5. **Étape 4** (module coach) — le plan automatique.
+6. **Étape 5** (chat) — la plus intrusive, en dernier des grosses pièces.
+7. **Étape 6** (journal et conseils) — quand les avis sont déjà accumulés.
+8. **Étape 7** (masque) — peut se faire n'importe quand après l'étape 2.
+
+## Questions ouvertes à trancher ❓
+
+1. **« 3, 2, 1 »** : dit par la voix, ou seulement bipé ?
+2. **Dictée d'un avis** : un appui lance un enregistrement de 5 secondes qui
+   s'arrête seul, ou appui pour démarrer / appui pour arrêter ?
+3. **Le panneau de séance** : plein écran dans le navigateur, ou une fenêtre
+   plus petite laissant le chat visible derrière ?
+4. **Téléphone** : la séance sera-t-elle lancée depuis le PC, le téléphone via
+   Tailscale, ou les deux ? Le Wake Lock exige HTTPS — donc Tailscale en HTTPS
+   sur le téléphone, sinon l'écran s'éteindra.
+5. **Durée totale d'une séance** : effort + repos seulement, ou faut-il compter
+   une transition (temps pour se mettre en position) entre les exercices ?
+
+## Retours d'essai à traiter 👂
+
+- **En pause, l'écran montre encore l'exercice** (image, nom, consigne), alors
+  que Laurent attendait peut-être juste le compte à rebours. Retour du
+  05/12/2026, non bloquant, à trancher quand il voudra. Trois pistes :
+  1. pendant la pause, masquer l'image et la consigne et ne garder que le
+     compteur figé ;
+  2. afficher un écran neutre « Pause » en grand ;
+  3. il parlait en fait du **repos**, qui affiche déjà l'exercice suivant — ce
+     que la feuille de route demande explicitement (« Pendant le repos, affiche
+     l'exercice suivant »).
+
+## Journal d'avancement
+
+| Date | Étape | Ce qui a été fait | Vérification |
+|---|---|---|---|
+| 05/12/2026 | — | Feuille de route créée, transposée au code réel | Lecture, aucun code touché |
+| 05/12/2026 | 1 | Lecteur de séance livré : panneau, déroulé effort/repos, gros compte à rebours, images alternées, pause, passer, arrêt confirmé, Échap, bip 3-2-1, Wake Lock. Trois exercices écrits à la main, six images provisoires. | `node --check` OK, `tests/test_coach.py` 22 scénarios au vert, `tests/test_coanimm_agentique.py` 126 scénarios au vert, mesure Chromium : pas de défilement à 1280×720, 1366×768, 390×844 |
+| 05/12/2026 | 1 | **Essai réel de Laurent : « ça fonctionne (PC et mobile) ».** Un seul retour, noté pour plus tard : en pause, l'écran montre encore l'exercice (image, nom, consigne) alors qu'il attendait peut-être juste le compte à rebours. Aucun défaut bloquant, rien de cassé. | Test terrain validé sur PC et téléphone |

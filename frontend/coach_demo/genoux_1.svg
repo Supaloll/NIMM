@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="320" height="240" role="img" aria-label="Montées de genoux, position 1 : genou droit levé">
+  <rect x="4" y="4" width="312" height="232" rx="16" fill="#201c1a"/>
+  <line x1="40" y1="208" x2="280" y2="208" stroke="#3a3530" stroke-width="4" stroke-linecap="round"/>
+  <g stroke="#e8e8e8" stroke-width="11" stroke-linecap="round" fill="none">
+    <circle cx="158" cy="48" r="18" fill="#e8e8e8" stroke="none"/>
+    <line x1="158" y1="66" x2="158" y2="132"/>
+    <line x1="158" y1="92" x2="122" y2="70"/>
+    <line x1="158" y1="92" x2="196" y2="66"/>
+    <line x1="158" y1="132" x2="158" y2="205"/>
+    <line x1="158" y1="132" x2="206" y2="150"/>
+    <line x1="206" y1="150" x2="200" y2="184"/>
+  </g>
+</svg>

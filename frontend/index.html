@@ -20,7 +20,7 @@
 <title>NIMM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Inter:wght@400;500;600&family=DM+Sans:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Nunito:wght@400;500&family=Outfit:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500&family=Special+Elite&family=VT323&family=Playfair+Display:wght@400;500&family=Lora:wght@400;500&family=Merriweather:wght@300;400&family=Dancing+Script:wght@400;600&family=Permanent+Marker&family=Pacifico&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/styles.css?v=20261122-live-mobile">
+<link rel="stylesheet" href="/static/styles.css?v=20261205-coach">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.7/purify.min.js"></script>
 </head>
@@ -172,6 +172,13 @@
                         <button id="agent-btn-vibe" class="agent-mode-btn" data-mode="vibe" aria-pressed="false" title="Vibe — agent Mistral" aria-label="Mode Vibe" hidden>&#x1F916;</button>
                     </div>
                     <button id="search-web-btn" title="Recherche Web" aria-label="Activer la recherche web"><svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2c-2 2.5-2 7.5 0 12M8 2c2 2.5 2 7.5 0 12"/><line x1="2" y1="8" x2="14" y2="8"/></svg></button>
+                    <!-- PROVISOIRE (coach sportif, étape 1) : lance un plan de trois
+                         exercices écrit à la main, pour mesurer le lecteur de séance
+                         sans dépendre du module coach. Remplacé par la carte récap
+                         de l'étape 5. -->
+                    <button id="coach-demo-btn" title="Séance de test (3 exercices)" aria-label="Lancer la séance de test : trois exercices">
+                        <span aria-hidden="true">🏋️</span>
+                    </button>
                     <div id="input-actions-right">
 <button id="newline-btn" class="hidden" title="Saut de ligne" aria-label="Ajouter un saut de ligne"><svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="2" x2="8" y2="14"/><polyline points="3,9 8,14 13,9"/></svg></button>
                         <button id="mic-btn" title="Micro" aria-label="Micro"><svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="1.5" width="6" height="8" rx="3"/><path d="M3 9a5 5 0 0 0 10 0"/><line x1="8" y1="14" x2="8" y2="11.5"/><line x1="5.5" y1="14" x2="10.5" y2="14"/></svg></button>
@@ -2166,6 +2173,76 @@ Analyse les sentiments de : ..."
     </div>
 </div>
 
+<!-- ══════════════════════════════════════════════════════════════════════
+     PANNEAU SÉANCE — coach sportif, étape 1 (le lecteur seul)
+     Ni voix (étape 2) ni avis (étape 3) ici : uniquement le déroulé, pour
+     mesurer le chrono, la pause, l'arrêt et l'écran qui reste allumé.
+     Le gros compte à rebours est aria-hidden : il change chaque seconde, et
+     l'annoncer en continu rendrait le lecteur d'écran insupportable. Ce sont
+     les jalons (#coach-statut, role="status") qui parlent.
+     ══════════════════════════════════════════════════════════════════════ -->
+<div id="coach-panel" class="modal-overlay hidden">
+    <div class="modal-box coach-box" role="dialog" aria-modal="true" aria-labelledby="coach-titre">
+
+        <div id="coach-seance">
+            <div class="coach-tete">
+                <h3 id="coach-titre">Séance</h3>
+                <p id="coach-etape" class="coach-etape">Exercice 1 sur 3</p>
+            </div>
+
+            <p id="coach-phase" class="coach-phase">Effort</p>
+
+            <p id="coach-nom" class="coach-nom">&nbsp;</p>
+
+            <p id="coach-compte" class="coach-compte" aria-hidden="true">20</p>
+
+            <div id="coach-image-zone" class="coach-image-zone" aria-hidden="true">
+                <img id="coach-img-a" class="coach-image" alt="" width="320" height="240">
+                <img id="coach-img-b" class="coach-image" alt="" width="320" height="240">
+            </div>
+
+            <div class="coach-jauge" aria-hidden="true">
+                <div id="coach-jauge" class="coach-jauge-barre"></div>
+            </div>
+
+            <p id="coach-consigne" class="coach-consigne"></p>
+            <p id="coach-prochain" class="coach-prochain"></p>
+
+            <div class="coach-actions">
+                <button type="button" id="coach-pause" class="btn-primary"
+                        aria-label="Mettre la séance en pause">⏸️ Pause</button>
+                <button type="button" id="coach-passer" class="btn-secondary"
+                        aria-label="Passer à l'exercice suivant">⏭️ Passer</button>
+                <button type="button" id="coach-arreter" class="btn-secondary coach-arreter"
+                        aria-label="Arrêter la séance">⏹️ Arrêter</button>
+            </div>
+        </div>
+
+        <!-- Confirmation DANS la page : confirm() du navigateur bloque NVDA. -->
+        <div id="coach-confirm" class="coach-confirm hidden" role="alertdialog"
+             aria-labelledby="coach-confirm-titre" aria-describedby="coach-confirm-aide">
+            <h4 id="coach-confirm-titre">Arrêter la séance ?</h4>
+            <p id="coach-confirm-aide" class="coach-consigne">Elle s'arrêtera à l'exercice en cours.</p>
+            <div class="coach-actions">
+                <button type="button" id="coach-confirm-oui" class="btn-secondary coach-arreter">Oui, arrêter</button>
+                <button type="button" id="coach-confirm-non" class="btn-primary">Non, continuer</button>
+            </div>
+        </div>
+
+        <div id="coach-fin" class="coach-fin hidden" role="group" aria-labelledby="coach-fin-titre">
+            <h4 id="coach-fin-titre">Séance terminée</h4>
+            <p id="coach-fin-resume" class="coach-consigne"></p>
+            <button type="button" id="coach-fin-fermer" class="btn-primary">Fermer</button>
+        </div>
+
+        <!-- Hors de #coach-seance EXPRÈS : à l'écran de fin, la zone d'annonce
+             doit encore exister pour que « Séance terminée » soit lue. -->
+        <p id="coach-statut" class="coach-statut" role="status" aria-live="polite" aria-atomic="true"></p>
+
+    </div>
+</div>
+
+
 
 <!-- MODALE SAISIE -->
 <div id="prompt-modal" class="modal-overlay hidden">
@@ -2658,7 +2735,7 @@ Analyse les sentiments de : ..."
     </div>
 </div>
 
-<script src="/static/app.js?v=20261122-live-mobile"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
+<script src="/static/app.js?v=20261205-coach"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
 <div id="coanimm-status-announce" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" tabindex="-1"></div>
 </body>
 </html>

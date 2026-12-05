@@ -3762,3 +3762,223 @@ body {
 @media (prefers-reduced-motion: reduce) {
     .live-visage { transition: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   PANNEAU SÉANCE — coach sportif (étape 1 : le lecteur seul)
+
+   POURQUOI CES CHOIX
+   Laurent fait ses exercices à un ou deux mètres de l'écran, souvent au sol.
+   Le compte à rebours est donc la plus grosse chose du panneau, et le reste
+   s'ordonne autour de lui. Le panneau ne prend pas toute la largeur : au-delà
+   de 560 px, les lignes s'allongent sans rien apporter.
+
+   Les deux images sont SUPERPOSÉES et alternent par l'opacité : changer le
+   src d'une seule <img> provoquerait un clignotement au chargement, une fois
+   par seconde. Le fondu est coupé si « animations réduites » est demandé.
+   ══════════════════════════════════════════════════════════════════════ */
+
+#coach-panel .coach-box {
+    max-width: 720px;
+    max-height: 96vh;
+    gap: 8px;
+}
+
+/* Même piège que le panneau Live le 22/11/2026 : dans une colonne flex, ce
+   sont les enfants les plus compressibles qui cèdent — ici la consigne et
+   « Prochain exercice » étaient rognés par les boutons.
+   Règle posée une fois : LE TEXTE NE CÈDE JAMAIS, l'image cède. */
+#coach-seance {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.coach-tete,
+.coach-phase,
+.coach-nom,
+.coach-compte,
+.coach-jauge,
+.coach-consigne,
+.coach-prochain,
+.coach-actions {
+    flex: none;
+}
+
+.coach-tete {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+#coach-titre {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.coach-etape {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.coach-phase {
+    margin: 0;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+/* Le repos ne se signale pas par la couleur seule : le mot change aussi
+   (« Effort » / « Repos »), la couleur ne fait que confirmer. */
+.coach-phase.repos {
+    color: #7fd8b0;
+}
+
+.coach-nom {
+    margin: 0;
+    text-align: center;
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
+.coach-compte {
+    margin: 0;
+    text-align: center;
+    font-size: clamp(3.4rem, 18vw, 8rem);
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.coach-image-zone {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    /* L'image est la seule chose qui cède quand la hauteur manque : une
+       consigne rognée serait pire qu'une image un peu plus petite. */
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 42vh;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-input);
+    overflow: hidden;
+}
+
+.coach-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 0.15s linear;
+}
+
+.coach-image.active {
+    opacity: 1;
+}
+
+.coach-jauge {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--bg-input);
+    overflow: hidden;
+}
+
+#coach-jauge {
+    height: 100%;
+    width: 100%;
+    background: var(--accent);
+}
+
+.coach-consigne {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.coach-prochain {
+    margin: 0;
+    font-size: 0.85rem;
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+.coach-prochain:empty {
+    display: none;
+}
+
+.coach-statut {
+    margin: 0;
+    min-height: 1.2em;
+    flex: none;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.coach-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.coach-actions button {
+    flex: 1 1 auto;
+}
+
+/* Arrêter est le seul bouton qui interrompt quelque chose : il est marqué.
+   Les identifiants l'emportent sur .btn-secondary, sans !important. */
+#coach-arreter,
+#coach-confirm-oui {
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.coach-confirm,
+.coach-fin {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.coach-confirm.hidden,
+.coach-fin.hidden {
+    display: none;
+}
+
+#coach-confirm h4,
+#coach-fin h4 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+@media (max-width: 560px) {
+    #coach-panel .coach-box {
+        padding: 12px;
+        gap: 8px;
+    }
+    .coach-image-zone {
+        max-height: 32vh;
+    }
+    /* Sur téléphone, trois boutons côte à côte deviennent des timbres-poste :
+       une cible pleine largeur par bouton. */
+    .coach-actions button {
+        flex: 1 1 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .coach-image {
+        transition: none;
+    }
+}

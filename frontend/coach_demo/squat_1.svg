@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="320" height="240" role="img" aria-label="Squat, position 1 : debout, bras le long du corps">
+  <rect x="4" y="4" width="312" height="232" rx="16" fill="#201c1a"/>
+  <line x1="40" y1="208" x2="280" y2="208" stroke="#3a3530" stroke-width="4" stroke-linecap="round"/>
+  <g stroke="#e8e8e8" stroke-width="11" stroke-linecap="round" fill="none">
+    <circle cx="168" cy="52" r="19" fill="#e8e8e8" stroke="none"/>
+    <line x1="168" y1="72" x2="168" y2="132"/>
+    <line x1="168" y1="92" x2="196" y2="126"/>
+    <line x1="168" y1="92" x2="140" y2="126"/>
+    <line x1="168" y1="132" x2="152" y2="205"/>
+    <line x1="168" y1="132" x2="184" y2="205"/>
+  </g>
+</svg>

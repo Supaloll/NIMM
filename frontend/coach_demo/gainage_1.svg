@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="320" height="240" role="img" aria-label="Gainage, position 1 : planche sur les mains, corps aligné">
+  <rect x="4" y="4" width="312" height="232" rx="16" fill="#201c1a"/>
+  <line x1="40" y1="200" x2="280" y2="200" stroke="#3a3530" stroke-width="4" stroke-linecap="round"/>
+  <g stroke="#e8e8e8" stroke-width="11" stroke-linecap="round" fill="none">
+    <circle cx="244" cy="118" r="18" fill="#e8e8e8" stroke="none"/>
+    <line x1="100" y1="126" x2="226" y2="122"/>
+    <line x1="212" y1="124" x2="212" y2="196"/>
+    <line x1="100" y1="126" x2="82" y2="196"/>
+  </g>
+</svg>

@@ -100,6 +100,13 @@ function _bip(freq = 440, duration = 80, gain = 0.08) {
 // ── Accessibilité : Échap ferme les modales + arrête le stream ──
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        // EXCEPTION — panneau de séance (coach). Échap y demande « Arrêter la
+        // séance ? » au lieu de fermer : une séance interrompue par erreur se
+        // paie en effort, et la fermeture brutale laisserait l'écran allumé
+        // (Wake Lock) et le chrono vivant en arrière-plan. Le panneau gère
+        // lui-même sa touche (voir _coachCabler, en fin de fichier).
+        const coach = document.getElementById('coach-panel');
+        if (coach && !coach.classList.contains('hidden')) return;
         document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => _closeModal(m));
         const stopBtn = document.getElementById('stop-btn');
         if (stopBtn && !stopBtn.hidden) stopStream();
@@ -9034,7 +9041,13 @@ document.querySelectorAll('.close-modal').forEach(btn => {
 // Clic en dehors de la modal
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
     overlay.addEventListener('click', e => {
-        if (e.target === overlay) _closeModal(overlay);
+        if (e.target !== overlay) return;
+        // EXCEPTION — panneau de séance (coach). En pleine séance, un clic à
+        // côté (ou sur le fond, en visant un bouton) arrêterait l'exercice sans
+        // confirmation, et laisserait le Wake Lock et le chrono derrière lui.
+        // Ce panneau ne se ferme que par ses boutons.
+        if (overlay.id === 'coach-panel') return;
+        _closeModal(overlay);
     });
 });
 
@@ -16964,3 +16977,479 @@ document.addEventListener('keydown', (e) => {
         _retoucheCabler();
     }
 })();
+
+// ══════════════════════════════════════════
+// COACH — LECTEUR DE SÉANCE (étape 1 du chantier, voir docs/coach_sportif.md)
+//
+// Ce que ce bloc fait : déroulé automatique effort -> repos -> exercice
+// suivant, gros compte à rebours, images alternées, pause, passer, arrêt avec
+// confirmation dans la page, Échap, bip 3-2-1, écran maintenu allumé.
+// Ce qu'il ne fait PAS encore : la voix (étape 2), les avis (étape 3), le
+// plan par le LLM (étape 4), la carte récap dans le chat (étape 5).
+//
+// TROIS PRINCIPES, tirés de pièges déjà rencontrés dans NIMM
+//   1. Le chrono se calcule sur performance.now(), jamais sur un compteur
+//      incrémenté : en arrière-plan le navigateur étrangle setInterval à une
+//      seconde ou plus, et le compteur dériverait sans rien dire.
+//   2. Le contexte audio est créé PENDANT le clic : créé ailleurs, il naît
+//      suspendu sur mobile et les bips restent muets.
+//   3. Le compte à rebours n'est pas dans une zone aria-live : seul le gros
+//      chiffre change (aria-hidden), et ce sont les jalons qui parlent.
+// ══════════════════════════════════════════
+
+// Plan d'essai, écrit à la main. Les images sont des dessins provisoires
+// (frontend/coach_demo), remplacées par data/coach_img à l'étape 0.
+var _COACH_PLAN_ESSAI = {
+    titre: 'Séance de test',
+    etapes: [
+        { exercice_id: 'squat', nom: 'Squat',
+          consigne: 'Pieds écartés à la largeur des épaules, descends en gardant le dos droit jusqu\'à ce que les cuisses soient parallèles au sol.',
+          images: ['/static/coach_demo/squat_1.svg', '/static/coach_demo/squat_2.svg'],
+          duree_effort: 20, duree_repos: 10 },
+        { exercice_id: 'gainage', nom: 'Gainage',
+          consigne: 'Sur les avant-bras, corps aligné des talons à la tête, ventre serré. Ne bloque pas ta respiration.',
+          images: ['/static/coach_demo/gainage_1.svg', '/static/coach_demo/gainage_2.svg'],
+          duree_effort: 20, duree_repos: 10 },
+        { exercice_id: 'montees_genoux', nom: 'Montées de genoux',
+          consigne: 'Sur place, monte les genoux à hauteur de hanche, en posant bien le pied au sol entre chaque montée.',
+          images: ['/static/coach_demo/genoux_1.svg', '/static/coach_demo/genoux_2.svg'],
+          duree_effort: 15, duree_repos: 0 }
+    ]
+};
+
+var _coach          = null;   // séance en cours, ou null
+var _coachAudio     = null;   // AudioContext, créé au clic
+var _coachWake      = null;   // WakeLockSentinel
+var _coachAnnonceId = 0;
+
+function _coachEl(id) { return document.getElementById(id); }
+
+// « animations réduites » : l'image reste sur la première position. Le
+// mouvement ne doit jamais être le seul porteur de l'information.
+var _coachMouvementReduit = !!(window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+// ── Le bip : Web Audio, aucun fichier son ──
+function _coachBip(frequence, duree) {
+    if (!_coachAudio) return;
+    try {
+        if (_coachAudio.state === 'suspended') _coachAudio.resume();
+        const t = _coachAudio.currentTime;
+        const osc = _coachAudio.createOscillator();
+        const vol = _coachAudio.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = frequence;
+        // Attaque franche puis extinction : un bip sec passe par-dessus la
+        // respiration, un bip en fondu se confond avec le souffle.
+        vol.gain.setValueAtTime(0.0001, t);
+        vol.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+        vol.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+        osc.connect(vol);
+        vol.connect(_coachAudio.destination);
+        osc.start(t);
+        osc.stop(t + duree + 0.03);
+    } catch (e) {
+        // Un bip raté ne doit jamais arrêter une séance.
+    }
+}
+
+// ── L'écran qui reste allumé ──
+// Trois pièges : contexte sécurisé obligatoire (localhost ou HTTPS), le verrou
+// est relâché par le navigateur dès que l'onglet part en arrière-plan, et son
+// refus (batterie faible, mode économie) ne doit rien empêcher.
+function _coachDemanderEcran() {
+    if (!('wakeLock' in navigator)) return;
+    navigator.wakeLock.request('screen').then(function (verrou) {
+        _coachWake = verrou;
+        verrou.addEventListener('release', function () { _coachWake = null; });
+    }).catch(function (e) {
+        console.warn('[COACH] Wake Lock refusé :', e && e.name);
+    });
+}
+
+function _coachRelacherEcran() {
+    if (_coachWake && _coachWake.release) {
+        try { _coachWake.release(); } catch (e) {}
+    }
+    _coachWake = null;
+}
+
+// ── Les annonces : les jalons seulement ──
+// On vide d'abord la zone : deux annonces identiques d'affilée ne sont pas
+// relues par les lecteurs d'écran. L'identifiant évite qu'un message en retard
+// écrase le suivant.
+function _coachAnnoncer(message) {
+    const zone = _coachEl('coach-statut');
+    if (!zone) return;
+    const id = ++_coachAnnonceId;
+    zone.textContent = '';
+    setTimeout(function () {
+        if (id === _coachAnnonceId) zone.textContent = message;
+    }, 60);
+}
+
+// ── Affichage : images, jauge, durée en mots ──
+function _coachImages(urls) {
+    const a = _coachEl('coach-img-a');
+    const b = _coachEl('coach-img-b');
+    if (!a || !b) return;
+    const u1 = (urls && urls[0]) || '';
+    const u2 = (urls && urls[1]) || u1;
+    if (u1 && a.getAttribute('src') !== u1) a.src = u1;
+    if (u2 && b.getAttribute('src') !== u2) b.src = u2;
+    a.classList.add('active');
+    b.classList.remove('active');
+}
+
+function _coachAlternerImage() {
+    if (!_coach || _coach.pause) return;
+    const a = _coachEl('coach-img-a');
+    const b = _coachEl('coach-img-b');
+    if (!a || !b) return;
+    if (_coachMouvementReduit) { a.classList.add('active'); b.classList.remove('active'); return; }
+    const seconde = Math.floor((performance.now() - _coach.phaseDebut) / 1000);
+    const montrerB = seconde % 2 === 1;
+    a.classList.toggle('active', !montrerB);
+    b.classList.toggle('active', montrerB);
+}
+
+function _coachJauge(restant) {
+    const jauge = _coachEl('coach-jauge');
+    if (!jauge || !_coach) return;
+    const part = _coach.phaseDuree > 0
+        ? Math.max(0, Math.min(1, restant / _coach.phaseDuree)) : 0;
+    jauge.style.width = (part * 100).toFixed(1) + '%';
+}
+
+// « 20 secondes », « 1 minute 20 » : les annonces doivent sonner juste.
+function _coachSecondes(n) {
+    n = Math.round(n);
+    if (n < 60) return n + (n > 1 ? ' secondes' : ' seconde');
+    const m = Math.floor(n / 60);
+    const s = n % 60;
+    return m + (m > 1 ? ' minutes' : ' minute') + (s ? ' ' + s : '');
+}
+
+// ── Le déroulé ──
+// Plan reçu : { etapes: [{ nom, consigne, images: [2], duree_effort, duree_repos }] }
+// Une étape sans repos (duree_repos = 0) enchaîne directement sur la suivante,
+// et la DERNIÈRE ne compte pas de repos : une séance finit sur un effort.
+function _coachTotal(plan) {
+    let total = 0;
+    const etapes = (plan && plan.etapes) || [];
+    etapes.forEach(function (e, i) {
+        total += Math.max(0, e.duree_effort || 0);
+        if (i < etapes.length - 1) total += Math.max(0, e.duree_repos || 0);
+    });
+    return total;
+}
+
+function _coachRestant() {
+    if (!_coach) return 0;
+    if (_coach.pause) return _coach.restantPause || 0;
+    return Math.max(0, _coach.phaseDuree - (performance.now() - _coach.phaseDebut) / 1000);
+}
+
+function _coachOuvrir(plan) {
+    if (!plan || !plan.etapes || !plan.etapes.length) return;
+    if (_coach) _coachStopper();
+
+    // Le contexte audio naît ICI, pendant le clic : créé ailleurs, il serait
+    // suspendu et les bips muets (politique d'autoplay des navigateurs).
+    try {
+        _coachAudio = _coachAudio || new (window.AudioContext || window.webkitAudioContext)();
+        if (_coachAudio.state === 'suspended') _coachAudio.resume();
+    } catch (e) {
+        _coachAudio = null;
+    }
+
+    // Les images des deux premiers exercices sont demandées tout de suite : une
+    // image qui arrive en retard laisse un cadre vide à chaque changement.
+    plan.etapes.slice(0, 2).forEach(function (e) {
+        (e.images || []).forEach(function (u) { const im = new Image(); im.src = u; });
+    });
+
+    _coach = {
+        plan: plan,
+        index: 0,
+        phase: 'effort',
+        phaseDuree: plan.etapes[0].duree_effort,
+        phaseDebut: performance.now(),
+        restantPause: 0,
+        pause: false,
+        confirme: false,
+        dernierCompte: null,
+        jalon321: false,
+        ecoule: 0,
+        total: _coachTotal(plan),
+        timer: null
+    };
+
+    _coachEl('coach-fin').classList.add('hidden');
+    _coachEl('coach-confirm').classList.add('hidden');
+    _coachEl('coach-seance').classList.remove('hidden');
+    _coachBoutonPause(false);
+
+    _openModal(_coachEl('coach-panel'));
+    _coachDemanderEcran();
+    _coachAfficherPhase(true);
+
+    _coach.timer = setInterval(_coachTick, 200);
+    // Le focus entre dans le panneau ET va sur le bouton le plus utile : au
+    // clavier, on doit pouvoir mettre en pause sans chercher.
+    setTimeout(function () { _coachEl('coach-pause').focus(); }, 80);
+}
+
+function _coachAfficherPhase(depart) {
+    if (!_coach) return;
+    const etapes = _coach.plan.etapes;
+    const e = etapes[_coach.index];
+    const phase = _coach.phase;
+
+    _coachEl('coach-etape').textContent =
+        'Exercice ' + (_coach.index + 1) + ' sur ' + etapes.length;
+
+    const ph = _coachEl('coach-phase');
+    ph.textContent = phase === 'effort' ? 'Effort' : 'Repos';
+    ph.classList.toggle('repos', phase === 'repos');
+
+    if (phase === 'effort') {
+        _coachEl('coach-nom').textContent = e.nom;
+        _coachEl('coach-consigne').textContent = e.consigne || '';
+        _coachEl('coach-prochain').textContent = '';
+        _coachImages(e.images);
+        _coachAnnoncer((depart ? "C'est parti. " : '') + e.nom + ', '
+            + _coachSecondes(_coach.phaseDuree) + '.');
+    } else {
+        // Pendant le repos, on montre DÉJÀ l'exercice qui arrive : c'est le
+        // moment où l'on se place, pas celui où l'on découvre la consigne.
+        const suivante = etapes[_coach.index + 1];
+        _coachEl('coach-nom').textContent = 'Repos';
+        _coachEl('coach-consigne').textContent = '';
+        _coachEl('coach-prochain').textContent = suivante
+            ? 'Prochain exercice : ' + suivante.nom : '';
+        _coachImages(suivante ? suivante.images : []);
+        _coachAnnoncer('Repos. ' + (suivante
+            ? 'Prochain exercice : ' + suivante.nom + '.' : ''));
+    }
+
+    _coachEl('coach-compte').textContent = Math.ceil(_coach.phaseDuree);
+    _coachJauge(1);
+}
+
+function _coachTick() {
+    if (!_coach || _coach.pause || _coach.confirme) return;
+
+    const restant = _coachRestant();
+    const compte = Math.ceil(restant);
+
+    // On ne touche au DOM qu'au changement de seconde : 5 passages par seconde
+    // pour rien useraient la batterie du téléphone.
+    if (compte !== _coach.dernierCompte) {
+        _coach.dernierCompte = compte;
+        _coachEl('coach-compte').textContent = compte > 0 ? compte : 0;
+        _coachJauge(restant);
+        _coachAlternerImage();
+
+        const reste = Math.max(0, _coach.total - _coach.ecoule - (_coach.phaseDuree - restant));
+        _coachEl('coach-etape').textContent = 'Exercice ' + (_coach.index + 1)
+            + ' sur ' + _coach.plan.etapes.length + ' · reste ' + _coachSecondes(reste);
+
+        // Un seul jalon à trois secondes, en un seul message : trois annonces
+        // séparées feraient bavarder le lecteur d'écran pour rien.
+        if (compte === 3 && !_coach.jalon321) {
+            _coach.jalon321 = true;
+            _coachBip(660, 0.12);
+            _coachAnnoncer('Trois, deux, un.');
+        }
+    }
+
+    if (restant <= 0) _coachPhaseSuivante();
+}
+
+function _coachLancerPhase(phase, duree) {
+    if (!_coach) return;
+    _coach.phase = phase;
+    _coach.phaseDuree = duree;
+    _coach.phaseDebut = performance.now();
+    _coach.dernierCompte = null;
+    _coach.jalon321 = false;
+    _coach.restantPause = 0;
+    _coachAfficherPhase(false);
+    if (phase === 'effort') _coachBip(880, 0.16);
+}
+
+function _coachPhaseSuivante() {
+    if (!_coach) return;
+    const etapes = _coach.plan.etapes;
+    const dernier = _coach.index >= etapes.length - 1;
+    _coach.ecoule += _coach.phaseDuree;
+
+    if (_coach.phase === 'effort') {
+        const repos = Math.max(0, etapes[_coach.index].duree_repos || 0);
+        if (!dernier && repos > 0) { _coachLancerPhase('repos', repos); return; }
+        if (dernier) { _coachTerminer(); return; }
+        _coach.index++;
+        _coachLancerPhase('effort', etapes[_coach.index].duree_effort);
+        return;
+    }
+
+    // Fin du repos : on passe à l'exercice suivant.
+    _coach.index++;
+    if (_coach.index >= etapes.length) { _coachTerminer(); return; }
+    _coachLancerPhase('effort', etapes[_coach.index].duree_effort);
+}
+
+function _coachBoutonPause(enPause) {
+    const b = _coachEl('coach-pause');
+    if (!b) return;
+    b.textContent = enPause ? '▶️ Reprendre' : '⏸️ Pause';
+    b.setAttribute('aria-label', enPause
+        ? 'Reprendre la séance' : 'Mettre la séance en pause');
+}
+
+function _coachBasculerPause() {
+    if (!_coach || _coach.confirme) return;
+
+    if (!_coach.pause) {
+        _coach.restantPause = _coachRestant();
+        _coach.pause = true;
+        _coachBoutonPause(true);
+        _coachEl('coach-phase').textContent = 'En pause';
+        _coachEl('coach-phase').classList.remove('repos');
+        _coachAnnoncer('Séance en pause.');
+        return;
+    }
+
+    // Reprise : on recale le départ de la phase sur le temps qui RESTAIT, donc
+    // les secondes passées en pause ne sont pas décomptées.
+    _coach.phaseDebut = performance.now() - (_coach.phaseDuree - _coach.restantPause) * 1000;
+    _coach.pause = false;
+    _coach.dernierCompte = null;
+    _coachBoutonPause(false);
+    const ph = _coachEl('coach-phase');
+    ph.textContent = _coach.phase === 'effort' ? 'Effort' : 'Repos';
+    ph.classList.toggle('repos', _coach.phase === 'repos');
+    _coachAnnoncer('Reprise.');
+}
+
+function _coachPasser() {
+    if (!_coach || _coach.confirme) return;
+    const etapes = _coach.plan.etapes;
+
+    _coach.ecoule += _coach.phaseDuree - _coachRestant();
+    // Passer sort de la pause : on vient de demander explicitement à avancer,
+    // rester figé ferait croire que le bouton n'a pas marché.
+    _coach.pause = false;
+    _coachBoutonPause(false);
+    _coach.index++;
+    if (_coach.index >= etapes.length) { _coachTerminer(); return; }
+    _coachLancerPhase('effort', etapes[_coach.index].duree_effort);
+}
+
+function _coachDemanderArret() {
+    if (!_coach || _coach.confirme) return;
+    _coach.confirme = true;
+    if (!_coach.pause) {
+        _coach.restantPause = _coachRestant();
+        _coach.pause = true;
+    }
+    _coachEl('coach-confirm').classList.remove('hidden');
+    _coachEl('coach-phase').textContent = 'En pause';
+    _coachEl('coach-phase').classList.remove('repos');
+    _coachAnnoncer('Arrêter la séance ?');
+    // Le focus va sur « Non » : dans une confirmation, l'action par défaut ne
+    // doit jamais être celle qui interrompt.
+    setTimeout(function () { _coachEl('coach-confirm-non').focus(); }, 40);
+}
+
+function _coachAnnulerArret() {
+    if (!_coach || !_coach.confirme) return;
+    _coach.confirme = false;
+    _coachEl('coach-confirm').classList.add('hidden');
+    setTimeout(function () { _coachEl('coach-pause').focus(); }, 40);
+    // « Non, continuer » reprend vraiment : rester figé après un « non » ferait
+    // croire à un bug.
+    if (_coach.pause) _coachBasculerPause();
+}
+
+// Fermeture complète : plus de chrono, plus d'écran retenu, plus de panneau.
+function _coachStopper() {
+    if (_coach && _coach.timer) clearInterval(_coach.timer);
+    _coach = null;
+    _coachRelacherEcran();
+    _coachEl('coach-confirm').classList.add('hidden');
+    _coachEl('coach-fin').classList.add('hidden');
+    _coachEl('coach-seance').classList.remove('hidden');
+    _coachEl('coach-statut').textContent = '';
+    _closeModal(_coachEl('coach-panel'));
+}
+
+function _coachTerminer() {
+    if (!_coach) return;
+    if (_coach.timer) clearInterval(_coach.timer);
+    _coach.timer = null;
+    _coach.pause = true;
+
+    _coachEl('coach-seance').classList.add('hidden');
+    _coachEl('coach-fin').classList.remove('hidden');
+    _coachEl('coach-fin-resume').textContent = _coach.plan.etapes.length
+        + ' exercices, ' + _coachSecondes(_coach.total) + '.';
+
+    _coachAnnoncer('Séance terminée.');
+    _coachBip(990, 0.18);
+    setTimeout(function () { _coachBip(1180, 0.18); }, 240);
+    _coachRelacherEcran();
+    setTimeout(function () { _coachEl('coach-fin-fermer').focus(); }, 60);
+}
+
+// ── Câblage (le script est en bas de page : le DOM existe déjà) ──
+(function _coachCabler() {
+    const panneau = _coachEl('coach-panel');
+    if (!panneau) return;
+
+    _coachEl('coach-pause')?.addEventListener('click', _coachBasculerPause);
+    _coachEl('coach-passer')?.addEventListener('click', _coachPasser);
+    _coachEl('coach-arreter')?.addEventListener('click', _coachDemanderArret);
+    _coachEl('coach-confirm-non')?.addEventListener('click', _coachAnnulerArret);
+    _coachEl('coach-confirm-oui')?.addEventListener('click', function () {
+        _coachStopper();
+        _notify('Séance arrêtée.', 'info');
+    });
+    _coachEl('coach-fin-fermer')?.addEventListener('click', _coachStopper);
+
+    // Bouton PROVISOIRE de l'étape 1 : un plan écrit à la main. Il disparaîtra
+    // avec la carte récap de l'étape 5.
+    _coachEl('coach-demo-btn')?.addEventListener('click', function () {
+        _coachOuvrir(_COACH_PLAN_ESSAI);
+    });
+
+    // Échap demande l'arrêt. La garde globale est posée en haut de ce fichier :
+    // sans elle, Échap fermerait le panneau sans confirmation.
+    panneau.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        // Après l'écran de fin, Échap ferme simplement le panneau.
+        if (!_coach || !_coach.timer) {
+            if (_coach) _coachStopper();
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        if (_coach.confirme) _coachAnnulerArret();
+        else _coachDemanderArret();
+    });
+
+    // Le verrou d'écran est relâché par le navigateur dès que l'onglet part en
+    // arrière-plan : on le redemande au retour, sinon l'écran s'éteint au
+    // premier changement d'onglet.
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') return;
+        if (!_coach || !_coach.timer) return;
+        if (!_coachWake) _coachDemanderEcran();
+    });
+})();
+
+
+
+
+

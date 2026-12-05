@@ -70,6 +70,13 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 4. **Reste du cahier VSBot** (`docs/CAHIER_DES_CHARGES_VSBOT.md`) :
    `list_tree`, écriture outillée **avec diff avant écriture**, annulation par
    étape, timeline. `read_file` est déjà la brique de lecture.
+5. **Chantier « Coach sportif »** — il démarre, et il se suit dans
+   **`docs/coach_sportif.md`** : feuille de route en 8 étapes, cases à cocher,
+   questions ouvertes et journal d'avancement. Ordre conseillé : le catalogue,
+   puis le **lecteur de séance** (l'étape qui compte le plus), puis la voix,
+   puis les avis. Rien n'est codé au 05/12/2026 ; les deux tables prévues
+   (`avis_exercices`, `seances`) sont des modifications de structure SQLite,
+   donc niveau 3.
 
 ---
 
