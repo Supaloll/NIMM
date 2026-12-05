@@ -372,17 +372,22 @@ puis lancer.
 5. **Durée totale d'une séance** : effort + repos seulement, ou faut-il compter
    une transition (temps pour se mettre en position) entre les exercices ?
 
-## Retours d'essai à traiter 👂
+## Retours d'essai 👂
 
-- **En pause, l'écran montre encore l'exercice** (image, nom, consigne), alors
-  que Laurent attendait peut-être juste le compte à rebours. Retour du
-  05/12/2026, non bloquant, à trancher quand il voudra. Trois pistes :
-  1. pendant la pause, masquer l'image et la consigne et ne garder que le
-     compteur figé ;
-  2. afficher un écran neutre « Pause » en grand ;
-  3. il parlait en fait du **repos**, qui affiche déjà l'exercice suivant — ce
-     que la feuille de route demande explicitement (« Pendant le repos, affiche
-     l'exercice suivant »).
+- **En pause, l'écran montrait encore l'exercice** (retour de Laurent,
+  05/12/2026, sur le repos entre deux exercices). **Traité le même jour** :
+  plus d'image, plus de nom (le mot « Repos » apparaissait deux fois, une fois
+  comme phase et une fois comme titre), un décompte plus petit, et à leur place
+  la question « Comment était ce mouvement ? » avec quatre choix (très dur /
+  dur / normal / facile). **Ne pas répondre ne change rien** : le repos continue
+  de décompter, et cliquer un avis ne met jamais la séance en pause. L'avis
+  reste en mémoire de la séance et revient sur l'écran de fin ; son écriture en
+  base arrive avec la table de l'étape 3.
+- **Le « petit chronomètre de pause »** : interprété comme le décompte du repos
+  affiché en petit (58 px au lieu de 128). La pause manuelle (bouton Pause)
+  garde, elle, le grand chiffre figé : une pause n'a pas de durée connue à
+  l'avance, un compte à rebours n'y aurait pas de sens. À confirmer par Laurent
+  s'il voyait autre chose.
 
 ## Journal d'avancement
 
@@ -390,4 +395,4 @@ puis lancer.
 |---|---|---|---|
 | 05/12/2026 | — | Feuille de route créée, transposée au code réel | Lecture, aucun code touché |
 | 05/12/2026 | 1 | Lecteur de séance livré : panneau, déroulé effort/repos, gros compte à rebours, images alternées, pause, passer, arrêt confirmé, Échap, bip 3-2-1, Wake Lock. Trois exercices écrits à la main, six images provisoires. | `node --check` OK, `tests/test_coach.py` 22 scénarios au vert, `tests/test_coanimm_agentique.py` 126 scénarios au vert, mesure Chromium : pas de défilement à 1280×720, 1366×768, 390×844 |
-| 05/12/2026 | 1 | **Essai réel de Laurent : « ça fonctionne (PC et mobile) ».** Un seul retour, noté pour plus tard : en pause, l'écran montre encore l'exercice (image, nom, consigne) alors qu'il attendait peut-être juste le compte à rebours. Aucun défaut bloquant, rien de cassé. | Test terrain validé sur PC et téléphone |
+| 05/12/2026 | 1 | Retour de Laurent traité : au repos, plus d'image ni de nom (le doublon « Repos » disparaît), décompte en petit, et question « Comment était ce mouvement ? » (très dur / dur / normal / facile) qui ne bloque rien. L'avis revient dans le résumé de fin. | `tests/test_coach.py` 28 scénarios ; mesure Chromium : décompte qui continue pendant le clic (10 → 8), aucun défilement non plus en 390×844 |

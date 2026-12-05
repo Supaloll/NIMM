@@ -3885,6 +3885,65 @@ body {
     opacity: 1;
 }
 
+/* Pendant le repos, le grand chiffre n'a plus à être énorme : on ne fait pas
+   d'effort, et la place sert à la question de ressenti. */
+.coach-compte.petit {
+    font-size: clamp(2rem, 8vw, 3.6rem);
+    color: var(--text-muted);
+}
+
+/* La question de ressenti : visible au repos seulement. Elle ne bloque rien —
+   le repos continue de décompter même sans réponse. */
+.coach-avis {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.coach-avis.hidden {
+    display: none;
+}
+
+.coach-avis-titre {
+    margin: 0;
+    text-align: center;
+    font-size: 0.92rem;
+    font-weight: 600;
+}
+
+.coach-avis-boutons {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Quatre choix de largeur égale : une cible par avis, atteignable au doigt
+   comme au clavier. */
+.coach-avis-boutons button {
+    flex: 1 1 0;
+    min-width: 96px;
+    padding: 10px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--text);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.coach-avis-boutons button:hover {
+    background: var(--bg-hover);
+}
+
+/* L'avis choisi se voit (fond et bordure) ET se dit (aria-pressed) : la
+   couleur ne porte jamais l'information seule. */
+.coach-avis-boutons button[aria-pressed="true"] {
+    background: var(--bg-hover);
+    border-color: var(--accent);
+    font-weight: 700;
+}
+
 .coach-jauge {
     height: 6px;
     border-radius: 3px;
@@ -3969,6 +4028,12 @@ body {
     }
     .coach-image-zone {
         max-height: 32vh;
+    }
+    /* Sur téléphone, deux avis par ligne : quatre côte à côte ne laisseraient
+       que des timbres-poste. */
+    .coach-avis-boutons button {
+        flex: 1 1 40%;
+        min-width: 0;
     }
     /* Sur téléphone, trois boutons côte à côte deviennent des timbres-poste :
        une cible pleine largeur par bouton. */

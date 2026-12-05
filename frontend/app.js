@@ -17088,6 +17088,43 @@ function _coachAnnoncer(message) {
     }, 60);
 }
 
+// ── Le ressenti du mouvement ──
+// Proposé pendant le repos, sur le mouvement qui vient de finir. Il ne bloque
+// RIEN : le repos continue de décompter, et ne pas répondre ne change rien.
+// L'avis reste en mémoire de la séance (repris à l'écran de fin) ; son
+// écriture en base viendra avec la table de l'étape 3.
+var _COACH_LIBELLES_AVIS = {
+    tres_dur: 'très dur',
+    dur: 'dur',
+    normal: 'normal',
+    facile: 'facile'
+};
+
+function _coachLibelleAvis(valeur) {
+    return _COACH_LIBELLES_AVIS[valeur] || valeur;
+}
+
+function _coachNoterAvis(valeur) {
+    if (!_coach || _coach.phase !== 'repos') return;
+    if (!_COACH_LIBELLES_AVIS[valeur]) return;
+
+    // Le mouvement concerné est celui qui vient de finir : pendant le repos,
+    // _coach.index pointe encore sur lui.
+    _coach.avis[_coach.index] = valeur;
+
+    document.querySelectorAll('#coach-avis button').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.dataset.avis === valeur ? 'true' : 'false');
+    });
+
+    _coachAnnoncer('Noté : ' + _coachLibelleAvis(valeur) + '.');
+}
+
+function _coachReinitAvis() {
+    document.querySelectorAll('#coach-avis button').forEach(function (b) {
+        b.setAttribute('aria-pressed', 'false');
+    });
+}
+
 // ── Affichage : images, jauge, durée en mots ──
 function _coachImages(urls) {
     const a = _coachEl('coach-img-a');
@@ -17180,6 +17217,7 @@ function _coachOuvrir(plan) {
         confirme: false,
         dernierCompte: null,
         jalon321: false,
+        avis: {},           // index de l'exercice -> tres_dur / dur / normal / facile
         ecoule: 0,
         total: _coachTotal(plan),
         timer: null
@@ -17217,19 +17255,30 @@ function _coachAfficherPhase(depart) {
         _coachEl('coach-nom').textContent = e.nom;
         _coachEl('coach-consigne').textContent = e.consigne || '';
         _coachEl('coach-prochain').textContent = '';
+        _coachEl('coach-nom').hidden = false;
+        _coachEl('coach-image-zone').hidden = false;
+        _coachEl('coach-compte').classList.remove('petit');
+        _coachEl('coach-avis').classList.add('hidden');
         _coachImages(e.images);
         _coachAnnoncer((depart ? "C'est parti. " : '') + e.nom + ', '
             + _coachSecondes(_coach.phaseDuree) + '.');
     } else {
-        // Pendant le repos, on montre DÉJÀ l'exercice qui arrive : c'est le
-        // moment où l'on se place, pas celui où l'on découvre la consigne.
+        // Repos : PLUS D'IMAGE (demande de Laurent, 05/12/2026). Pendant la
+        // pause, il veut un compte à rebours, pas un exercice à regarder — et
+        // la place libérée sert à la question de ressenti. Le décompte reste
+        // petit : on ne fait pas d'effort, il n'a pas besoin de se voir de loin.
         const suivante = etapes[_coach.index + 1];
-        _coachEl('coach-nom').textContent = 'Repos';
+        // Le nom est masqué : « REPOS » (la phase) et « Repos » (le nom)
+        // faisaient doublon. Il ne reste alors qu'un décompte, comme demandé.
+        _coachEl('coach-nom').hidden = true;
         _coachEl('coach-consigne').textContent = '';
         _coachEl('coach-prochain').textContent = suivante
             ? 'Prochain exercice : ' + suivante.nom : '';
-        _coachImages(suivante ? suivante.images : []);
-        _coachAnnoncer('Repos. ' + (suivante
+        _coachEl('coach-image-zone').hidden = true;
+        _coachEl('coach-compte').classList.add('petit');
+        _coachEl('coach-avis').classList.remove('hidden');
+        _coachReinitAvis();
+        _coachAnnoncer('Repos. Comment était ce mouvement ? ' + (suivante
             ? 'Prochain exercice : ' + suivante.nom + '.' : ''));
     }
 
@@ -17393,8 +17442,17 @@ function _coachTerminer() {
 
     _coachEl('coach-seance').classList.add('hidden');
     _coachEl('coach-fin').classList.remove('hidden');
+
+    // Le ressenti revient sur l'écran de fin : ça montre que l'avis a bien été
+    // pris, même s'il n'est pas encore écrit en base (étape 3).
+    const notes = _coach.plan.etapes.map(function (e, i) {
+        const v = _coach.avis[i];
+        return v ? e.nom + ' : ' + _coachLibelleAvis(v) : '';
+    }).filter(Boolean);
+
     _coachEl('coach-fin-resume').textContent = _coach.plan.etapes.length
-        + ' exercices, ' + _coachSecondes(_coach.total) + '.';
+        + ' exercices, ' + _coachSecondes(_coach.total) + '.'
+        + (notes.length ? ' Ton ressenti : ' + notes.join(', ') + '.' : '');
 
     _coachAnnoncer('Séance terminée.');
     _coachBip(990, 0.18);
@@ -17417,6 +17475,12 @@ function _coachTerminer() {
         _notify('Séance arrêtée.', 'info');
     });
     _coachEl('coach-fin-fermer')?.addEventListener('click', _coachStopper);
+
+    // Ressenti du mouvement : un clic note, et rien d'autre. Pas de pause, pas
+    // d'attente, pas de blocage du décompte.
+    document.querySelectorAll('#coach-avis button').forEach(function (b) {
+        b.addEventListener('click', function () { _coachNoterAvis(b.dataset.avis); });
+    });
 
     // Bouton PROVISOIRE de l'étape 1 : un plan écrit à la main. Il disparaîtra
     // avec la carte récap de l'étape 5.

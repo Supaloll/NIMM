@@ -186,6 +186,43 @@ assert '_coachAnnoncer(' in tick
 ok("annonces : jalons seulement (3-2-1), jamais chaque seconde")
 
 # ══════════════════════════════════════════
+# 2 bis. Le ressenti pendant le repos
+# ══════════════════════════════════════════
+
+assert 'id="coach-avis"' in panneau, "bloc de ressenti absent"
+assert 'role="group" aria-labelledby="coach-avis-titre"' in panneau
+assert 'Comment était ce mouvement ?' in panneau
+avis_boutons = re.findall(r'data-avis="([a-z_]+)"[^>]*aria-pressed="false"', panneau)
+assert avis_boutons == ['tres_dur', 'dur', 'normal', 'facile'], avis_boutons
+ok("avis : question nommee, quatre choix (tres dur, dur, normal, facile)")
+
+# L'avis n'existe QUE pendant le repos : pendant l'effort le mouvement n'est
+# pas fini, la question n'aurait aucun sens.
+afficher = bloc(JS, 'function _coachAfficherPhase')
+assert "coach-avis').classList.remove('hidden')" in afficher
+assert "coach-avis').classList.add('hidden')" in afficher
+assert "coach-image-zone').hidden = true" in afficher
+assert "coach-image-zone').hidden = false" in afficher
+assert "coach-compte').classList.add('petit')" in afficher
+assert "coach-nom').hidden = true" in afficher, "le doublon « Repos » doit disparaitre"
+ok("repos : plus d'image, nom masque, decompte petit, question affichee")
+
+# Le point qui compte : noter un avis ne doit RIEN figer.
+noter = bloc(JS, 'function _coachNoterAvis')
+assert "_coach.phase !== 'repos'" in noter, "un avis ne se note qu'au repos"
+assert 'pause' not in noter, "noter un avis ne doit jamais toucher a la pause"
+assert 'clearInterval' not in noter and 'setInterval' not in noter
+assert 'aria-pressed' in noter
+ok("avis : enregistre sans toucher au chrono ni a la pause")
+
+terminer = bloc(JS, 'function _coachTerminer')
+assert 'Ton ressenti' in terminer, "le ressenti doit revenir a l'ecran de fin"
+ok("fin : le ressenti saisi revient dans le resume de seance")
+
+assert "querySelectorAll('#coach-avis button')" in cablage, "avis non cables"
+ok("avis : les quatre boutons sont cables")
+
+# ══════════════════════════════════════════
 # 3. Les fonctions du lecteur, EXECUTEES par node
 # ══════════════════════════════════════════
 # On extrait le VRAI code d'app.js et on le lance : si la logique change, le
@@ -196,6 +233,8 @@ if not node:
     ignore("fonctions du lecteur executees par node", "node introuvable")
 else:
     morceaux = [bloc(JS, 'var _COACH_PLAN_ESSAI'),
+                bloc(JS, 'var _COACH_LIBELLES_AVIS'),
+                bloc(JS, 'function _coachLibelleAvis'),
                 bloc(JS, 'function _coachTotal'),
                 bloc(JS, 'function _coachSecondes')]
     essai = """
@@ -211,7 +250,10 @@ const sortie = {
     s60: _coachSecondes(60),
     s75: _coachSecondes(75),
     s125: _coachSecondes(125),
-    vide: _coachTotal({ etapes: [] })
+    vide: _coachTotal({ etapes: [] }),
+    avis_dur: _coachLibelleAvis('dur'),
+    avis_tres: _coachLibelleAvis('tres_dur'),
+    avis_inconnu: _coachLibelleAvis('bancal')
 };
 console.log(JSON.stringify(sortie));
 """
@@ -247,6 +289,13 @@ console.log(JSON.stringify(sortie));
         assert d['s75'] == '1 minute 15', d['s75']
         assert d['s125'] == '2 minutes 5', d['s125']
         ok("durees en mots : 20 secondes, 1 seconde, 1 minute, 1 minute 15")
+
+        # Les libelles d'avis, eux aussi executes : un avis inconnu revient tel
+        # quel au lieu de planter ou de s'afficher vide.
+        assert d['avis_dur'] == 'dur', d['avis_dur']
+        assert d['avis_tres'] == 'très dur', d['avis_tres']
+        assert d['avis_inconnu'] == 'bancal', d['avis_inconnu']
+        ok("avis : libelles justes, valeur inconnue rendue telle quelle")
     finally:
         shutil.rmtree(dossier, ignore_errors=True)
 
