@@ -92,7 +92,7 @@ def entre(source, ouverture, fermeture):
 CATALOGUE = json.loads(lire(os.path.join('modules', 'coach', 'catalogue.json')))
 exos = CATALOGUE['exercices']
 
-assert len(exos) >= 40, "catalogue trop court : " + str(len(exos))
+assert len(exos) >= 80, "catalogue trop court : " + str(len(exos))
 ids = [e['id'] for e in exos]
 assert len(ids) == len(set(ids)), "identifiants en double"
 ok("catalogue : " + str(len(exos)) + " exercices, identifiants uniques")
@@ -122,6 +122,39 @@ for e in exos:
         fautes.append(e['id'] + ' image / source')
 assert not fautes, "exercices invalides : " + str(fautes)
 ok("catalogue : types, zones, materiels, niveaux et images coherents")
+
+# Muscles et articulations : c'est CE QUI permet de repondre a « genou ».
+MUSCLES = set(CATALOGUE['muscles'])
+ARTICULATIONS = set(CATALOGUE['articulations'])
+fautes = []
+for e in exos:
+    if not e.get('muscles'):
+        fautes.append(e['id'] + ' sans muscle')
+    if not set(e['muscles']) <= MUSCLES:
+        fautes.append(e['id'] + ' muscle inconnu')
+    if not e.get('articulations'):
+        fautes.append(e['id'] + ' sans articulation')
+    if not set(e['articulations']) <= ARTICULATIONS:
+        fautes.append(e['id'] + ' articulation inconnue')
+    if set(e['muscles']) & set(e.get('muscles_secondaires') or []):
+        fautes.append(e['id'] + ' muscle en double')
+assert not fautes, "muscles / articulations : " + str(fautes)
+ok("catalogue : chaque exercice a ses muscles et ses articulations")
+
+# Le lexique traduit les mots de Laurent vers le vocabulaire du catalogue.
+for mot, cible in CATALOGUE['lexique_articulations'].items():
+    assert cible in ARTICULATIONS, "lexique : articulation inconnue " + mot
+for mot, cible in CATALOGUE['lexique_muscles'].items():
+    assert cible in MUSCLES, "lexique : muscle inconnu " + mot
+assert CATALOGUE['lexique_articulations'].get('genou') == 'genou'
+assert CATALOGUE['lexique_articulations'].get('dos') == 'rachis'
+ok("catalogue : le lexique ne renvoie que des valeurs connues")
+
+# « renforcement genou » doit ramener de quoi faire une vraie seance.
+genou = [e for e in exos
+         if 'genou' in e['articulations'] and e['type'] == 'renforcement']
+assert len(genou) >= 12, "trop peu de renforcement pour le genou : " + str(len(genou))
+ok("catalogue : " + str(len(genou)) + " exercices de renforcement pour le genou")
 
 # Chaque type doit pouvoir fournir une seance : sans souplesse ni cardio, le
 # module coach ne pourrait pas honorer une demande.

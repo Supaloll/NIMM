@@ -156,6 +156,29 @@ salle de sport, avec des machines ou des haltères visibles en fond ou dans les
 mains. Le **mouvement** est le bon, mais l'image n'est pas « salon ». Si ça
 gêne, on remplacera ces quelques photos par des pictogrammes maison.
 
+**Élargissement et vocabulaire ciblé** (même jour — demande de Laurent : « des
+exercices particuliers, genre renforcement genou ») :
+
+- Le catalogue passe de **40 à 80 exercices**.
+- Chaque exercice reçoit **`muscles`**, **`muscles_secondaires`** et
+  **`articulations`**, calculés depuis la source par
+  `outils/completer_muscles_coach.py` — 80 fois à la main, c'était 80 occasions
+  de se tromper.
+- Nouveau vocabulaire dans l'en-tête : `muscles` et `articulations` déclarent
+  les valeurs autorisées, `lexique_articulations` et `lexique_muscles`
+  traduisent les mots de tous les jours — « genou » → `genou`, « dos » →
+  `rachis`, « ventre » → `abdos` et `tronc`, « cuisse » → `quadriceps`,
+  « bras » → `triceps`.
+- Résultat mesuré : **35 exercices sollicitent le genou**, dont **17 en
+  renforcement** — de quoi composer une vraie séance ciblée.
+- **Pas besoin d'autres images** : la même source propose **310 exercices
+  faisables à la maison** sur 876, et le script télécharge tout ce qu'on ajoute
+  au catalogue. Aucune nouvelle licence, aucune dépendance, rien à installer.
+- Limites dites : les **biceps** restent pauvres sans charge (3 exercices dans
+  la base entière), et « renforcement genou » ne sera **jamais** un programme de
+  rééducation — si c'est une douleur, NIMM renvoie vers un professionnel de
+  santé, sans diagnostic.
+
 ---
 
 ## Étape 1 — Le lecteur de séance ⏱️
@@ -456,4 +479,4 @@ puis lancer.
 | 05/12/2026 | 1 | Lecteur de séance livré : panneau, déroulé effort/repos, gros compte à rebours, images alternées, pause, passer, arrêt confirmé, Échap, bip 3-2-1, Wake Lock. Trois exercices écrits à la main, six images provisoires. | `node --check` OK, `tests/test_coach.py` 22 scénarios au vert, `tests/test_coanimm_agentique.py` 126 scénarios au vert, mesure Chromium : pas de défilement à 1280×720, 1366×768, 390×844 |
 | 05/12/2026 | 1 | Retour de Laurent traité : au repos, plus d'image ni de nom (le doublon « Repos » disparaît), décompte en petit, et question « Comment était ce mouvement ? » (très dur / dur / normal / facile) qui ne bloque rien. L'avis revient dans le résumé de fin. | `tests/test_coach.py` 28 scénarios ; mesure Chromium : décompte qui continue pendant le clic (10 → 8), aucun défilement non plus en 390×844 |
 | 05/12/2026 | 0 | Catalogue de 40 exercices (24 renforcement, 8 cardio, 8 souplesse) en français, sans matériel de sport : 5 avec une chaise, 2 au mur, 1 au balai, 1 à la bouteille. Script de téléchargement en double-clic, 80 photos, planche de contrôle. Le lecteur utilise désormais les vraies photos. | `tests/test_coach.py` 38 scénarios, `tests/test_coanimm_agentique.py` 126 scénarios, 80 images chargées et 0 cassée dans Chromium, `git check-ignore` confirme que les photos restent hors du dépôt |
-| 05/12/2026 | 0 | Reste à faire : Laurent relit la planche (`data\coach_img\planche.html`) — consignes et photos | — |
+| 05/12/2026 | 0 | Catalogue élargi de 40 à **80 exercices**, avec `muscles`, `muscles_secondaires` et `articulations` calculés depuis la source, plus un lexique qui traduit « genou », « dos », « ventre », « cuisse », « bras ». 35 exercices sollicitent le genou, dont 17 en renforcement. | `tests/test_coach.py` 41 scénarios ; 160 photos téléchargées, 0 erreur ; planche de contrôle régénérée |
