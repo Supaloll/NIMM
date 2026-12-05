@@ -287,8 +287,8 @@ assert 'id="coach-avis"' in panneau, "bloc de ressenti absent"
 assert 'role="group" aria-labelledby="coach-avis-titre"' in panneau
 assert 'Comment était ce mouvement ?' in panneau
 avis_boutons = re.findall(r'data-avis="([a-z_]+)"[^>]*aria-pressed="false"', panneau)
-assert avis_boutons == ['tres_dur', 'dur', 'normal', 'facile'], avis_boutons
-ok("avis : question nommee, quatre choix (tres dur, dur, normal, facile)")
+assert avis_boutons == ['tres_facile', 'facile', 'normal', 'dur', 'tres_dur'], avis_boutons
+ok("avis : question nommee, cinq choix du plus facile au plus dur")
 
 # L'avis n'existe QUE pendant le repos : pendant l'effort le mouvement n'est
 # pas fini, la question n'aurait aucun sens.

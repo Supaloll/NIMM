@@ -403,7 +403,82 @@ puis lancer.
 
 ---
 
+## La progression — quand et comment la difficulté augmente 📈
+
+_Décision du 05/12/2026, à la demande de Laurent : « augmenter soit le temps
+d'exercice, soit les répétitions, je ne sais pas à quel moment caler ça »._
+
+### Le principe
+
+On n'augmente pas parce qu'on a passé une bonne séance, mais parce qu'on a
+**plusieurs fois de suite** trouvé le même exercice facile. C'est la surcharge
+progressive : le corps s'adapte, on ajoute alors un petit cran, et un seul.
+
+### Trois règles
+
+1. **Jamais pendant la séance.** Le lecteur ne touche jamais aux durées pendant
+   qu'on s'entraîne : un chrono qui bouge tout seul n'est plus une référence.
+   L'ajustement se fait **au moment où la séance suivante est composée**.
+2. **Par exercice, pas par séance.** C'est le squat qui est noté, pas la séance.
+   Un squat facile et un gainage très dur ne se compensent pas.
+3. **Une seule variable, un seul cran.** D'abord le **temps d'effort** (le plus
+   simple à doser sans matériel). À 60 secondes, on ne peut plus allonger : on
+   change alors de **variante** du même muscle (le catalogue en propose), au
+   lieu de transformer un exercice en épreuve d'endurance.
+
+### L'algorithme retenu (simple, borné, testable sans LLM)
+
+Chaque avis vaut un score : **très facile +2, facile +1, normal 0, dur −1,
+très dur −2**. On additionne les **trois derniers avis du même exercice** :
+
+| Somme des 3 avis | Ce qui se passe |
+|---|---|
+| ≥ +3 | **+5 secondes** d'effort |
+| entre −2 et +2 | rien ne change |
+| ≤ −3 | **−5 secondes** d'effort |
+
+- Bornes : effort entre **20 et 60 secondes**.
+- Après un ajustement, **le compteur repart de zéro** : les mêmes avis ne font
+  pas progresser deux fois.
+- **« Ça tire »** : −5 secondes immédiat, et l'exercice est écarté des séances
+  suivantes (avec le bouton de réautorisation de l'étape 6).
+
+### Ce que ça donne en pratique
+
+Un squat à 20 secondes, noté « facile » à chaque fois :
+
+| Séance | Avis | Somme des 3 derniers | Effort |
+|---|---|---|---|
+| 1 | facile | +1 | 20 s |
+| 2 | facile | +2 | 20 s |
+| 3 | normal | +2 | 20 s |
+| 4 | facile | +2 | 20 s |
+| 5 | facile | +3 | **25 s** (compteur remis à zéro) |
+
+C'est volontairement lent : **trois fois facile d'affilée**, pas une seule. Un
+jour où tout va bien ne doit pas durcir la séance du lendemain.
+
+### Où ça vit
+
+- `modules/coach.py` : une fonction pure `ajuster_durees(plan, historique)` —
+  entrée des avis, sortie des durées. Testable sans base et sans appel LLM.
+- **Étape 4** : elle peut exister tout de suite avec un historique vide (aucun
+  ajustement, comportement actuel). Le principe reste visible dès le départ.
+- **Étape 6** : elle reçoit l'historique réel (tables `seances` et
+  `avis_exercices`). C'est là que la progression devient effective.
+- Le récap (étape 5) **annonce** chaque changement : « Squat : 25 s au lieu de
+  20 — trouvé facile trois fois ». Une progression silencieuse serait suspecte.
+
+### Plus tard, si c'est trop lent
+
+Un réglage **Prudent / Normal / Rapide** ferait varier le seuil (+3 / +2 / +1).
+À décider quand il y aura de vraies données — pas avant.
+
+---
+
 ## Étape 7 — Le masque Coach 🎭
+
+
 
 **But** : une voix et un ton dédiés aux annonces, encouragements et conseils.
 
@@ -480,3 +555,4 @@ puis lancer.
 | 05/12/2026 | 1 | Retour de Laurent traité : au repos, plus d'image ni de nom (le doublon « Repos » disparaît), décompte en petit, et question « Comment était ce mouvement ? » (très dur / dur / normal / facile) qui ne bloque rien. L'avis revient dans le résumé de fin. | `tests/test_coach.py` 28 scénarios ; mesure Chromium : décompte qui continue pendant le clic (10 → 8), aucun défilement non plus en 390×844 |
 | 05/12/2026 | 0 | Catalogue de 40 exercices (24 renforcement, 8 cardio, 8 souplesse) en français, sans matériel de sport : 5 avec une chaise, 2 au mur, 1 au balai, 1 à la bouteille. Script de téléchargement en double-clic, 80 photos, planche de contrôle. Le lecteur utilise désormais les vraies photos. | `tests/test_coach.py` 38 scénarios, `tests/test_coanimm_agentique.py` 126 scénarios, 80 images chargées et 0 cassée dans Chromium, `git check-ignore` confirme que les photos restent hors du dépôt |
 | 05/12/2026 | 0 | Catalogue élargi de 40 à **80 exercices**, avec `muscles`, `muscles_secondaires` et `articulations` calculés depuis la source, plus un lexique qui traduit « genou », « dos », « ventre », « cuisse », « bras ». 35 exercices sollicitent le genou, dont 17 en renforcement. | `tests/test_coach.py` 41 scénarios ; 160 photos téléchargées, 0 erreur ; planche de contrôle régénérée |
+| 05/12/2026 | 1 | Cinquième avis **« très facile »** ajouté (échelle symétrique : très facile, facile, normal, dur, très dur). Décision consignée sur la **progression** : ajustement au moment de composer la séance suivante, jamais pendant, par exercice, +5 s quand les trois derniers avis valent +3. | `node --check` OK, `tests/test_coach.py` 41 scénarios au vert |

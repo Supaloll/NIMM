@@ -17097,10 +17097,11 @@ function _coachAnnoncer(message) {
 // L'avis reste en mémoire de la séance (repris à l'écran de fin) ; son
 // écriture en base viendra avec la table de l'étape 3.
 var _COACH_LIBELLES_AVIS = {
-    tres_dur: 'très dur',
-    dur: 'dur',
+    tres_facile: 'très facile',
+    facile: 'facile',
     normal: 'normal',
-    facile: 'facile'
+    dur: 'dur',
+    tres_dur: 'très dur'
 };
 
 function _coachLibelleAvis(valeur) {
