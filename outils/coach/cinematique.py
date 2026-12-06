@@ -95,6 +95,65 @@ def dans_les_bornes(gabarit, angles):
     return fautes
 
 
+def centre_de_masse(gabarit, points, cumuls):
+    """Centre de masse du corps : un barycentre des segments.
+
+    Chaque segment porte une `masse` (la somme vaut 1 : ce sont des fractions de
+    la masse corporelle) et un `centre` (la fraction de sa longueur ou se trouve
+    son propre centre de masse). Additionner ces points ponderes donne le centre
+    de gravite du bonhomme — c'est le chiffre qui decide s'il tient debout.
+
+    Les valeurs viennent des tables anthropometriques classiques (Dempster,
+    reprises par Winter) : tronc ~50 %, cuisses 20 %, tibias 9 %, tete 8 %.
+    """
+    segments = gabarit['segments']
+    total, sx, sy = 0.0, 0.0, 0.0
+    for nom, seg in segments.items():
+        masse = float(seg.get('masse', 0.0))
+        if masse <= 0:
+            continue
+        parent = seg.get('parent')
+        if parent is None:
+            # Le pied : centre a mi-longueur, a hauteur de la cheville.
+            pied = gabarit['segments']['pied']
+            cx = points['pied'][0] - float(pied['cheville_depuis_talon']) \
+                + float(pied['longueur']) * 0.5
+            cy = points['pied'][1]
+        else:
+            x0, y0 = points[parent]
+            x1, y1 = points[nom]
+            f = float(seg.get('centre', 0.5))
+            cx = x0 + f * (x1 - x0)
+            cy = y0 + f * (y1 - y0)
+        sx += masse * cx
+        sy += masse * cy
+        total += masse
+    if total <= 0:
+        return (points['pied'][0], points['pied'][1])
+    return (sx / total, sy / total)
+
+
+def equilibre(gabarit, points, cumuls, cheville):
+    """Le centre de masse tombe-t-il au-dessus du pied ?
+
+    En 2D, la base de sustentation est le segment talon-pointe. Un centre de
+    masse en arriere du talon fait basculer le corps en arriere : c'est
+    exactement ce qu'on voit sur une position de squat mal construite.
+    """
+    cx, cy = centre_de_masse(gabarit, points, cumuls)
+    pied = gabarit['segments']['pied']
+    talon = float(cheville[0]) - float(pied.get('cheville_depuis_talon', 11))
+    pointe = talon + float(pied.get('longueur', 41))
+    return {
+        'cm': (cx, cy),
+        'talon': talon,
+        'pointe': pointe,
+        'marge_arriere': cx - talon,
+        'marge_avant': pointe - cx,
+        'equilibre': talon <= cx <= pointe,
+    }
+
+
 def ik_deux_segments(racine, cible, longueur_a, longueur_b, plier_vers=1):
     """Cinematique inverse pour un membre a deux segments.
 

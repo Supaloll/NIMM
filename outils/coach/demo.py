@@ -34,12 +34,12 @@ def charge(chemin):
 
 
 def _etat(gabarit, angles, cheville):
-    """Positions des articulations et bouts de segments pour une posture."""
+    """Positions des articulations, bouts de segments et angles cumules."""
     points, cumuls = cinematique.positions(gabarit, cheville, angles)
     segments = gabarit['segments']
     bouts = {nom: cinematique.point_du_bout(gabarit, points, cumuls, nom)
              for nom in segments}
-    return points, bouts
+    return points, bouts, cumuls
 
 
 def svg_squelette(gabarit, angles, cheville):
@@ -50,8 +50,11 @@ def svg_squelette(gabarit, angles, cheville):
     segment se dessine donc de l'articulation de son PARENT vers la sienne :
     tibia = points['pied'] -> points['tibia'].
     """
-    points, cumuls = _etat(gabarit, angles, cheville)
+    points, bouts, cumuls = _etat(gabarit, angles, cheville)
     sol_y = cheville[1] + float(gabarit['segments']['pied']['bas_du_pied'])
+    # Le centre de masse : c'est lui qui dit si la posture tient debout.
+    eq = cinematique.equilibre(gabarit, points, cumuls, cheville)
+    cx, cy = eq['cm']
     lignes = ['<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" '
               'viewBox="0 0 320 240">',
               '<rect width="320" height="240" fill="#201c1a"/>',
@@ -84,6 +87,24 @@ def svg_squelette(gabarit, angles, cheville):
                       % (x, y))
     lignes.append('<circle cx="%.1f" cy="%.1f" r="3.5" fill="#e8e8e8"/>'
                   % (cheville[0], cheville[1]))
+
+    # Centre de masse : croix + fil a plomb jusqu'au sol. Vert s'il tombe dans la
+    # base de sustentation, ROUGE sinon — c'est la verification d'equilibre.
+    couleur = '#7fd8b0' if eq['equilibre'] else '#e05252'
+    lignes.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" '
+                  'stroke="%s" stroke-width="1" stroke-dasharray="3 3"/>'
+                  % (cx, cy, cx, sol_y, couleur))
+    lignes.append('<circle cx="%.1f" cy="%.1f" r="5" fill="none" stroke="%s" '
+                  'stroke-width="2"/>' % (cx, cy, couleur))
+    lignes.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" '
+                  'stroke-width="2"/>' % (cx - 9, cy, cx + 9, cy, couleur))
+    lignes.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" '
+                  'stroke-width="2"/>' % (cx, cy - 9, cx, cy + 9, couleur))
+    # La base de sustentation, entre talon et pointe.
+    lignes.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" '
+                  'stroke-width="3" stroke-dasharray="2 4"/>'
+                  % (eq['talon'], sol_y, eq['pointe'], sol_y, couleur))
+
     lignes.append('</svg>')
     return '\n'.join(lignes)
 
@@ -112,6 +133,16 @@ def page(gabarit):
             f.write(contenu)
         return nom
 
+    def verdict(angles):
+        points, bouts, cumuls = _etat(gabarit, angles, CHEVILLE)
+        e = cinematique.equilibre(gabarit, points, cumuls, CHEVILLE)
+        if e['equilibre']:
+            return ('equilibre : centre de masse a %.1f px du talon, base de '
+                    '%.0f px' % (e['marge_arriere'],
+                                 e['pointe'] - e['talon']))
+        return ('DESEQUILIBRE : centre de masse %.1f px derriere le talon'
+                % (-e['marge_arriere']))
+
     blocs = []
     for i, (titre, angles) in enumerate(POSTURES):
         base = 'demo_p%d' % (i + 1)
@@ -125,8 +156,9 @@ def page(gabarit):
             ' alt="Squelette technique : ' + titre + '">'
             '<img src="' + f_rd + '" width="320" height="240"'
             ' alt="Rendu dessine : ' + titre + '"></div>'
-            '<p class="legende">squelette technique / rendu final — memes '
-            'donnees geometriques</p></figure>')
+            '<p class="legende">squelette technique (avec le centre de masse) / '
+            'rendu final — memes donnees geometriques</p>'
+            '<p class="verdict">' + verdict(angles) + '</p></figure>')
 
     mouvement = charge(os.path.join(MOUVEMENTS, 'squat.json'))
     ecrit('squat.svg', rendu_svg.svg_du_mouvement(gabarit, mouvement, CHEVILLE))
@@ -151,6 +183,7 @@ def page(gabarit):
         '.duo{display:flex;gap:10px;flex-wrap:wrap}\n'
         'svg{background:#201c1a;border-radius:8px}\n'
         '.legende{color:#777;font-size:.75rem;margin:8px 0 0}\n'
+        '.verdict{color:#d8b06f;font-size:.8rem;margin:4px 0 0;font-weight:600}\n'
         'table{border-collapse:collapse;font-size:.8rem;margin-top:6px}\n'
         'td{border:1px solid #3a3530;padding:3px 10px}\n'
         '</style></head><body>\n'

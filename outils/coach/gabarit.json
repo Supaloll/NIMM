@@ -19,6 +19,8 @@
       "hauteur": 15,
       "bas_du_pied": 8,
       "cheville_depuis_talon": 11,
+      "masse": 0.04,
+      "centre": 0.5,
       "commentaire": "Le pied pointe vers l'avant (+x). Il ne tourne jamais : c'est la racine."
     },
     "tibia": {
@@ -28,6 +30,8 @@
       "epaisseur": 15,
       "angle_min": -10,
       "angle_max": 40,
+      "masse": 0.09,
+      "centre": 0.43,
       "commentaire": "Monte depuis la cheville. angle_min/max = debattement de la cheville (dorsiflexion positive)."
     },
     "cuisse": {
@@ -37,6 +41,8 @@
       "epaisseur": 22,
       "angle_min": -130,
       "angle_max": 0,
+      "masse": 0.20,
+      "centre": 0.5,
       "commentaire": "Monte depuis le genou. Negatif = le genou plie (la cuisse part en arriere)."
     },
     "tronc": {
@@ -46,12 +52,17 @@
       "largeur_epaules": 30,
       "angle_min": 0,
       "angle_max": 130,
+      "masse": 0.50,
+      "centre": 0.5,
       "commentaire": "Monte depuis la hanche. Positif = le buste se redresse par rapport a la cuisse."
     },
     "cou": {
       "parent": "tronc",
       "repos": [0, -1],
-      "longueur": 8
+      "longueur": 8,
+      "masse": 0.0,
+      "centre": 0.5,
+      "commentaire": "Masse comptee avec la tete : le cou ne pese presque rien."
     },
     "tete": {
       "parent": "cou",
@@ -59,6 +70,8 @@
       "longueur": 0,
       "largeur": 24,
       "hauteur": 28,
+      "masse": 0.08,
+      "centre": 0.5,
       "commentaire": "Ellipse posee au sommet du cou : pas de longueur propre."
     },
     "bras": {
@@ -68,6 +81,8 @@
       "epaisseur": 10,
       "angle_min": -180,
       "angle_max": 90,
+      "masse": 0.05,
+      "centre": 0.5,
       "commentaire": "PEND vers le bas (+y) quand l'angle vaut 0. Negatif = le bras monte devant."
     },
     "avant_bras": {
@@ -77,6 +92,8 @@
       "epaisseur": 10,
       "angle_min": -150,
       "angle_max": 0,
+      "masse": 0.04,
+      "centre": 0.5,
       "commentaire": "Pend aussi : negatif = le coude se plie vers l'avant."
     }
   },

@@ -45,6 +45,13 @@ def rapport(gabarit, mouvement, cheville):
     lignes = []
     precedent = None
 
+    # Marge minimale exigee entre le centre de masse et le talon : 15 % de la
+    # longueur du pied. « Dedans » ne suffit pas — un centre de masse colle au
+    # talon tient en theorie et tombe en pratique.
+    pied = gabarit['segments']['pied']
+    base = float(pied.get('longueur', 41))
+    seuil = base * 0.15
+
     for cle in mouvement['keyframes']:
         angles = {n: v for n, v in cle.items() if n != 'time'}
         fautes = cinematique.dans_les_bornes(gabarit, angles)
@@ -53,12 +60,20 @@ def rapport(gabarit, mouvement, cheville):
         points, cumuls = cinematique.positions(gabarit, cheville, angles)
         orteils = cinematique.point_du_bout(gabarit, points, cumuls, 'pied')
         main = cinematique.point_du_bout(gabarit, points, cumuls, 'avant_bras')
+        eq = cinematique.equilibre(gabarit, points, cumuls, cheville)
         lignes.append(
             't=%.2f  genou=(%.1f, %.1f)  hanche=(%.1f, %.1f)  '
-            'epaule=(%.1f, %.1f)  main=(%.1f, %.1f)'
+            'epaule=(%.1f, %.1f)  main=(%.1f, %.1f)  CM x=%.1f (%+.1f du talon)'
             % (cle['time'], points['tibia'][0], points['tibia'][1],
                points['cuisse'][0], points['cuisse'][1],
-               points['tronc'][0], points['tronc'][1], main[0], main[1]))
+               points['tronc'][0], points['tronc'][1], main[0], main[1],
+               eq['cm'][0], eq['marge_arriere']))
+
+        if eq['marge_arriere'] < seuil:
+            violations.append(
+                't=%.2f centre de masse a %.1f px du talon, seuil %.1f px '
+                '(la posture tombe en arriere)'
+                % (cle['time'], eq['marge_arriere'], seuil))
 
         # Le pied est la racine : il ne doit pas bouger d'une image a l'autre.
         if precedent is not None:

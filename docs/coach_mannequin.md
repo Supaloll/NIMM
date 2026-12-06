@@ -347,5 +347,74 @@ se ressembleront.
 jambe, squat animé propre). S'il ne convient pas, on s'arrête là et les photos
 avec le fondu restent — c'est le critère d'arrêt écrit au § 7.
 
+## 12. Le centre de masse — Laurent avait raison (06/12/2026)
+
+### Le constat
+
+Laurent, devant la page de démonstration : « le seul petit bémol, c'est le centre
+de gravité. Sur la mi-course, le corps tomberait en arrière. »
+
+**Et j'avais tort de classer ce point en « bonus de diagnostic »** (§ 3.2). Je
+l'avais fait par crainte du puits sans fond ; c'était une erreur de jugement, et
+c'est l'œil de l'utilisateur qui l'a rattrapée, pas mes tests.
+
+### La mesure
+
+Barycentre des segments, avec des fractions de masse anthropométriques (tronc
+50 %, cuisses 20 %, tibias 9 %, tête 8 %, bras 9 %, pieds 4 % — la somme fait 1) :
+
+| Posture | Centre de masse | Marge avant le talon | Verdict |
+|---|---|---|---|
+| Debout | **161,4** | **+11,4 px** | équilibré |
+| Mi-descente | **151,9** | **+1,9 px** | à 2 px du talon |
+| Squat bas | **154,3** | **+4,3 px** | à 4 px du talon |
+
+Le talon est à 150, la pointe à 191, la cheville à 161. **Sur les deux positions
+de squat, le centre de masse est DERRIÈRE la cheville.** Techniquement dans la
+base de sustentation, donc « équilibré » au sens strict — et pourtant en train de
+tomber, exactement comme Laurent l'a vu.
+
+### La correction par les angles est impossible — et c'est démontré
+
+J'ai balayé l'angle du tronc de 20° à 140° :
+
+- pour amener le centre de masse à 165 px à **mi-descente**, il faudrait un tronc
+  de **100 à 120°** — le buste couché à l'horizontale ;
+- à la **position basse**, **même 140° ne suffit pas** : le centre de masse
+  plafonne à 160,9 px, encore derrière la cheville.
+
+**La cause est structurelle** : la cinématique reçue de la maquette place la
+hanche à **x = 134** à la position basse, soit **27 px derrière la cheville**.
+C'est un squat « assis en arrière ». Aucun réglage du buste ne le redresse, parce
+que le problème est dans la jambe et le bassin, pas dans le tronc.
+
+### La vraie solution, et elle est déjà écrite au § 6
+
+**Paramétrer le bassin et laisser l'IK calculer la jambe.** On ne donne plus
+`cuisse` et `tibia` : on donne la **position de la hanche**, on fixe la cheville,
+et le moteur en déduit les angles. Alors on **place** le corps de façon
+équilibrée au lieu de l'espérer — et si la position demandée est intenable, le
+générateur le dit au lieu de dessiner une chute.
+
+C'est exactement le modèle que j'avais décrit, puis abandonné en suivant la
+maquette de ChatGPT (qui donne des angles). **L'étape 2 doit donc commencer par
+là**, pas par « animer le squat » : animer un mouvement déséquilibré ne fait que
+rendre le défaut plus visible.
+
+### Ce qui est en place dès maintenant
+
+- `centre_de_masse()` et `equilibre()` dans `cinematique.py`, avec les masses dans
+  le gabarit ;
+- sur la démo : une **croix**, un **fil à plomb** jusqu'au sol et la **base de
+  sustentation** en pointillés, en vert ou en rouge ;
+- dans `generer.py` : un **seuil de 15 % de la longueur du pied** (6,1 px). En
+  dessous, la posture est une **violation**, avec sa distance ;
+- le rapport du squat signale aujourd'hui **deux violations** (t = 0,5 et t = 1) ;
+- **4 scénarios de test** : somme des masses, équilibre debout, défaut de
+  mi-descente figé, déséquilibre détecté. Le test du défaut est écrit pour
+  devenir faux le jour où le mouvement sera corrigé — c'est voulu : il faudra le
+  mettre à jour, et ce sera une bonne nouvelle.
+
+
 
 

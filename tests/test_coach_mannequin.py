@@ -202,6 +202,49 @@ assert '<g class="pied">' not in svg, "le pied ne doit pas etre anime"
 ok("svg : le pied est la racine, hors de tout groupe anime")
 
 # ══════════════════════════════════════════
+# 7. Centre de masse et equilibre
+# ══════════════════════════════════════════
+
+# Les masses doivent sommer a 1 : sans cela, le barycentre n'a aucun sens.
+masse = sum(float(s.get('masse', 0.0))
+            for s in GABARIT['segments'].values())
+assert abs(masse - 1.0) < 1e-9, "les masses somment a %.3f, pas a 1" % masse
+ok("centre de masse : les fractions de masse somment a 1")
+
+# Debout, le centre de masse tombe au-dessus de la cheville.
+points, cumuls = C.positions(GABARIT, CHEVILLE, {})
+eq = C.equilibre(GABARIT, points, cumuls, CHEVILLE)
+assert eq['equilibre'], "debout doit etre equilibre"
+assert abs(eq['cm'][0] - CHEVILLE[0]) < 2.0, \
+    "debout, le CM doit tomber pres de la cheville : %.1f" % eq['cm'][0]
+assert eq['marge_arriere'] > 6.0, \
+    "debout, la marge au talon doit depasser le seuil de 15 %% : %.1f" \
+    % eq['marge_arriere']
+ok("centre de masse : debout, il tombe au-dessus de la cheville (%.1f)"
+   % eq['cm'][0])
+
+# LE DEFAUT CONNU, fige par un test : a mi-descente, le CM est presque sur le
+# talon (1,9 px). Ce test dit « le defaut est toujours la » ; le jour ou un
+# mouvement sera corrige, il faudra le mettre a jour — et ce sera une bonne
+# nouvelle, pas une regression.
+points, cumuls = C.positions(
+    GABARIT, CHEVILLE, {'tibia': 12, 'cuisse': -45, 'tronc': 35, 'bras': -45})
+eq = C.equilibre(GABARIT, points, cumuls, CHEVILLE)
+base = float(GABARIT['segments']['pied']['longueur']) * 0.15
+assert eq['marge_arriere'] < base, \
+    "le defaut d'equilibre a mi-descente semble corrige : mettre a jour ce test"
+ok("centre de masse : mi-descente toujours sous le seuil (%.1f px < %.1f)"
+   % (eq['marge_arriere'], base))
+
+# Un centre de masse artificiellement recule doit etre vu comme un desequilibre.
+faux = dict(points)
+faux['cuisse'] = (CHEVILLE[0] - 80.0, 120.0)
+faux['tronc'] = (CHEVILLE[0] - 80.0, 80.0)
+eq2 = C.equilibre(GABARIT, faux, cumuls, CHEVILLE)
+assert not eq2['equilibre'], "un CM recule doit etre signale"
+ok("centre de masse : un desequilibre est detecte, pas tolere")
+
+# ══════════════════════════════════════════
 print("")
 print("TOUS LES TESTS PASSENT (" + str(len(PASSED)) + " scenarios).")
 

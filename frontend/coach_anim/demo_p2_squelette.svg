@@ -15,4 +15,9 @@
 <circle cx="164.5" cy="96.6" r="3" fill="#d8b06f"/>
 <circle cx="182.2" cy="115.7" r="3" fill="#d8b06f"/>
 <circle cx="161.0" cy="207.0" r="3.5" fill="#e8e8e8"/>
+<line x1="151.9" y1="115.0" x2="151.9" y2="215.0" stroke="#7fd8b0" stroke-width="1" stroke-dasharray="3 3"/>
+<circle cx="151.9" cy="115.0" r="5" fill="none" stroke="#7fd8b0" stroke-width="2"/>
+<line x1="142.9" y1="115.0" x2="160.9" y2="115.0" stroke="#7fd8b0" stroke-width="2"/>
+<line x1="151.9" y1="106.0" x2="151.9" y2="124.0" stroke="#7fd8b0" stroke-width="2"/>
+<line x1="150.0" y1="215.0" x2="191.0" y2="215.0" stroke="#7fd8b0" stroke-width="3" stroke-dasharray="2 4"/>
 </svg>
