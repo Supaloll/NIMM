@@ -220,3 +220,70 @@ Et une phrase pour finir, parce qu'elle compte plus que les tests : **un fichier
 techniquement valide mais laid ou trompeur n'est pas un livrable.** C'est l'œil
 de Laurent qui tranche, pas la suite de tests.
 
+## 10. La maquette de ChatGPT, mesurée (06/12/2026)
+
+Laurent a fourni une définition JSON du squat et un SVG produit
+(`docs/squat_nimm.svg`). Verdict : **c'est une très bonne base**, meilleure que
+mes deux tentatives, et on part de là.
+
+### Ce qui est juste, et vérifié
+
+| Point | Constat |
+|---|---|
+| Poids | **1 923 caractères** (~2 Ko) pour 80 exercices : 160 Ko au total. Largement sous la limite. |
+| Technique | XML valide, **aucun script**, `prefers-reduced-motion` géré (figé sur la position basse), groupes articulés imbriqués, animation CSS de 2,8 s. |
+| Style | Le pied et le torse sont des **formes fermées en courbes de Bézier**, la tête est une ellipse proportionnée, le bras porte un contour. Ce n'est pas un bâton : c'est un mannequin. |
+| **Appuis fixes** | **Mesuré** : le pied donne `x=151,71 / y=200` à tous les instants du cycle. Il ne glisse pas d'un pixel. C'est la promesse la plus importante, et elle est tenue. |
+| Position basse | Crédible : cuisse horizontale, buste incliné, bras tendus devant, appui plantaire. |
+
+### Ce qui doit être corrigé avant d'industrialiser
+
+1. **Le pied flotte 3 px au-dessus du sol.** Mesuré : le pied occupe y=200 à
+   215, la ligne de sol est à **218**. Visible à l'œil nu sur la position debout.
+2. **Les signes du JSON et du SVG ne concordent pas.** Le JSON dit
+   `knee: 94` et `shoulder: 90` ; le SVG applique `thigh: -94` et `arm: -90`.
+   C'est une convention de signe implicite, recopiée à la main : sur 80
+   exercices, elle produira des incohérences. **Une seule convention, écrite.**
+3. **Le format ne dit pas que les angles sont relatifs au segment parent.** Le
+   SVG le prouve (les rotations se cumulent : `thigh −94°` dans `shin +24°` donne
+   une cuisse à −70° du sol). À écrire dans le format, sinon chaque auteur
+   comprendra l'inverse.
+4. **Aucune borne articulaire.** Rien n'empêche `knee: 300`. Il faut
+   `angle_min` / `angle_max` par articulation, comme prévu au § 5.
+5. **Le tibia est grisé** (`#a8a6a4`) alors qu'il n'y a **qu'une jambe dessinée** :
+   l'œil lit un membre en arrière-plan. Incohérent — c'est le traitement de
+   profondeur appliqué à un membre qui n'a pas de jumeau.
+6. **`"view": "side"`** là où la convention dit `profil`. Détail, mais il faut
+   trancher une fois pour toutes.
+7. **Le pied est peu lisible en position debout** : petit, et le tibia semble
+   sortir du talon.
+
+### Le point le plus important : il n'y a pas encore de fabrique
+
+Le JSON et le SVG **ne sont reliés par aucun code**. Les angles du CSS ont été
+recopiés à la main depuis le JSON (`2800` → `2.8s`, `pingpong` → paliers 0/50/100,
+`fixed_contacts: feet` → pied sans animation). C'est une **maquette**, pas une
+chaîne de production.
+
+Pour 80 exercices, il faut le générateur. Et la maquette devient alors un
+**test de référence** : si le générateur reproduit ce SVG à partir du JSON, il
+est juste.
+
+### Conséquence sur l'étape 1
+
+On ne dessine pas un mannequin de zéro : **on part de cette maquette**, et
+l'étape 1 devient :
+
+1. extraire le **gabarit** de la maquette (tibia 49, cuisse 50, tronc ~53, tête
+   24×28, pied 36×15, bras 54, épaule à 41 du bassin) dans `gabarit.json` ;
+2. écrire le squelette et la cinématique qui, à partir des angles du JSON,
+   doivent **retrouver exactement** ces positions ;
+3. écrire le rendu qui produit le **même SVG** (mêmes paths, mêmes styles) ;
+4. corriger les sept points ci-dessus ;
+5. vérifier par un test que le SVG généré reste visuellement identique à la
+   maquette, aux corrections près.
+
+La maquette validée devient la référence : c'est ce qui garantit que 80 exercices
+se ressembleront.
+
+

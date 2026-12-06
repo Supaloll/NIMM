@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+<style>
+.hip{animation:hip 2.8s ease-in-out infinite}.thigh{animation:thigh 2.8s ease-in-out infinite}.shin{animation:shin 2.8s ease-in-out infinite}.torso{animation:torso 2.8s ease-in-out infinite}.arm{animation:arm 2.8s ease-in-out infinite}
+@keyframes shin{0%,100%{transform:rotate(0deg)}50%{transform:rotate(24deg)}}
+@keyframes thigh{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-94deg)}}
+@keyframes torso{0%,100%{transform:rotate(0deg)}50%{transform:rotate(100deg)}}
+@keyframes arm{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-90deg)}}
+@media(prefers-reduced-motion:reduce){.shin{animation:none;transform:rotate(24deg)}.thigh{animation:none;transform:rotate(-94deg)}.torso{animation:none;transform:rotate(100deg)}.arm{animation:none;transform:rotate(-90deg)}}
+</style>
+<rect width="320" height="240" fill="#201c1a"/><path d="M90 218H235" stroke="#514943" stroke-width="2" stroke-linecap="round"/>
+<g transform="translate(161 207)"><path d="M-8 -7 Q-11 0 -7 8 H24 Q30 5 24 0 L9 -7Z" fill="#e8e8e8"/>
+<g class="shin"><path d="M0 0L0 -49" stroke="#a8a6a4" stroke-width="15" stroke-linecap="round"/><g transform="translate(0 -49)"><g class="thigh"><path d="M0 0L0 -50" stroke="#e8e8e8" stroke-width="22" stroke-linecap="round"/><g transform="translate(0 -50)"><g class="torso"><path d="M-12 2 Q-15 -13 -14 -29 L-15 -44 Q0 -53 15 -44 L12 -20 11 2 Q0 9 -12 2Z" fill="#e8e8e8"/><path d="M0 -46V-54" stroke="#e8e8e8" stroke-width="10"/><ellipse cx="2" cy="-66" rx="12" ry="14" fill="#e8e8e8"/><g transform="translate(2 -41)"><g class="arm"><path d="M0 0 L0 28 L2 54" stroke="#201c1a" stroke-width="15" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M0 0 L0 28 L2 54" stroke="#bdbab7" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></g></g></g></g></g></g></g></svg>
