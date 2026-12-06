@@ -59,6 +59,20 @@ sort `outils/coach/importer_anatomie.py` :
 | hanche → cheville | **809,7** | 86,8 |
 | cheville → tête des métatarses | **137,6** | 14,8 |
 
+⚠️ **Une distance 3D n'est pas une longueur de segment dans un dessin 2D.** Le
+vecteur hanche → épaule mesure 541,1 mm en 3D, mais il contient un décalage
+**latéral de 92,7 mm** qui n'existe pas de profil. Ses composantes :
+**avant −41,3 mm, haut +531,5 mm, latéral +92,7 mm.** La longueur à retenir pour
+notre squelette 2D est la **projection sagittale** (avant + vertical) :
+
+> **hanche → épaule en projection sagittale = 533,1 mm, soit 57,2 px.**
+
+Et la **somme des deux tronçons** (hanche → lombaire 183,1 + lombaire → épaule
+408,6) vaut **591,7 mm** : c'est elle qui doit être supérieure à la distance
+directe, et elle l'est. Les « 531,5 mm » annoncés d'abord étaient en réalité la
+somme des composantes **verticales**, pas une longueur — correction du 06/12/2026.
+
+
 **Le pied se mesure en trois morceaux**, parce qu'OpenSim lui donne trois corps :
 `talus` (cheville), `calcn` (sous-astragalienne) et `toes` (métatarses). Arrière-
 pied **64,8 mm**, avant-pied **178,8 mm**. Un seul « pied » serait ambigu.
@@ -163,7 +177,38 @@ Ces quatre erreurs sont de la même famille : **une donnée juste mal interprét
 ressemble exactement à une donnée fausse**. D'où la règle : vérifier chaque valeur
 contre un ordre de grandeur connu — un fémur fait ~400 mm, pas 4 ni 4 000.
 
-## 8. Ce qui reste ouvert
+## 8. La planche statique
+
+**`VOIR_MANNEQUIN.bat`** (double-clic) lance `outils/coach/planche.py` et ouvre
+`frontend/coach_anim/planche_mannequin.html` : trois vues, sans animation.
+
+| Vue | Ce qu'elle montre |
+|---|---|
+| Nouveau, profil | tête, tronc, jambe, pied, avec les **centres articulaires en ambre** (masquables d'un bouton) |
+| Nouveau, face | épaules 36,5 px entre centres, bassin 16,6 |
+| Ancien, profil | ramené **à la même hauteur de dessin**, pour comparer les proportions et non l'échelle |
+
+**Ce qu'on y voit d'utile** : les jambes **raccourcissent** (99 → 86,8 px) et le
+tronc **s'allonge** (41 → 57,2). C'est le changement attendu, et il se voit.
+
+**Ce qui est encore faux ou laid, et qu'il faut dire** :
+
+- l'habillage est une **ébauche** : des traits épais avec contour, pas des volumes
+  dessinés. On distingue les segments, on n'a pas encore un mannequin élégant ;
+- de **face, les pieds sont presque joints** dans le modèle (chevilles à ±1,8 mm),
+  ce qui donne une silhouette en « A ». C'est fidèle, mais ce n'est peut-être pas
+  ce qu'on veut montrer ;
+- le **poignet** est placé par **estimation** : sa position réelle n'a pas pu être
+  composée (repères particuliers des `UniversalJoint`). À corriger avant d'en
+  tirer une conclusion sur la longueur du bras ;
+- le **cou** et la **tête** sont dessinés à partir de valeurs estimées.
+
+**Rien de tout cela ne touche le moteur** : la planche est un jeu de positions en
+dur, sans cinématique. Le gabarit actuel et ses 117 tests n'ont pas bougé.
+
+
+
+## 9. Ce qui reste ouvert
 
 
 1. **La stature est ESTIMÉE, pas mesurée** : le modèle n'a aucun marker au sommet
@@ -173,9 +218,9 @@ contre un ordre de grandeur connu — un fémur fait ~400 mm, pas 4 ni 4 000.
    prendre.
 2. **La tête** : le modèle ne la sépare pas du torse. Sa masse (8 %) et son centre
    (100 mm sous le sommet) sont **estimés**. Le reste est recalculé exactement.
-3. **Le tronc** : **541,1 mm** entre la hanche et l'épaule, en distance réelle
-   (et non en additionnant les longueurs). Soit **58 px** à notre échelle, contre
-   41 px aujourd'hui : le tronc va s'allonger de 17 px.
+3. **Le tronc** : **533,1 mm** en projection sagittale entre la hanche et l'épaule
+   (541,1 en 3D, mais avec 92,7 mm de décalage latéral). Soit **57,2 px** à notre
+   échelle, contre 41 px aujourd'hui : le tronc va s'allonger de 16 px.
 4. **La licence exacte** du modèle (point 7).
 5. **Le sens des rotations** : le test numérique donne des déplacements dans le
    repère du **corps parent**, pas dans le monde. Pour la hanche, l'épaule et le

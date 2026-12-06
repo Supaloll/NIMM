@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>NIMM — planche du mannequin</title>
+<style>
+body{background:#121010;color:#e8e8e8;font-family:system-ui,sans-serif;
+     margin:0;padding:24px;line-height:1.5}
+h1{font-size:1.15rem;margin:0 0 4px}
+p.intro{color:#888;font-size:.85rem;margin:0 0 18px;max-width:78ch}
+.rangee{display:flex;gap:16px;flex-wrap:wrap}
+figure{margin:0;background:#1a1614;border:1px solid #3a3530;
+       border-radius:12px;padding:12px}
+figcaption{font-weight:600;margin-bottom:8px;font-size:.9rem}
+img{display:block;border-radius:8px;background:#201c1a}
+.legende{color:#777;font-size:.75rem;margin:8px 0 0;max-width:44ch}
+button{background:#2a2422;color:#e8e8e8;border:1px solid #4a423d;
+       border-radius:8px;padding:8px 14px;font-size:.85rem;cursor:pointer;
+       margin-bottom:16px}
+button:focus{outline:2px solid #d8b06f;outline-offset:2px}
+.masque .centres{display:none}
+</style></head><body>
+<h1>NIMM — le mannequin du coach, planche statique</h1>
+<p class="intro">Trois vues, sans animation. Les proportions viennent du modele OpenSim (femur 43,9 px, tibia 42,9, tronc 57,2 en projection sagittale, epaule-poignet 57,8), avec un facteur d echelle unique de 0,107237 px/mm pour une hauteur de 183 px. La tete et le cou sont estimes : le modele n a pas de corps tete.</p>
+<button id="bouton" type="button">Masquer les centres articulaires</button>
+<div class="rangee" id="rangee">
+<figure><figcaption>Nouveau, profil</figcaption>
+<img src="planche_profil.svg" width="320" height="240"
+     alt="Nouveau mannequin, de profil">
+<p class="legende">Jambes 86,8 px, tronc 57,2, bras 57,8. Les centres articulaires sont en ambre.</p></figure>
+<figure><figcaption>Nouveau, face</figcaption>
+<img src="planche_face.svg" width="320" height="240"
+     alt="Nouveau mannequin, de face">
+<p class="legende">Epaules 36,5 px entre les centres, bassin 16,6. Les pieds sont presque joints : c est la posture neutre du modele.</p></figure>
+<figure><figcaption>Ancien, profil</figcaption>
+<img src="planche_ancien.svg" width="320" height="240"
+     alt="Ancien mannequin, de profil">
+<p class="legende">Jambes 99 px, tronc 41, bras 54. Meme hauteur de dessin, pour comparer les proportions et non l echelle.</p></figure>
+</div>
+<script>
+const b = document.getElementById("bouton");
+const r = document.getElementById("rangee");
+b.addEventListener("click", () => {
+  const masque = r.classList.toggle("masque");
+  b.textContent = masque ? "Afficher les centres articulaires"
+    : "Masquer les centres articulaires";
+});
+</script>
+</body></html>

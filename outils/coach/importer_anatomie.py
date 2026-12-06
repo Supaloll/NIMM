@@ -143,6 +143,7 @@ def articulations(racine):
                 'nom': sous.get('name'),
                 'corps': (sous.findtext('socket_parent') or '').split('/')[-1],
                 't': tuple(c * 1000 for c in vec(sous.findtext('translation'))),
+                'ori': vec(sous.findtext('orientation')),
             }
         joint = {'nom': e.get('name'), 'type': local(e.tag),
                  'parent': frames.get(nom_parent),
@@ -236,8 +237,84 @@ def chaine_neutre(arts):
     return pos
 
 
+def composantes(a, b):
+    """Vecteur a->b, decompose. Repere OpenSim : X avant, Y haut, Z lateral.
+
+    POURQUOI CE DECOUPAGE : une distance 3D n'est PAS une longueur de segment
+    dans notre dessin. Le vecteur hanche -> epaule vaut 541 mm en 3D, mais il
+    contient un decalage LATERAL de 93 mm, qui n'existe pas dans une vue de
+    profil. La longueur utile pour notre squelette 2D est la projection
+    SAGITTALE (avant-arriere + vertical), soit 533 mm.
+    """
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    dz = b[2] - a[2]
+    return {
+        'avant_arriere': dx,
+        'verticale': dy,
+        'laterale': dz,
+        'norme_3d': math.sqrt(dx * dx + dy * dy + dz * dz),
+        'sagittale': math.hypot(dx, dy),
+        'frontale': math.hypot(dy, dz),
+    }
+
+
 def distance(a, b):
     return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+
+
+# ══════════════════════════════════════════
+# 2 bis. LES REPERES DES CORPS
+# ══════════════════════════════════════════
+
+def matrice_rotation(angles_deg):
+    """Angles d'Euler XYZ (convention OpenSim, body-fixed) -> matrice 3x3.
+
+    Sans elle, un deplacement mesure dans le repere d'un os ne veut rien dire :
+    l'axe X d'un femur n'est pas l'avant du corps. C'est la lecture dans un
+    repere COMMUN qui rend le test de signe interpretable.
+    """
+    ax, ay, az = [math.radians(float(a)) for a in angles_deg]
+    cx, sx = math.cos(ax), math.sin(ax)
+    cy, sy = math.cos(ay), math.sin(ay)
+    cz, sz = math.cos(az), math.sin(az)
+    rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]]
+    ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]]
+    rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]]
+    return multiplie(rx, multiplie(ry, rz))
+
+
+def multiplie(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)]
+            for i in range(3)]
+
+
+def applique(m, v):
+    return tuple(sum(m[i][k] * v[k] for k in range(3)) for i in range(3))
+
+
+def orientations(arts):
+    """Matrice de rotation de chaque corps dans le repere du PELVIS, en posture
+    neutre (les rotations articulaires sont nulles, il ne reste que celles des
+    frames)."""
+    rots = {'pelvis': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]}
+    a_visiter = ['pelvis']
+    while a_visiter:
+        courant = a_visiter.pop(0)
+        for a in arts:
+            if not a['parent'] or not a['enfant']:
+                continue
+            if a['parent']['corps'] != courant:
+                continue
+            enfant = a['enfant']['corps']
+            if enfant in rots:
+                continue
+            rots[enfant] = multiplie(rots[courant],
+                                     matrice_rotation(a['parent']['ori']))
+            a_visiter.append(enfant)
+    return rots
+
+
 
 
 def descendants(arts, corps):
@@ -286,15 +363,14 @@ def point_distal(arts, pos, nom_joint):
     return (p[0] - origine[0], p[1] - origine[1], p[2] - origine[2])
 
 
-def test_signe(arts, pos, nom_joint, angle=5.0):
+def test_signe(arts, pos, rots, nom_joint, angle=5.0):
     """Applique `angle` degres a une articulation et regarde ou part le segment.
 
-    C'est la seule facon honnete de connaitre le sens : les axes sont exprimes
-    dans le repere du corps parent, qui n'est pas oriente comme le monde. Les
-    bornes ne disent rien du signe, et default_value = 0 ne prouve pas que la
-    posture est anatomiquement neutre.
+    C'est la seule facon honnete de connaitre le sens : les bornes ne disent rien
+    du signe, et default_value = 0 ne prouve pas que la posture est neutre.
 
-    Rend (axe, deplacement (dx, dy, dz) du point distal le plus lointain).
+    Le deplacement est ramene dans le repere du PELVIS (X avant, Y haut,
+    Z lateral) : mesure dans le repere de l'os, il serait illisible.
     """
     joint = None
     for a in arts:
@@ -310,7 +386,11 @@ def test_signe(arts, pos, nom_joint, angle=5.0):
     if p_local is None:
         return axe, None
     nouveau = rotation_axe(p_local, axe, angle)
-    return axe, tuple(nouveau[i] - p_local[i] for i in range(3))
+    dep_local = tuple(nouveau[i] - p_local[i] for i in range(3))
+    matrice = rots.get(joint['enfant']['corps'])
+    dep = applique(matrice, dep_local) if matrice else dep_local
+    return axe, dep
+
 
 
 
@@ -531,6 +611,37 @@ def rapport(chemin):
     else:
         print('  sommet de la tete          INTROUVABLE')
 
+    print('')
+    print('[CALCULE]  vecteurs : 3D, projection sagittale (profil), composantes')
+    for titre, a, b in (('hanche -> epaule', 'femur_r', 'humerus_r'),
+                        ('hanche -> lombaire', 'femur_r', 'torso'),
+                        ('lombaire -> epaule', 'torso', 'humerus_r')):
+        if a not in pos or b not in pos:
+            continue
+        c = composantes(pos[a], pos[b])
+        print('  %-20s 3D %6.1f | sagittal %6.1f | avant %+6.1f  haut %+6.1f'
+              '  lateral %+6.1f'
+              % (titre, c['norme_3d'], c['sagittale'], c['avant_arriere'],
+                 c['verticale'], c['laterale']))
+    if 'femur_r' in pos and 'humerus_r' in pos:
+        droite = (composantes(pos['femur_r'], pos['torso'])['norme_3d']
+                  + composantes(pos['torso'], pos['humerus_r'])['norme_3d'])
+        print('  (la SOMME des deux troncons vaut %.1f mm : c est elle qui doit'
+              ' etre superieure a la distance directe)' % droite)
+
+    print('')
+    print('[CALCULE]  positions dans le plan sagittal, hanche = origine (mm)')
+    print('  %-10s %8s %8s %8s' % ('corps', 'avant', 'haut', 'lateral'))
+    for nom in ('femur_r', 'tibia_r', 'talus_r', 'calcn_r', 'toes_r', 'torso',
+                'humerus_r', 'ulna_r', 'hand_r'):
+        if nom not in pos or 'femur_r' not in pos:
+            continue
+        p = pos[nom]
+        h = pos['femur_r']
+        print('  %-10s %+8.1f %+8.1f %+8.1f'
+              % (nom, p[0] - h[0], p[1] - h[1], p[2] - h[2]))
+
+
 
     # ── 3. MASSE ET CENTRE DE MASSE ──
     print('')
@@ -558,16 +669,17 @@ def rapport(chemin):
     # ── 4. LES SIGNES, PAR TEST NUMERIQUE ──
     print('')
     print('[CALCULE]  sens des rotations : +5 deg appliques, ou part le segment ?')
-    print('  (deplacements mesures dans le repere du CORPS PARENT, pas dans le')
-    print('   monde : l axe X d un os n est pas forcement l avant du corps)')
+    print('  (deplacements ramenes dans le repere du PELVIS : X avant, Y haut,')
+    print('   Z lateral. Mesure dans le repere de l os, ce serait illisible)')
+    rots = orientations(arts)
     for joint, nom_nimm in ARTICULATIONS:
-        axe, dep = test_signe(arts, pos, joint)
+        axe, dep = test_signe(arts, pos, rots, joint)
         if dep is None:
             print('  %-18s aucun point distal mesurable' % nom_nimm)
             continue
-        print('  %-18s axe=(%3.0f,%3.0f,%3.0f)  deplacement '
-              '(%+7.1f, %+7.1f, %+7.1f) mm'
-              % (nom_nimm, axe[0], axe[1], axe[2], dep[0], dep[1], dep[2]))
+        sens = 'AVANCE' if dep[0] > 1 else ('RECULE' if dep[0] < -1 else '?')
+        print('  %-18s avant %+7.1f  haut %+7.1f  lateral %+7.1f   -> %s'
+              % (nom_nimm, dep[0], dep[1], dep[2], sens))
 
     # ── 5. LES BORNES ──
     print('')
