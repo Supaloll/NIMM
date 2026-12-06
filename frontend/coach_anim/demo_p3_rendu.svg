@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
 <style>
-@keyframes tibia{0%{transform:rotate(24.00deg)}100%{transform:rotate(24.00deg)}}
+@keyframes tibia{0%{transform:rotate(36.99deg)}100%{transform:rotate(36.99deg)}}
 .tibia{animation:tibia 2.800s ease-in-out infinite}
-@keyframes cuisse{0%{transform:rotate(-94.00deg)}100%{transform:rotate(-94.00deg)}}
+@keyframes cuisse{0%{transform:rotate(-99.96deg)}100%{transform:rotate(-99.96deg)}}
 .cuisse{animation:cuisse 2.800s ease-in-out infinite}
 @keyframes tronc{0%{transform:rotate(100.00deg)}100%{transform:rotate(100.00deg)}}
 .tronc{animation:tronc 2.800s ease-in-out infinite}
 @keyframes bras{0%{transform:rotate(-90.00deg)}100%{transform:rotate(-90.00deg)}}
 .bras{animation:bras 2.800s ease-in-out infinite}
 @media (prefers-reduced-motion: reduce){
-.tibia{animation:none;transform:rotate(24.00deg)}
-.cuisse{animation:none;transform:rotate(-94.00deg)}
+.tibia{animation:none;transform:rotate(36.99deg)}
+.cuisse{animation:none;transform:rotate(-99.96deg)}
 .tronc{animation:none;transform:rotate(100.00deg)}
 .bras{animation:none;transform:rotate(-90.00deg)}
 }

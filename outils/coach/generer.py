@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinematique                      # noqa: E402
+import equilibrage                      # noqa: E402
 import rendu_svg                        # noqa: E402
 
 RACINE = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -105,18 +106,37 @@ def main():
         return 1
     mouvement = charge(chemin_mouvement)
 
-    # Les angles doivent etre dans les bornes AVANT de generer : on peut le dire
-    # sans bloquer, mais il faut le voir.
-    lignes, violations = rapport(gabarit, mouvement, CHEVILLE)
+    # 1. Le moteur CHERCHE l'equilibre sur chaque position-cle : il avance le
+    #    bassin et laisse la cinematique inverse recalculer la jambe.
+    equilibre, bilans = equilibrage.mouvement_equilibre(gabarit, mouvement,
+                                                        CHEVILLE)
     print('Mouvement : %s (%s)' % (mouvement.get('nom', ident),
                                    mouvement.get('view', '?')))
+    for b in bilans:
+        d = b['details']
+        etat = 'dans la zone' if b['score']['dans_zone'] else 'HORS ZONE'
+        print('  t=%.2f  bassin %+6.1f px  CM %6.1f -> %6.1f  (%s)'
+              % (b['time'], d.get('deplace', 0.0), d.get('cm_avant',
+                                                         b['score'].get('vise', 0)),
+                 d.get('cm_apres', b['score'].get('vise', 0)), etat))
+
+    # 2. Verification sur TOUT le cycle interpole, pas seulement aux cles.
+    echantillons = equilibrage.cycle(gabarit, CHEVILLE, equilibre,
+                                     {'corriger': False})
+    hors = [e for e in echantillons if not e['score']['dans_zone']]
+    print('  cycle : %d instants verifies, %d hors zone'
+          % (len(echantillons), len(hors)))
+
+    lignes, violations = rapport(gabarit, equilibre, CHEVILLE)
     for ligne in lignes:
         print('  ' + ligne)
-
+    for e in hors[:5]:
+        violations.append('t=%.2f hors zone (ecart %.0f %% de la base)'
+                          % (e['t'], 100 * e['score']['ecart']))
     if not os.path.isdir(SORTIE):
         os.makedirs(SORTIE)
     chemin = os.path.join(SORTIE, ident + '.svg')
-    poids = rendu_svg.ecrire(gabarit, mouvement, CHEVILLE, chemin)
+    poids = rendu_svg.ecrire(gabarit, equilibre, CHEVILLE, chemin)
 
     print('')
     print('Fichier  : %s' % chemin)

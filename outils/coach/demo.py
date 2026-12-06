@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinematique                      # noqa: E402
+import equilibrage                      # noqa: E402
 import rendu_svg                        # noqa: E402
 
 RACINE = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -133,23 +134,29 @@ def page(gabarit):
             f.write(contenu)
         return nom
 
-    def verdict(angles):
-        points, bouts, cumuls = _etat(gabarit, angles, CHEVILLE)
-        e = cinematique.equilibre(gabarit, points, cumuls, CHEVILLE)
-        if e['equilibre']:
-            return ('equilibre : centre de masse a %.1f px du talon, base de '
-                    '%.0f px' % (e['marge_arriere'],
-                                 e['pointe'] - e['talon']))
-        return ('DESEQUILIBRE : centre de masse %.1f px derriere le talon'
-                % (-e['marge_arriere']))
+    def texte_bilan(details, bilan):
+        """Ce que le moteur a fait, en clair."""
+        base_px = (bilan.get('vise', 0) - bilan.get('marge', 0)) or 41
+        if abs(details.get('deplace', 0.0)) < 0.5:
+            return ('deja equilibre : centre de masse a %.1f px du talon'
+                    % (bilan['fraction'] * 41))
+        return ('moteur : bassin avance de %+.0f px, centre de masse '
+                '%.1f -> %.1f (zone %s)'
+                % (details['deplace'], details.get('cm_avant', 0),
+                   details.get('cm_apres', 0),
+                   'tenue' if bilan['dans_zone'] else 'NON TENUE'))
 
     blocs = []
     for i, (titre, angles) in enumerate(POSTURES):
+        # Le moteur CHERCHE l'equilibre AVANT de dessiner : les vignettes
+        # montrent le resultat du moteur, pas la posture brute du fichier.
+        angles_eq, bilan, details = equilibrage.equilibrer(gabarit, CHEVILLE,
+                                                           angles)
         base = 'demo_p%d' % (i + 1)
         f_sk = ecrit(base + '_squelette.svg',
-                     svg_squelette(gabarit, angles, CHEVILLE))
+                     svg_squelette(gabarit, angles_eq, CHEVILLE))
         f_rd = ecrit(base + '_rendu.svg',
-                     svg_posture(gabarit, angles, CHEVILLE))
+                     svg_posture(gabarit, angles_eq, CHEVILLE))
         blocs.append(
             '<figure><figcaption>' + titre + '</figcaption>'
             '<div class="duo"><img src="' + f_sk + '" width="320" height="240"'
@@ -158,9 +165,14 @@ def page(gabarit):
             ' alt="Rendu dessine : ' + titre + '"></div>'
             '<p class="legende">squelette technique (avec le centre de masse) / '
             'rendu final — memes donnees geometriques</p>'
-            '<p class="verdict">' + verdict(angles) + '</p></figure>')
+            '<p class="verdict">' + texte_bilan(details, bilan)
+            + '</p></figure>')
 
     mouvement = charge(os.path.join(MOUVEMENTS, 'squat.json'))
+    # Le squat anime est AUSSI equilibre par le moteur : sinon la vignette
+    # montrerait un mouvement que le generateur ne produirait pas.
+    mouvement, _bilans = equilibrage.mouvement_equilibre(gabarit, mouvement,
+                                                         CHEVILLE)
     ecrit('squat.svg', rendu_svg.svg_du_mouvement(gabarit, mouvement, CHEVILLE))
 
     gab = gabarit['segments']

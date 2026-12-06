@@ -347,7 +347,80 @@ se ressembleront.
 jambe, squat animé propre). S'il ne convient pas, on s'arrête là et les photos
 avec le fondu restent — c'est le critère d'arrêt écrit au § 7.
 
-## 12. Le centre de masse — Laurent avait raison (06/12/2026)
+## Le moteur d'équilibrage — la recherche, pas la vérification (06/12/2026)
+
+> Cette section est la **réponse** au constat décrit juste après
+> (« Le centre de masse — Laurent avait raison »). L'ordre est inversé parce que
+> les deux ont été écrites dans la même session : on lit ici le moteur, puis le
+> défaut qu'il corrige.
+
+### La demande
+
+Laurent : « mathématiquement il tient encore debout, mais dans la réalité on ne
+ferait pas un squat de cette façon. Il nous manque une notion : **la recherche de
+l'équilibre, plutôt que la simple vérification**. Un humain adapte l'inclinaison
+de son tronc, la position de son bassin, la flexion de ses chevilles. »
+
+Et la consigne, qui vaut pour tout le chantier : **« ce que je ne voudrais surtout
+pas, c'est que tu corriges simplement les angles du squat pour que le résultat
+soit visuellement meilleur. C'est le moteur qu'on cherche à améliorer. »**
+
+### Les cinq pistes, traitées une par une
+
+| Piste | Ce qui a été fait |
+|---|---|
+| 1. CM pondéré, pas une moyenne | Vérifié : le barycentre pondéré donne **108** en y, une moyenne d'articulations donnerait **95** — **13 px d'écart**, donc le poids du tronc (50 %) sert vraiment. Un test le contrôle. |
+| 2. Base d'appui = contacts réels | `base_appui()` accepte `{talon: bool, pointe: bool}`. Pied à plat : toute la base. Sur la pointe : la base commence à la cheville. Aucun contact : **erreur**, c'est une chute. |
+| 3. Marge de stabilité | `score()` rend quatre informations : `dans_base` (survit), `dans_zone` (tient bien), `ecart` (distance normalisée à la cible), `marge` (pixels jusqu'au bord). |
+| 4. Ajustement automatique | `equilibrer()` **avance ou recule le bassin** par balayage de 141 positions, recalcule la jambe par IK, et garde le buste solidaire de la cuisse. |
+| 5. Vérification sur tout le mouvement | `cycle()` échantillonne **26 instants** entre les positions-clé (interpolation linéaire des angles) et mesure l'équilibre à chacun. |
+
+### La cible : 40 % de la base, pas 55 %
+
+Premier essai avec le milieu du pied (50-55 %) : **la position debout elle-même
+était déclarée déséquilibrée**, ce qui n'a aucun sens. La raison est simple : la
+cheville est déjà à **27 %** de la base, et le centre de masse d'un humain debout
+tombe à peine en avant d'elle — quelques centimètres, pas au milieu du pied.
+
+Cible retenue : **40 % de la base**, tolérance **± 18 %**. Soit, ici, une zone de
+159 à 174 px. Debout (CM = 161,4) y est ; le défaut d'origine (151,9) n'y est pas.
+
+### Le résultat sur le squat
+
+| Position | Avant | Après le moteur | Ce qu'il a fait |
+|---|---|---|---|
+| Debout | 161,4 (dans la zone) | **161,4** | rien : déjà équilibré |
+| Mi-descente | 151,9 (hors zone) | **166,8** | bassin **+15 px**, tibia 12 → 23,7°, cuisse −45 → −49,6° |
+| Squat bas | 154,3 (hors zone) | **166,5** | bassin **+12 px**, tibia 24 → 37°, cuisse −94 → −100° |
+
+**26 instants vérifiés, 0 hors zone.** Le bassin est maintenant à x = 145,9 en
+position basse, au lieu de 133,9 : le squat n'est plus « assis en arrière ».
+
+### Ce que le moteur change, et ce qu'il ne change pas
+
+- **Il change** : la position horizontale du bassin (donc les angles de hanche et
+  de cheville, recalculés par IK).
+- **Il ne change pas** : la **hauteur** du bassin (la profondeur du squat est
+  conservée, un test le vérifie), ni les longueurs de segment, ni les bornes
+  articulaires (testées).
+- **Il ne retouche pas le JSON** : le fichier garde les angles demandés, le moteur
+  comble l'écart à la génération. Un test vérifie que le JSON brut **reste**
+  déséquilibré — si quelqu'un « corrige » le fichier à la main pour faire joli,
+  le test échoue.
+
+### Ce qui reste ouvert
+
+- Le solveur ne déplace que le **bassin en x**. Il ne touche ni au tronc ni aux
+  bras : c'est volontaire pour l'instant (le buste suit la cuisse), mais un
+  humain ajuste aussi son buste. À étudier si un exercice le réclame.
+- Les **appuis multiples** (pompes : deux mains et deux pieds) ne sont pas gérés :
+  il faudra une IK à quatre contacts, et c'est le banc d'essai de l'étape 3.
+- La **perte d'équilibre volontaire** (fente avant, montée sur chaise) se règle
+  par `corriger=False` au niveau du mouvement : on mesure sans corriger, et on
+  l'assume.
+
+## Le centre de masse — Laurent avait raison (06/12/2026)
+
 
 ### Le constat
 

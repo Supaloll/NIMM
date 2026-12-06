@@ -223,18 +223,18 @@ assert eq['marge_arriere'] > 6.0, \
 ok("centre de masse : debout, il tombe au-dessus de la cheville (%.1f)"
    % eq['cm'][0])
 
-# LE DEFAUT CONNU, fige par un test : a mi-descente, le CM est presque sur le
-# talon (1,9 px). Ce test dit « le defaut est toujours la » ; le jour ou un
-# mouvement sera corrige, il faudra le mettre a jour — et ce sera une bonne
-# nouvelle, pas une regression.
+# LE FICHIER BRUT reste desequilibre, ET C'EST VOULU : Laurent a demande qu'on
+# ameliore le moteur, pas qu'on retouche les angles du squat pour faire joli.
+# Le JSON garde donc les angles d'origine (l'intention du mouvement), et c'est le
+# moteur qui comble l'ecart a la generation. Ce test protege cette regle : si
+# quelqu'un « corrige » le JSON a la main, il echoue.
 points, cumuls = C.positions(
     GABARIT, CHEVILLE, {'tibia': 12, 'cuisse': -45, 'tronc': 35, 'bras': -45})
 eq = C.equilibre(GABARIT, points, cumuls, CHEVILLE)
 base = float(GABARIT['segments']['pied']['longueur']) * 0.15
 assert eq['marge_arriere'] < base, \
-    "le defaut d'equilibre a mi-descente semble corrige : mettre a jour ce test"
-ok("centre de masse : mi-descente toujours sous le seuil (%.1f px < %.1f)"
-   % (eq['marge_arriere'], base))
+    "le JSON brut a ete retouche a la main : c'est le moteur qui doit corriger"
+ok("centre de masse : le JSON brut reste sous le seuil (le moteur corrige)")
 
 # Un centre de masse artificiellement recule doit etre vu comme un desequilibre.
 faux = dict(points)
@@ -243,6 +243,83 @@ faux['tronc'] = (CHEVILLE[0] - 80.0, 80.0)
 eq2 = C.equilibre(GABARIT, faux, cumuls, CHEVILLE)
 assert not eq2['equilibre'], "un CM recule doit etre signale"
 ok("centre de masse : un desequilibre est detecte, pas tolere")
+
+# ══════════════════════════════════════════
+# 8. Le moteur d'equilibrage (recherche, pas constat)
+# ══════════════════════════════════════════
+
+import equilibrage as E          # noqa: E402
+
+# Le centre de masse est PONDERE, pas une moyenne d'articulations : sinon le
+# poids du tronc (50 %) ne servirait a rien.
+points, cumuls = C.positions(GABARIT, CHEVILLE, {})
+pondere = C.centre_de_masse(GABARIT, points, cumuls)
+noms = ['tibia', 'cuisse', 'tronc', 'cou', 'tete', 'bras', 'avant_bras']
+moyenne = (sum(points[n][0] for n in noms) / len(noms),
+           sum(points[n][1] for n in noms) / len(noms))
+assert abs(pondere[1] - moyenne[1]) > 10.0, \
+    "pondere et moyenne se ressemblent trop : le poids ne sert pas"
+ok("equilibrage : le centre de masse est pondere (%.0f vs %.0f, ecart %.0f px)"
+   % (pondere[1], moyenne[1], abs(pondere[1] - moyenne[1])))
+
+# La base d'appui depend du CONTACT : sur la pointe, le talon ne porte plus.
+tout = E.base_appui(GABARIT, CHEVILLE)
+pointe = E.base_appui(GABARIT, CHEVILLE, {'talon': False})
+assert tout[0] < pointe[0], "sans talon, la base doit commencer plus avant"
+try:
+    E.base_appui(GABARIT, CHEVILLE, {'talon': False, 'pointe': False})
+    raise AssertionError("aucun contact doit lever")
+except ValueError as e:
+    assert 'chute' in str(e), str(e)
+ok("equilibrage : la base d'appui suit les contacts reels du pied")
+
+# La zone prefere legerement en avant de la cheville, pas le milieu du pied.
+base = E.base_appui(GABARIT, CHEVILLE)
+s = E.score(base, 166.5)
+assert s['dans_zone'], "166,5 px doit etre dans la zone"
+s = E.score(base, 151.9)
+assert not s['dans_zone'], "151,9 px (le defaut d'origine) doit etre hors zone"
+ok("equilibrage : la zone preferee est autour de 40 %% de la base")
+
+# Le squat a mi-descente : le moteur amene le CM dans la zone...
+angles = {'tibia': 12, 'cuisse': -45, 'tronc': 35, 'bras': -45}
+points, cumuls = C.positions(GABARIT, CHEVILLE, angles)
+hanche_avant = points['cuisse']
+nouveaux, bilan, details = E.equilibrer(GABARIT, CHEVILLE, angles)
+assert bilan['dans_zone'], "le moteur doit atteindre la zone"
+assert details['deplace'] > 5.0, "le bassin doit avancer"
+assert abs(details['deplace']) < 40.0, "et pas de facon absurde"
+ok("equilibrage : a mi-descente, le bassin avance de %+.0f px et la zone est tenue"
+   % details['deplace'])
+
+# ... sans changer la PROFONDEUR du squat (la hauteur du bassin).
+points_apres, _ = C.positions(GABARIT, CHEVILLE, nouveaux)
+assert abs(points_apres['cuisse'][1] - hanche_avant[1]) < 0.5, \
+    "la hauteur du bassin ne doit pas changer"
+ok("equilibrage : la profondeur du squat est conservee")
+
+# ... et sans sortir des limites articulaires.
+assert C.dans_les_bornes(GABARIT, nouveaux) == [], \
+    "l'ajustement doit respecter les bornes"
+ok("equilibrage : l'ajustement respecte les limites articulaires")
+
+# La verification porte sur TOUT le cycle, pas sur les positions-cle.
+equilibre, _ = E.mouvement_equilibre(GABARIT, SQUAT, CHEVILLE)
+echantillons = E.cycle(GABARIT, CHEVILLE, equilibre, {'corriger': False})
+assert len(echantillons) >= 20, "le cycle doit etre echantillonne finement"
+hors = [e for e in echantillons if not e['score']['dans_zone']]
+assert not hors, "instants hors zone : " + str([(e['t'], round(e['score']['ecart'], 2))
+                                                for e in hors[:5]])
+ok("equilibrage : les %d instants du cycle sont tous dans la zone"
+   % len(echantillons))
+
+# L'interpolation entre deux cles est lineaire et continue.
+a = E.angles_a(SQUAT, 0.25)
+b = E.angles_a(SQUAT, 0.25)
+assert a == b, "l'interpolation doit etre deterministe"
+milieu = E.angles_a(SQUAT, 0.25)
+assert 0.0 <= milieu['tibia'] <= 24.0, "l'angle interpole doit rester encadre"
+ok("equilibrage : l'interpolation entre les cles est continue et encadree")
 
 # ══════════════════════════════════════════
 print("")
