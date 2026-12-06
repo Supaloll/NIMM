@@ -1,6 +1,6 @@
 # Backlog NIMM 🥨
 
-_État au 04/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
+_État au 06/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
 `ARCHITECTURE.md`, ce qui **est** (le journal). Une ligne = une chose, avec son
 pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 
@@ -70,13 +70,23 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 4. **Reste du cahier VSBot** (`docs/CAHIER_DES_CHARGES_VSBOT.md`) :
    `list_tree`, écriture outillée **avec diff avant écriture**, annulation par
    étape, timeline. `read_file` est déjà la brique de lecture.
-5. **Chantier « Coach sportif »** — il démarre, et il se suit dans
-   **`docs/coach_sportif.md`** : feuille de route en 8 étapes, cases à cocher,
-   questions ouvertes et journal d'avancement. Ordre conseillé : le catalogue,
-   puis le **lecteur de séance** (l'étape qui compte le plus), puis la voix,
-   puis les avis. Rien n'est codé au 05/12/2026 ; les deux tables prévues
-   (`avis_exercices`, `seances`) sont des modifications de structure SQLite,
-   donc niveau 3.
+5. **Chantier « Coach sportif »** — il avance vite, et il se suit dans
+   **`docs/coach_sportif.md`** (feuille de route, journal) et
+   **`docs/coach_mannequin.md`** (moteur d'animation, décisions techniques).
+   **Fait au 06/12/2026** : lecteur de séance (chrono, pause, arrêt, Wake Lock),
+   catalogue de **80 exercices** avec muscles et articulations, module coach
+   (filtrage, plan par LLM ou par défaut, progression), mannequin articulé
+   (gabarit, cinématique FK + IK, **moteur d'équilibrage**, page de démo).
+   **La voix est abandonnée** (décision de Laurent du 05/12 : la mécanique et les
+   bips suffisent).
+   **Prochaine étape : le banc d'essai du mannequin** — c'est là que le moteur
+   sera vraiment mis à l'épreuve : pompes (**quatre appuis**, IK à plusieurs
+   contacts), jumping jack (vue de face, symétrie), fentes (asymétrie), dips sur
+   chaise (objet), étirement des quadriceps (position tenue). Vérifier :
+   `python outils/coach/generer.py <exercice>` doit sortir **0 violation** et
+   **0 instant hors zone** sur les 26 du cycle.
+   Ensuite : l'étape 5 (carte récap dans le chat) puis l'étape 6 (journal des
+   séances, tables `avis_exercices` et `seances` — niveau 3, validation requise).
 
 ---
 
