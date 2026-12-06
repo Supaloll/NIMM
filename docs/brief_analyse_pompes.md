@@ -97,10 +97,21 @@ C'est la SEULE source des longueurs de segments. Aucun mouvement ne peut en modi
     "angle": "degres, positif = sens horaire a l'ecran, mesure dans le repere du segment parent (les angles se cumulent)"
   },
 
+  "convention": {
+    "version": 2,
+    "date": "06/12/2026",
+    "pourquoi": "Les anciennes bornes (angle_min/angle_max) etaient des butees dans une convention maison : on ne pouvait ni les sourcer ni les comprendre sans lire le code. Elles sont remplacees par une position neutre, un axe, un sens et une AMPLITUDE ANATOMIQUE, lisibles independamment du moteur de rendu.",
+    "neutre": "Direction du segment quand son articulation est en POSITION NEUTRE, dans le repere du parent. L'angle 0 du fichier de mouvement correspond toujours a cette position : c'est ce qui rend les fichiers lisibles.",
+    "axe": "Axe de rotation. 'z' = perpendiculaire au plan de la vue (le seul possible en 2D) ; les axes 'x' et 'y' viendront avec la 3D.",
+    "sens": "+1 ou -1. C'est la SEULE conversion entre l'angle anatomique et l'angle moteur : angle_anatomique = sens * angle_moteur. Il depend du membre (le genou et le coude flechissent en sens opposes).",
+    "amplitude": "{min, max, source} en degres ANATOMIQUES, signes autour du neutre : flexion positive, extension negative. `source` est obligatoire : une limite sans source n'est pas une limite, c'est un reglage.",
+    "regle": "Une amplitude ne s'elargit JAMAIS pour faire passer un exercice. Si un mouvement depasse, c'est le mouvement qui est revu, ou l'amplitude qui est sourcee autrement, avec sa reference."
+  },
+
   "segments": {
     "pied": {
       "parent": null,
-      "repos": [1, 0],
+      "neutre": [1, 0],
       "longueur": 41,
       "hauteur": 15,
       "bas_du_pied": 8,
@@ -108,80 +119,110 @@ C'est la SEULE source des longueurs de segments. Aucun mouvement ne peut en modi
       "points_contact": { "talon": [-7, 8], "pointe": [24, 8] },
       "masse": 0.04,
       "centre": 0.5,
-      "commentaire": "Le pied pointe vers l'avant (+x). C'est la racine : en mode 'angles' il ne recoit aucun angle, donc il ne tourne jamais. En mode 'appuis' (pompes) on le pose sur sa POINTE avec une orientation. points_contact donne le coin bas du dessin de chaque extremite, en repere local : a plat, les deux sont a +8, ce qui redonne exactement bas_du_pied."
+      "commentaire": "Le pied pointe vers l'avant (+x). C'est la racine : en mode 'angles' il ne recoit aucun angle, donc il ne tourne jamais. En mode 'appuis' on le pose sur sa POINTE avec une orientation. Ce n'est PAS une articulation : il n'a ni axe, ni sens, ni amplitude."
     },
     "tibia": {
       "parent": "pied",
-      "repos": [0, -1],
+      "neutre": [0, -1],
       "longueur": 49,
       "epaisseur": 15,
-      "angle_min": -20,
-      "angle_max": 65,
+      "articulation": "cheville",
+      "axe": "z",
+      "sens": 1,
+      "amplitude": {
+        "min": -20,
+        "max": 65,
+        "source": "PROVISOIRE, NON SOURCEE. La cheville ne pourra etre bornee correctement qu'apres le chantier du pied a deux segments : aujourd'hui la racine EST le pied, donc l'angle du tibia depend de l'orientation du pied. Une meme valeur ne veut pas dire la meme chose au squat (pied a plat) et en pompe (pied pose sur la pointe). On garde donc les bornes historiques, en le disant."
+      },
       "masse": 0.09,
       "centre": 0.43,
-      "commentaire": "Monte depuis la cheville. angle_min/max = debattement de la cheville (dorsiflexion positive). ELARGI LE 06/12/2026 pour les pompes : en appui sur la pointe, le tibia est presque horizontal alors que le pied descend, soit ~60 deg d'extension plantaire. Un humain fait ~20 deg de dorsiflexion et ~50-60 deg d'extension plantaire ; -10/40 etait une valeur de squat, pas une amplitude de cheville."
+      "commentaire": "Monte depuis la cheville. Position neutre : le tibia est vertical, le pied horizontal, soit 90 deg entre les deux."
     },
     "cuisse": {
       "parent": "tibia",
-      "repos": [0, -1],
+      "neutre": [0, -1],
       "longueur": 50,
       "epaisseur": 22,
-      "angle_min": -130,
-      "angle_max": 5,
+      "articulation": "genou",
+      "axe": "z",
+      "sens": -1,
+      "amplitude": {
+        "min": -5,
+        "max": 135,
+        "source": "AAOS, Joint Motion (1965), valeurs usuelles : flexion 135, hyperextension 5. Ordre de grandeur NON reverifie a la source le 06/12/2026."
+      },
       "masse": 0.20,
       "centre": 0.5,
-      "commentaire": "Monte depuis le genou. Negatif = le genou plie (la cuisse part en arriere). angle_max porte a 5 le 06/12/2026 : quelques degres d'hyperextension sont normaux, et surtout une jambe TENDUE doit tomber exactement sur 0, donc la moindre imprecision de calcul la mettait hors bornes."
+      "commentaire": "Monte depuis le genou. Position neutre : jambe tendue, tibia et cuisse alignes. Flexion = genou qui plie, et elle va dans le sens NEGATIF du moteur (d'ou sens = -1)."
     },
     "tronc": {
       "parent": "cuisse",
-      "repos": [0, -1],
+      "neutre": [0, -1],
       "longueur": 41,
       "largeur_epaules": 30,
-      "angle_min": -25,
-      "angle_max": 130,
+      "articulation": "hanche",
+      "axe": "z",
+      "sens": 1,
+      "amplitude": {
+        "min": -30,
+        "max": 120,
+        "source": "AAOS, Joint Motion (1965), valeurs usuelles : flexion 120, extension 30. Ordre de grandeur NON reverifie a la source le 06/12/2026."
+      },
       "masse": 0.50,
       "centre": 0.5,
-      "commentaire": "Monte depuis la hanche. Positif = le buste se redresse par rapport a la cuisse. angle_min porte a -25 le 06/12/2026 : sur une planche (pompes), le dos est dans l'axe de la cuisse, et un modele 2D sans bassin dessine alors un tronc legerement en arriere de -10 a -20 deg. Ce n'est pas une extension lombaire, c'est la limite du modele — mieux vaut le dire ici que dans un commentaire de mouvement."
+      "commentaire": "Monte depuis la hanche. C'est l'articulation de la HANCHE : elle mesure l'ecart entre la cuisse et le buste. Position neutre : debout, buste et cuisse alignes (0 dans le moteur, 180 deg en anatomie). Flexion = buste qui vient vers la cuisse, et elle va dans le sens POSITIF du moteur (sens = +1)."
     },
     "cou": {
       "parent": "tronc",
-      "repos": [0, -1],
+      "neutre": [0, -1],
       "longueur": 8,
       "masse": 0.0,
       "centre": 0.5,
-      "commentaire": "Masse comptee avec la tete : le cou ne pese presque rien."
+      "commentaire": "Monte depuis les epaules. Ce n'est pas une articulation de notre modele : le cou ne plie pas."
     },
     "tete": {
       "parent": "cou",
-      "repos": [0, -1],
+      "neutre": [0, -1],
       "longueur": 0,
       "largeur": 24,
       "hauteur": 28,
       "masse": 0.08,
       "centre": 0.5,
-      "commentaire": "Ellipse posee au sommet du cou : pas de longueur propre."
+      "commentaire": "Ellipse posee au sommet du cou : pas de longueur propre, donc pas d'articulation."
     },
     "bras": {
       "parent": "tronc",
-      "repos": [0, 1],
+      "neutre": [0, 1],
       "longueur": 28,
       "epaisseur": 10,
-      "angle_min": -180,
-      "angle_max": 90,
+      "articulation": "epaule",
+      "axe": "z",
+      "sens": -1,
+      "amplitude": {
+        "min": -60,
+        "max": 180,
+        "source": "AAOS, Joint Motion (1965), valeurs usuelles : flexion 180, extension 60. Ordre de grandeur NON reverifie a la source le 06/12/2026."
+      },
       "masse": 0.05,
       "centre": 0.5,
-      "commentaire": "PEND vers le bas (+y) quand l'angle vaut 0. Negatif = le bras monte devant."
+      "commentaire": "PEND vers le bas (+y) quand l'angle vaut 0 : c'est la position neutre. Flexion = le bras monte devant, et elle va dans le sens NEGATIF du moteur (sens = -1)."
     },
     "avant_bras": {
       "parent": "bras",
-      "repos": [0, 1],
+      "neutre": [0, 1],
       "longueur": 26,
       "epaisseur": 10,
-      "angle_min": -150,
-      "angle_max": 0,
+      "articulation": "coude",
+      "axe": "z",
+      "sens": -1,
+      "amplitude": {
+        "min": 0,
+        "max": 150,
+        "source": "AAOS, Joint Motion (1965), valeur usuelle : flexion 150, pas d'hyperextension. Ordre de grandeur NON reverifie a la source le 06/12/2026."
+      },
       "masse": 0.04,
       "centre": 0.5,
-      "commentaire": "Pend aussi : negatif = le coude se plie vers l'avant."
+      "commentaire": "Pend aussi. Position neutre : bras tendu (0 en anatomie). La flexion va dans le sens NEGATIF du moteur (sens = -1)."
     }
   },
 
@@ -192,6 +233,28 @@ C'est la SEULE source des longueurs de segments. Aucun mouvement ne peut en modi
     "membre_arriere": "#a8a6a4",
     "contour": "#201c1a",
     "contour_bras": "#bdbab7"
+  },
+
+  "enveloppe": {
+    "note": "Le VOLUME reellement occupe par le corps, en demi-epaisseur (rayon). Il sert aux contraintes physiques (sol, collisions), JAMAIS au dessin : l'habillage n'a pas le droit de le lire. Decouple de `epaisseur` (qui est une valeur de trace) : ici, c'est de la matiere. Le rayon du bras vaut 7.5 parce que le contour dessine 15 px de large, meme si l'interieur en fait 10.",
+    "rayon_unite": "pixel du cadre 320x240",
+    "capsules": {
+      "pied": { "type": "semelle", "rayon": 0,
+                "commentaire": "Le pied n'est PAS un tube : c'est une PLAQUE dont la face inferieure touche le sol. Son enveloppe est donc sa semelle, du talon a la pointe, sans rayon. Avec un rayon de 7.5 (le premier essai), le pied inclinait a 42 deg s'enfoncait de 5.57 px des la premiere execution du verificateur, alors que le contact declare etait juste : le volume et le point de contact se contredisaient." },
+      "tibia": { "type": "segment", "rayon": 7.5 },
+      "cuisse": { "type": "segment", "rayon": 11 },
+      "tronc": { "type": "multi", "commentaire": "Trois capsules empilees (bassin, taille, poitrine), choisies par ChatGPT et Laurent le 06/12/2026 plutot qu'une capsule unique ou un rectangle. Le CHEVAUCHEMENT des trois est normal : c'est la meme matiere. Le tronc n'est pas un tube, une seule capsule autoriserait un coude a entrer dans le ventre.",
+        "fractions": [
+          { "nom": "bassin", "debut": 0.0, "fin": 0.30, "rayon": 12 },
+          { "nom": "taille", "debut": 0.25, "fin": 0.70, "rayon": 9 },
+          { "nom": "poitrine", "debut": 0.60, "fin": 1.0, "rayon": 15 }
+        ] },
+      "cou": { "type": "segment", "rayon": 5 },
+      "tete": { "type": "sphere", "rayon": 14, "decalage": [0, -14],
+                "commentaire": "Une ellipse 24x28 : on prend une sphere de rayon 14, decalee de 14 px vers le haut dans le repere local (le crane est au-dessus du sommet du cou). Le decalage appartient a l'ENVELOPPE, pas au dessin : c'est une donnee anatomique." },
+      "bras": { "type": "segment", "rayon": 7.5 },
+      "avant_bras": { "type": "segment", "rayon": 7.5 }
+    }
   },
 
   "hauteur_totale": 179,
@@ -265,7 +328,7 @@ def positions(gabarit, cheville, angles, rotation_racine=0.0):
     def pose(nom, parent):
         seg = segments[nom]
         cumuls[nom] = cumuls[parent] + float(angles.get(nom, 0.0))
-        rx, ry = seg['repos']
+        rx, ry = seg['neutre']
         dx, dy = rotation(rx, ry, cumuls[nom])
         px, py = points[parent]
         long = float(seg.get('longueur', 0.0))
@@ -285,27 +348,71 @@ def point_du_bout(gabarit, points, cumuls, nom):
     `points[nom]` est l'articulation PROXIMALE ; ceci ajoute la longueur.
     """
     seg = gabarit['segments'][nom]
-    rx, ry = seg['repos']
+    rx, ry = seg['neutre']
     dx, dy = rotation(rx, ry, cumuls[nom])
     long = float(seg.get('longueur', 0.0))
     x, y = points[nom]
     return (x + dx * long, y + dy * long)
 
 
+def bornes(seg):
+    """Les bornes de l'angle MOTEUR, deduites de l'amplitude ANATOMIQUE.
+
+    L'amplitude est donnee en degres **anatomiques**, signes autour de la
+    position neutre : flexion positive, extension negative. Le moteur, lui,
+    tourne dans un sens qui depend du membre, d'ou `sens` (+1 ou -1) : c'est la
+    seule conversion, et elle vit ici, a un seul endroit.
+
+    Rend (min, max), ou (None, None) si l'articulation n'a pas d'amplitude
+    declaree (le pied et la tete, par exemple : ce ne sont pas des articulations).
+    """
+    amplitude = seg.get('amplitude')
+    if not amplitude:
+        return (None, None)
+    sens = float(seg.get('sens', 1))
+    a = float(amplitude['min']) * sens
+    b = float(amplitude['max']) * sens
+    return (min(a, b), max(a, b))
+
+
+def anatomique(seg, angle_moteur):
+    """L'angle ANATOMIQUE (flexion positive) correspondant a un angle moteur."""
+    return float(seg.get('sens', 1)) * float(angle_moteur)
+
+
+def moteur(seg, angle_anatomique):
+    """L'angle MOTEUR correspondant a un angle anatomique. Une multiplication."""
+    return float(seg.get('sens', 1)) * float(angle_anatomique)
+
+
 def dans_les_bornes(gabarit, angles):
-    """Rend la liste des articulations hors limites (vide si tout va bien)."""
+    """Rend la liste des articulations hors limites (vide si tout va bien).
+
+    Le message donne les DEUX lectures : l'angle moteur (celui du fichier de
+    mouvement) et l'angle anatomique (celui qu'un humain comprend). Sans les
+    deux, on ne sait jamais de quoi on parle.
+    """
     fautes = []
     for nom, valeur in (angles or {}).items():
         seg = gabarit['segments'].get(nom)
         if not seg:
             fautes.append('%s : articulation inconnue' % nom)
             continue
-        mini, maxi = seg.get('angle_min'), seg.get('angle_max')
+        mini, maxi = bornes(seg)
         if mini is not None and valeur < mini:
-            fautes.append('%s = %.1f < min %.1f' % (nom, valeur, mini))
+            fautes.append(
+                '%s = %.1f < min moteur %.1f  (soit %.1f deg d amplitude '
+                'anatomique, minimum %.1f)'
+                % (nom, valeur, mini, anatomique(seg, valeur),
+                   seg['amplitude']['min']))
         if maxi is not None and valeur > maxi:
-            fautes.append('%s = %.1f > max %.1f' % (nom, valeur, maxi))
+            fautes.append(
+                '%s = %.1f > max moteur %.1f  (soit %.1f deg d amplitude '
+                'anatomique, maximum %.1f)'
+                % (nom, valeur, maxi, anatomique(seg, valeur),
+                   seg['amplitude']['max']))
     return fautes
+
 
 
 def centre_de_masse(gabarit, points, cumuls):
@@ -437,8 +544,8 @@ def ik_vers(gabarit, racine, cible, nom_a, nom_b, plier_vers=1):
     long_a = float(seg[nom_a].get('longueur', 0.0))
     long_b = float(seg[nom_b].get('longueur', 0.0))
     a, b = ik_deux_segments(racine, cible, long_a, long_b, plier_vers)
-    bas_a = list(seg[nom_a]['repos']) == [0, 1]
-    bas_b = list(seg[nom_b]['repos']) == [0, 1]
+    bas_a = list(seg[nom_a]['neutre']) == [0, 1]
+    bas_b = list(seg[nom_b]['neutre']) == [0, 1]
     cumul_a = normalise(a + (180.0 if bas_a else 0.0))
     cumul_b = normalise(a + b + (180.0 if bas_b else 0.0))
     return cumul_a, cumul_b
@@ -1034,6 +1141,8 @@ translation vers l'articulation distale.
 """
 
 import io
+import os
+import re
 
 # Formes du mannequin, dessinees dans le repere LOCAL de chaque segment
 # (origine = articulation proximale). C'est ici, et nulle part ailleurs, que
@@ -1103,7 +1212,7 @@ def _noeud(gabarit, nom, anime=True):
             dx, dy = 0.0, 0.0
         else:
             long = float(seg.get('longueur', 0.0))
-            rx, ry = seg['repos']
+            rx, ry = seg['neutre']
             dx, dy = rx * long, ry * long
         dedans = ''.join(_noeud(gabarit, e) for e in enfants)
         contenu += '<g transform="translate(%.2f %.2f)">%s</g>' % (dx, dy, dedans)
@@ -1144,13 +1253,18 @@ def _animations(mouvement, gabarit):
     return '\n'.join(regles), '\n'.join(repos)
 
 
-def svg_du_mouvement(gabarit, mouvement, cheville, sol=None):
+def svg_du_mouvement(gabarit, mouvement, cheville, sol=None, modele=None):
     """Construit le SVG autonome complet.
 
     `sol` : {'y': ..., 'debut': ..., 'fin': ...} — utile quand le pied n'est pas
     a plat (pompes) : la ligne du sol doit passer sous les APPUIS, pas sous la
     cheville. Sans ce parametre, on retombe sur l'ancien reglage (8 px sous la
     cheville), donc les mouvements existants ne changent pas d'un pixel.
+
+    `modele` : l'empreinte du modele physique, ecrite en commentaire. Elle
+    permet de savoir si un SVG a ete produit avec les longueurs, les rayons et
+    les bornes d'aujourd'hui — sans elle, on ne saurait pas qu'un fichier est
+    perime.
     """
     regles, repos = _animations(mouvement, gabarit)
     couleurs = gabarit['couleurs']
@@ -1187,13 +1301,39 @@ def svg_du_mouvement(gabarit, mouvement, cheville, sol=None):
         transforme = ('translate(%.1f %.1f) rotate(%.2f)'
                       % (float(cheville[0]), float(cheville[1]), rotation))
     racine = '<g transform="%s">\n%s\n</g>' % (transforme, corps)
-    return '\n'.join([entete, style, fond, ligne, racine, '</svg>', ''])
+    morceaux = [entete]
+    if modele:
+        morceaux.append('<!-- modele: %s -->' % modele)
+    morceaux += [style, fond, ligne, racine, '</svg>', '']
+    return '\n'.join(morceaux)
 
 
-def ecrire(gabarit, mouvement, cheville, chemin, sol=None):
-    texte = svg_du_mouvement(gabarit, mouvement, cheville, sol)
-    with io.open(chemin, 'w', encoding='utf-8', newline='\n') as f:
+def modele_de(chemin):
+    """L'empreinte du modele physique inscrite dans un SVG, ou None.
+
+    Sert a dire « ce fichier vient d'un autre modele » : perime, mais pas
+    forcement faux.
+    """
+    if not os.path.isfile(chemin):
+        return None
+    with io.open(chemin, 'r', encoding='utf-8') as f:
+        debut = f.read(400)
+    trouve = re.search(r'<!-- modele: ([0-9a-f]{6,40}) -->', debut)
+    return trouve.group(1) if trouve else None
+
+
+def ecrire(gabarit, mouvement, cheville, chemin, sol=None, modele=None):
+    """Ecrit le SVG de facon ATOMIQUE : temporaire, puis remplacement.
+
+    Pourquoi : une coupure au mauvais moment laisserait un fichier a moitie
+    ecrit, donc un dessin casse. `os.replace` remplace d'un coup, meme sur
+    Windows.
+    """
+    texte = svg_du_mouvement(gabarit, mouvement, cheville, sol, modele)
+    temporaire = chemin + '.tmp'
+    with io.open(temporaire, 'w', encoding='utf-8', newline='\n') as f:
         f.write(texte)
+    os.replace(temporaire, chemin)
     return len(texte.encode('utf-8'))
 ```
 

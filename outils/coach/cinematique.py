@@ -57,7 +57,7 @@ def positions(gabarit, cheville, angles, rotation_racine=0.0):
     def pose(nom, parent):
         seg = segments[nom]
         cumuls[nom] = cumuls[parent] + float(angles.get(nom, 0.0))
-        rx, ry = seg['repos']
+        rx, ry = seg['neutre']
         dx, dy = rotation(rx, ry, cumuls[nom])
         px, py = points[parent]
         long = float(seg.get('longueur', 0.0))
@@ -77,27 +77,71 @@ def point_du_bout(gabarit, points, cumuls, nom):
     `points[nom]` est l'articulation PROXIMALE ; ceci ajoute la longueur.
     """
     seg = gabarit['segments'][nom]
-    rx, ry = seg['repos']
+    rx, ry = seg['neutre']
     dx, dy = rotation(rx, ry, cumuls[nom])
     long = float(seg.get('longueur', 0.0))
     x, y = points[nom]
     return (x + dx * long, y + dy * long)
 
 
+def bornes(seg):
+    """Les bornes de l'angle MOTEUR, deduites de l'amplitude ANATOMIQUE.
+
+    L'amplitude est donnee en degres **anatomiques**, signes autour de la
+    position neutre : flexion positive, extension negative. Le moteur, lui,
+    tourne dans un sens qui depend du membre, d'ou `sens` (+1 ou -1) : c'est la
+    seule conversion, et elle vit ici, a un seul endroit.
+
+    Rend (min, max), ou (None, None) si l'articulation n'a pas d'amplitude
+    declaree (le pied et la tete, par exemple : ce ne sont pas des articulations).
+    """
+    amplitude = seg.get('amplitude')
+    if not amplitude:
+        return (None, None)
+    sens = float(seg.get('sens', 1))
+    a = float(amplitude['min']) * sens
+    b = float(amplitude['max']) * sens
+    return (min(a, b), max(a, b))
+
+
+def anatomique(seg, angle_moteur):
+    """L'angle ANATOMIQUE (flexion positive) correspondant a un angle moteur."""
+    return float(seg.get('sens', 1)) * float(angle_moteur)
+
+
+def moteur(seg, angle_anatomique):
+    """L'angle MOTEUR correspondant a un angle anatomique. Une multiplication."""
+    return float(seg.get('sens', 1)) * float(angle_anatomique)
+
+
 def dans_les_bornes(gabarit, angles):
-    """Rend la liste des articulations hors limites (vide si tout va bien)."""
+    """Rend la liste des articulations hors limites (vide si tout va bien).
+
+    Le message donne les DEUX lectures : l'angle moteur (celui du fichier de
+    mouvement) et l'angle anatomique (celui qu'un humain comprend). Sans les
+    deux, on ne sait jamais de quoi on parle.
+    """
     fautes = []
     for nom, valeur in (angles or {}).items():
         seg = gabarit['segments'].get(nom)
         if not seg:
             fautes.append('%s : articulation inconnue' % nom)
             continue
-        mini, maxi = seg.get('angle_min'), seg.get('angle_max')
+        mini, maxi = bornes(seg)
         if mini is not None and valeur < mini:
-            fautes.append('%s = %.1f < min %.1f' % (nom, valeur, mini))
+            fautes.append(
+                '%s = %.1f < min moteur %.1f  (soit %.1f deg d amplitude '
+                'anatomique, minimum %.1f)'
+                % (nom, valeur, mini, anatomique(seg, valeur),
+                   seg['amplitude']['min']))
         if maxi is not None and valeur > maxi:
-            fautes.append('%s = %.1f > max %.1f' % (nom, valeur, maxi))
+            fautes.append(
+                '%s = %.1f > max moteur %.1f  (soit %.1f deg d amplitude '
+                'anatomique, maximum %.1f)'
+                % (nom, valeur, maxi, anatomique(seg, valeur),
+                   seg['amplitude']['max']))
     return fautes
+
 
 
 def centre_de_masse(gabarit, points, cumuls):
@@ -229,8 +273,8 @@ def ik_vers(gabarit, racine, cible, nom_a, nom_b, plier_vers=1):
     long_a = float(seg[nom_a].get('longueur', 0.0))
     long_b = float(seg[nom_b].get('longueur', 0.0))
     a, b = ik_deux_segments(racine, cible, long_a, long_b, plier_vers)
-    bas_a = list(seg[nom_a]['repos']) == [0, 1]
-    bas_b = list(seg[nom_b]['repos']) == [0, 1]
+    bas_a = list(seg[nom_a]['neutre']) == [0, 1]
+    bas_b = list(seg[nom_b]['neutre']) == [0, 1]
     cumul_a = normalise(a + (180.0 if bas_a else 0.0))
     cumul_b = normalise(a + b + (180.0 if bas_b else 0.0))
     return cumul_a, cumul_b

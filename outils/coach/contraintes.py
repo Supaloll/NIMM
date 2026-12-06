@@ -190,17 +190,22 @@ def verifier(gabarit, mouvement, racine, sol_y=None, contacts=None, pas=20):
                 brutes.append(_violation('borne', instant, nom,
                                          'articulation inconnue', 0.0, 'deg'))
                 continue
-            mini = seg.get('angle_min')
-            maxi = seg.get('angle_max')
+            mini, maxi = C.bornes(seg)
             if mini is not None and valeur < mini - 1e-9:
                 brutes.append(_violation(
                     'borne', instant, nom,
-                    'angle %.1f sous le minimum %.1f' % (valeur, mini),
+                    'angle moteur %.1f < mini %.1f (soit %.1f deg '
+                    'anatomique, mini %.1f)'
+                    % (valeur, mini, C.anatomique(seg, valeur),
+                       seg['amplitude']['min']),
                     mini - valeur, 'deg'))
             if maxi is not None and valeur > maxi + 1e-9:
                 brutes.append(_violation(
                     'borne', instant, nom,
-                    'angle %.1f au-dessus du maximum %.1f' % (valeur, maxi),
+                    'angle moteur %.1f > maxi %.1f (soit %.1f deg '
+                    'anatomique, maxi %.1f)'
+                    % (valeur, maxi, C.anatomique(seg, valeur),
+                       seg['amplitude']['max']),
                     valeur - maxi, 'deg'))
 
         points, cumuls = C.positions(gabarit, cheville, angles, rotation)
@@ -247,10 +252,15 @@ def resume(violations):
 # ══════════════════════════════════════════
 
 def _sans_texte_libre(valeur):
-    """Retire les cles de texte libre : des mots ne pesent pas sur l'empreinte."""
+    """Retire les cles de texte libre : des mots ne pesent pas sur l'empreinte.
+
+    `source` en fait partie : changer la REFERENCE d'une amplitude ne change pas
+    la limite elle-meme, donc pas l'empreinte. Changer la valeur, si.
+    """
     if isinstance(valeur, dict):
         return {k: _sans_texte_libre(v) for k, v in valeur.items()
-                if k not in ('commentaire', 'note', 'rayon_unite')}
+                if k not in ('commentaire', 'note', 'rayon_unite', 'source',
+                             'pourquoi', 'regle')}
     if isinstance(valeur, list):
         return [_sans_texte_libre(v) for v in valeur]
     return valeur
@@ -269,9 +279,9 @@ def empreinte(gabarit):
         donnees['segments'][nom] = {
             'parent': seg.get('parent'),
             'longueur': seg.get('longueur'),
-            'repos': seg.get('repos'),
-            'angle_min': seg.get('angle_min'),
-            'angle_max': seg.get('angle_max'),
+            'neutre': seg.get('neutre'),
+            'sens': seg.get('sens'),
+            'amplitude': seg.get('amplitude'),
             'masse': seg.get('masse'),
             'points_contact': seg.get('points_contact'),
             'cheville_depuis_talon': seg.get('cheville_depuis_talon'),

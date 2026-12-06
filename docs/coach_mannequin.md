@@ -657,3 +657,103 @@ générateur, et de lui seul.
 - les **trois capsules du tronc** ne sont calibrées sur aucun dessin : les rayons
   12 / 9 / 15 sont des ordres de grandeur, à revoir avec l'habillage.
 
+---
+
+## Chantier 1 — les conventions articulaires 📐
+
+**Livré le 06/12/2026.** Les bornes ne sont plus des « réglages maison » : ce sont
+des **amplitudes anatomiques**, avec une position neutre, un axe, un sens et une
+**source**.
+
+### Ce que chaque articulation déclare maintenant
+
+| Champ | Ce qu'il dit |
+|---|---|
+| `neutre` | la **direction du segment** quand l'articulation est en position neutre, dans le repère du parent |
+| `axe` | l'axe de rotation (`z` en 2D, perpendiculaire au plan ; `x`/`y` viendront avec la 3D) |
+| `sens` | `+1` ou `-1` : **la seule conversion** entre l'angle anatomique et l'angle moteur |
+| `amplitude` | `{min, max, source}` en degrés **anatomiques**, signés autour du neutre : flexion positive, extension négative |
+
+Deux fonctions font tout le travail, et elles tiennent en une ligne chacune :
+
+- `anatomique(seg, angle)` → `sens × angle` ;
+- `moteur(seg, angle)` → `sens × angle`.
+
+Et `bornes(seg)` en déduit les limites du moteur. **L'angle 0 d'un fichier de
+mouvement reste la position neutre** : les fichiers restent lisibles.
+
+### Les cinq articulations
+
+| Articulation | Segment | Position neutre | Sens | Amplitude (anatomie) | Bornes moteur | Source |
+|---|---|---|---|---|---|---|
+| **cheville** | `tibia` | tibia vertical, pied horizontal | +1 | **−20 / +65** | −20 / +65 | ⚠️ **provisoire, non sourcée** |
+| **genou** | `cuisse` | jambe tendue | −1 | −5 / +135 | −135 / +5 | AAOS |
+| **hanche** | `tronc` | debout, buste et cuisse alignés | +1 | −30 / +120 | −30 / +120 | AAOS |
+| **épaule** | `bras` | bras pendant | −1 | −60 / +180 | −180 / +60 | AAOS |
+| **coude** | `avant_bras` | bras tendu | −1 | 0 / +150 | −150 / 0 | AAOS |
+
+Le genou et le coude fléchissent en **sens opposés** dans notre repère : c'est
+pourquoi un signe universel aurait obligé à en cacher un.
+
+### ⚠️ La cheville reste provisoire, et il faut le dire
+
+**Je n'ai pas pu sourcer la cheville, et ce n'est pas un oubli.**
+
+Aujourd'hui, **la racine du squelette est le pied**. L'angle du `tibia` se mesure
+donc dans le repère du pied : il dépend de l'orientation de ce pied. Au squat
+(pied à plat) et en pompe (pied posé sur la pointe, tourné de 42°), **une même
+valeur ne veut pas dire la même chose**.
+
+Conséquence mesurée : le squat demande `tibia = 24`, les pompes `tibia = 51` à
+`59`. Avec une amplitude clinique de 20° de dorsiflexion, **les deux** seraient
+refusés — le squat aussi, alors qu'il est validé à l'usage. Ce n'est pas un
+problème d'amplitude, c'est un problème de **modèle** : la cheville ne pourra être
+bornée proprement qu'après le chantier du **pied à deux segments** (le pied
+deviendra un segment, la cheville une vraie articulation, et la racine un point de
+contact).
+
+En attendant, les bornes historiques (−20 / +65) sont conservées, **marquées
+« PROVISOIRE, NON SOURCÉE » dans le gabarit**, avec l'explication. On ne les
+élargit pas : on dit qu'elles ne sont pas encore des limites.
+
+### Ce qui n'a pas bougé
+
+**Aucune position.** C'était le test décisif : changer les conventions ne doit
+déplacer aucune articulation. Les valeurs ont été relevées **avant** la migration
+et sont vérifiées après, au millième de pixel :
+
+| | `tibia` | `cuisse` | `tronc` | `avant_bras` |
+|---|---|---|---|---|
+| squat, debout | (161, 158) | (161, 108) | (161, 67) | (161, 121) |
+| squat, mi-descente | (180,7292, 162,1474) | (158,9557, 117,1372) | (165,5001, 76,6629) | (197,0994, 120,4520) |
+| squat, position basse | (190,4821, 167,8617) | (145,9455, 145,1353) | (170,6397, 112,4061) | (213,7463, 144,9302) |
+
+Les pompes non plus ne bougent pas d'un millième.
+
+### La distinction demandée : convention ou physique ?
+
+Les tests ont été séparés en conséquence.
+
+| Test | Nature | Sort |
+|---|---|---|
+| « le bras pend, la jambe monte » | **convention** | adapté (`repos` → `neutre`), même intention |
+| « axe, sens et amplitude sourcée pour les 5 articulations » | **convention** | **nouveau** |
+| « flexion de genou 90° = −90 dans le moteur » | **convention** | **nouveau** |
+| « les positions du squat sont identiques » | **physique** | **nouveau, et il ne doit jamais changer** |
+| « le squat ne viole aucune contrainte » | **physique** | inchangé, toujours vert |
+| « les pompes sont refusées » | **physique** | inchangé, toujours vert |
+| « le pied repose exactement sur le sol » | **physique** | inchangé, toujours vert |
+
+**Les trois tests de référence du squat annoncés ne sont pas tombés** : la
+migration n'a pas touché la géométrie, donc les valeurs de la maquette de ChatGPT
+sont toujours retrouvées. C'était l'objectif.
+
+### Ce que ça engage
+
+- une amplitude **sans `source`** fait échouer les tests : une limite sans source
+  n'est pas une limite, c'est un réglage ;
+- changer la **source** d'une amplitude ne change **pas** l'empreinte du modèle
+  (les mots ne sont pas de la physique) ; changer la **valeur**, si ;
+- l'empreinte est passée de `de12eb0cf469` à `fe49a06df072`, ce qui est exact :
+  le modèle physique a changé, même si les dessins sont identiques.
+

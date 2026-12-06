@@ -87,7 +87,7 @@ def _noeud(gabarit, nom, anime=True):
             dx, dy = 0.0, 0.0
         else:
             long = float(seg.get('longueur', 0.0))
-            rx, ry = seg['repos']
+            rx, ry = seg['neutre']
             dx, dy = rx * long, ry * long
         dedans = ''.join(_noeud(gabarit, e) for e in enfants)
         contenu += '<g transform="translate(%.2f %.2f)">%s</g>' % (dx, dy, dedans)

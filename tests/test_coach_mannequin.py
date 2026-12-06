@@ -54,19 +54,50 @@ CHEVILLE = (161.0, 207.0)
 # ══════════════════════════════════════════
 
 for nom, seg in GABARIT['segments'].items():
-    assert len(seg['repos']) == 2, "repos invalide pour " + nom
-    assert 1 <= math.hypot(*seg['repos']) <= 1.001, \
-        "repos doit etre un vecteur unitaire : " + nom
+    assert len(seg['neutre']) == 2, "neutre invalide pour " + nom
+    assert 1 <= math.hypot(*seg['neutre']) <= 1.001, \
+        "neutre doit etre un vecteur unitaire : " + nom
     if nom not in ('pied', 'tete'):
         # Le pied n'a pas de longueur de chaine (sa taille sert au dessin), et la
         # tete est une ellipse posee au sommet du cou, sans segment propre.
         assert seg.get('longueur', 0) > 0, "longueur nulle : " + nom
-ok("gabarit : 8 segments, repos unitaires, longueurs positives")
+ok("gabarit : 8 segments, positions neutres unitaires, longueurs positives")
 
-assert GABARIT['segments']['bras']['repos'] == [0, 1], \
-    "le bras doit pendre (+y) : c'est ce qui explique les signes"
-assert GABARIT['segments']['tibia']['repos'] == [0, -1]
-ok("gabarit : le bras pend, la jambe monte — les deux conventions sont dites")
+assert GABARIT['segments']['bras']['neutre'] == [0, 1], \
+    "le bras doit pendre (+y) a la position neutre"
+assert GABARIT['segments']['tibia']['neutre'] == [0, -1]
+ok("gabarit : le bras pend, la jambe monte — les deux neutres sont dits")
+
+# Chaque ARTICULATION declare un axe, un sens et une amplitude SOURCEE. Une
+# limite sans source n'est pas une limite, c'est un reglage : on l'exige.
+_articulations = 0
+for nom, seg in GABARIT['segments'].items():
+    if 'articulation' not in seg:
+        continue
+    _articulations += 1
+    assert seg['axe'] == 'z', "axe inconnu : " + nom
+    assert seg['sens'] in (1, -1), "sens invalide : " + nom
+    amp = seg['amplitude']
+    assert amp['min'] < amp['max'], "amplitude vide : " + nom
+    assert amp.get('source'), "amplitude sans source : " + nom
+    mini, maxi = C.bornes(seg)
+    a = amp['min'] * seg['sens']
+    b = amp['max'] * seg['sens']
+    assert abs(mini - min(a, b)) < 1e-9 and abs(maxi - max(a, b)) < 1e-9, nom
+assert _articulations == 5, _articulations
+ok("gabarit : axe, sens et amplitude sourcee pour les %d articulations"
+   % _articulations)
+
+# La conversion anatomique <-> moteur est UNE multiplication, et elle va dans le
+# bon sens : une flexion de genou est positive en anatomie, negative dans le
+# moteur (c'est ce qui explique les signes des fichiers de mouvement).
+_genou = GABARIT['segments']['cuisse']
+assert abs(C.anatomique(_genou, -90.0) - 90.0) < 1e-9
+assert abs(C.moteur(_genou, 90.0) + 90.0) < 1e-9
+_cheville = GABARIT['segments']['tibia']
+assert abs(C.anatomique(_cheville, 20.0) - 20.0) < 1e-9
+ok("convention : flexion de genou 90 deg = -90 dans le moteur, cheville idem")
+
 
 # ══════════════════════════════════════════
 # 2. La cinematique : longueurs constantes et appuis fixes
@@ -589,8 +620,13 @@ _rayon['enveloppe']['capsules']['bras']['rayon'] = 9
 assert K.empreinte(_rayon) != _ref, "un rayon doit invalider"
 
 _borne = copy.deepcopy(GABARIT)
-_borne['segments']['tibia']['angle_max'] = 70
+_borne['segments']['tibia']['amplitude']['max'] = 70
 assert K.empreinte(_borne) != _ref, "une borne doit invalider"
+
+_reference = copy.deepcopy(GABARIT)
+_reference['segments']['cuisse']['amplitude']['source'] = 'un autre bouquin'
+assert K.empreinte(_reference) == _ref, \
+    "changer la REFERENCE d'une limite ne change pas la limite"
 ok("empreinte : le dessin et les mots ne l'invalident pas, la physique oui")
 
 # Ecriture ATOMIQUE : l'empreinte est inscrite, et aucun .tmp ne reste.
@@ -637,8 +673,48 @@ assert 'Modele' in _r.stdout, _r.stdout
 ok("porte unique : le squat est toujours accepte (code 0, empreinte inscrite)")
 
 # ══════════════════════════════════════════
+# 12. Changer les CONVENTIONS ne deplace rien
+# ══════════════════════════════════════════
+# Ces valeurs ont ete relevees AVANT la migration du 06/12/2026 (repos -> neutre,
+# angle_min/max -> amplitude anatomique). Elles doivent rester identiques au
+# millieme pres : c'est la difference entre un test de CONVENTION, qui peut
+# changer, et un test de propriete PHYSIQUE, qui ne doit pas.
+_attendu = {
+    0.0: {'tibia': (161.0, 158.0), 'cuisse': (161.0, 108.0),
+          'tronc': (161.0, 67.0), 'avant_bras': (161.0, 121.0)},
+    0.5: {'tibia': (180.7292, 162.1474), 'cuisse': (158.9557, 117.1372),
+          'tronc': (165.5001, 76.6629), 'avant_bras': (197.0994, 120.4520)},
+    1.0: {'tibia': (190.4821, 167.8617), 'cuisse': (145.9455, 145.1353),
+          'tronc': (170.6397, 112.4061), 'avant_bras': (213.7463, 144.9302)},
+}
+for _cle in _squat_eq['keyframes']:
+    _t = float(_cle['time'])
+    _angles = {n: v for n, v in _cle.items() if n != 'time'}
+    _pts, _cum = C.positions(GABARIT, CHEVILLE, _angles)
+    for _nom, _vise in _attendu[_t].items():
+        assert abs(_pts[_nom][0] - _vise[0]) < 1e-3, (_t, _nom, _pts[_nom])
+        assert abs(_pts[_nom][1] - _vise[1]) < 1e-3, (_t, _nom, _pts[_nom])
+ok("conventions : les positions du squat sont IDENTIQUES apres migration")
+
+# Les pompes non plus ne bougent pas : leur geometrie vient de la resolution des
+# poses, pas de la convention d'angle.
+_pompes_ref = {0.0: (91.5176, 140.5098, 190.0),
+               1.0: (91.5176, 140.0001, 190.0)}
+for _cle in pompes['keyframes']:
+    _t = float(_cle['time'])
+    if _t not in _pompes_ref:
+        continue
+    _angles = {n: v for n, v in _cle.items() if n != 'time'}
+    _pts, _cum = C.positions(GABARIT, cheville, _angles, rotation)
+    assert abs(_pts['pied'][0] - _pompes_ref[_t][0]) < 1e-3, (_t, _pts['pied'])
+    assert abs(_pts['tibia'][0] - _pompes_ref[_t][1]) < 1e-3, (_t, _pts['tibia'])
+    assert abs(_pts['cuisse'][0] - _pompes_ref[_t][2]) < 1e-3
+ok("conventions : les positions des pompes sont identiques elles aussi")
+
+# ══════════════════════════════════════════
 print("")
 print("TOUS LES TESTS PASSENT (" + str(len(PASSED)) + " scenarios).")
+
 
 
 

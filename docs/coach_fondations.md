@@ -482,10 +482,12 @@ de commit. On ne commence pas le suivant avant que le précédent soit vert.
 | **7** | **Les pompes refaites** | la preuve que la chaîne complète tient | 0 violation, `pompes.svg` crédible à l'œil | le test du coude devient **faux** — et c'est la bonne nouvelle attendue |
 | **8** | **L'habillage** (en parallèle, dès maintenant) | 3 variantes d'une pose statique | poids, lisibilité, regard de Laurent | rien : chantier isolé |
 
-**État au 06/12/2026** : le **chantier 0 est livré** — enveloppe, contraintes
-bloquantes, porte unique, écriture atomique, empreinte du modèle. Il est détaillé
-dans `docs/coach_mannequin.md`, section « Chantier 0 ». Les chantiers 1 à 8
-restent à faire.
+**État au 06/12/2026** : les **chantiers 0 et 1 sont livrés** — enveloppe,
+contraintes bloquantes, porte unique, écriture atomique, empreinte du modèle, puis
+les conventions articulaires (position neutre, axe, sens, amplitude sourcée). Le
+détail est dans `docs/coach_mannequin.md`, sections « Chantier 0 » et « Chantier
+1 ». Les chantiers 2 à 8 restent à faire.
+
 
 
 **Deux principes de conduite pour tous ces chantiers** :
@@ -523,8 +525,12 @@ restent à faire.
    est vérifié pour l'instant. Les collisions restent éteintes.
 3. **Le zéro de la cheville et des orteils.** La cheville a deux amplitudes
    (dorsale / plantaire), les orteils une seule. Faut-il `min`/`max` autour d'un
-   zéro commun, ou deux champs `flexion` / `extension` ? Détail, mais il fixe le
-   format.
+   zéro commun, ou deux champs `flexion` / `extension` ? **Réponse partielle du
+   06/12/2026** : `min`/`max` autour d'un neutre suffit, et c'est en place pour les
+   cinq articulations. **Mais la cheville reste NON SOURCÉE** : tant que la racine
+   est le pied, son angle dépend de l'orientation du pied, donc une amplitude
+   clinique y serait fausse (au squat `tibia = 24`, en pompe `tibia = 51`).
+   À traiter avec le **chantier 2** (pied à deux segments, contact comme racine).
 4. **Le poids du style B.** Des volumes et des accents ambrés doubleront
    probablement le poids par segment. Si un SVG de 12 images dépasse 20 Ko, je
    propose que **l'habillage cède avant la géométrie** : on simplifie le dessin,
