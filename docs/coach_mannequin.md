@@ -554,8 +554,44 @@ première fois.
 - **Le pied paraît gros** par rapport au tibia, une fois tourné.
 - **Le bout du bras** est un trait arrondi de 7,5 px de rayon : la main est donc
   déclarée 8 px au-dessus des orteils, sinon le bras traverse le sol.
+- **Le coude passe sous le sol** en position basse : y = **215,1** pour une ligne
+  de sol à **210,0**, soit **5,1 px**, alors que le trait fait 15 px de large. Ce
+  n'est pas réglable par la pose : remonter le bassin annulerait l'amplitude du
+  mouvement. C'est la **longueur du bras** qui bloque (voir ci-dessous).
+
+### Les proportions, mesurées
+
+Contrôle chiffré ajouté le 06/12/2026 (`outils/coach/brief.py`) : la stature
+réelle du dessin est de **184 px**, comparée aux ratios anthropométriques usuels
+(Drillis & Contini, moyennes adultes — des ordres de grandeur).
+
+| Segment | Dessin | Attendu | Écart |
+|---|---|---|---|
+| tronc (hanche → épaule) | 41 px | 53 px | **−12 px** |
+| bras (épaule → coude) | 28 px | 34 px | **−6 px** |
+| cuisse | 50 px | 45 px | +5 px |
+| tibia | 49 px | 45 px | +4 px |
+| avant-bras | 26 px | 27 px | −1 px (juste) |
+
+Le pied fait **22 %** de la stature (référence ~15 %) et la tête **15 %**
+(référence ~13 %).
+
+**Le tronc et le bras trop courts** sont les deux candidats les plus solides pour
+expliquer un rendu « massif ». Les toucher change le gabarit, donc **tous** les
+mouvements, squat compris : c'est une décision de Laurent, pas un réglage.
+
+### Le brief transmis à un autre modèle
+
+`docs/brief_analyse_pompes.md` est **fabriqué** par
+`python outils/coach/brief.py` : les six fichiers demandés (squelette, IK,
+biomécanique, JSON des pompes, JSON du squat corrigé, générateur SVG), les
+mesures image par image avec les noms anatomiques, les proportions ci-dessus et
+les questions à trancher. Il est régénéré à partir du code réel, donc il ne peut
+pas être périmé. Les captures de référence sont dans `docs/captures/`, produites
+par `python outils/coach/captures.py <mouvement>`.
 
 ### Ce qui reste du banc d'essai
+
 
 Jumping jack (vue de face), fentes (asymétrie), dips (objet), étirement (position
 tenue).

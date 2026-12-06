@@ -456,6 +456,26 @@ for cle in fin['keyframes']:
 assert pire < 1e-6, pire
 ok("pompes : a 15 images, la main ne bouge pas d'un millieme de pixel")
 
+# DEFAUT CONNU, mesure et FIGE. En position basse, le coude descend sous la
+# ligne de sol : 215,1 px pour un sol a 210, et le trait du bras fait 15 px de
+# large. Aucune pose ne le rattrape (remonter le bassin annulerait l'amplitude) :
+# c'est la LONGUEUR DU BRAS qui bloque, et elle se change dans le gabarit.
+# Ce test est ecrit pour DEVENIR FAUX le jour ou le bras sera rallonge ou la
+# pose revue — et ce sera une bonne nouvelle, comme pour le centre de masse du
+# squat. Il ne dit pas que le defaut est acceptable : il empeche qu'on l'oublie.
+coude_bas = 0.0
+for cle in pompes['keyframes']:
+    angles = {n: v for n, v in cle.items() if n != 'time'}
+    pts, _c = C.positions(GABARIT, cheville, angles, rotation)
+    coude_bas = max(coude_bas, pts['bras'][1])
+assert coude_bas > pompes['sol_y'], \
+    ("le coude ne passe plus sous le sol (%.1f pour un sol a %.1f) : defaut "
+     "corrige — mettre a jour ce test, c'est une bonne nouvelle"
+     % (coude_bas, pompes['sol_y']))
+ok("pompes : defaut CONNU fige — le coude descend %.1f px sous le sol"
+   % (coude_bas - pompes['sol_y']))
+
+
 sol = {'y': float(pompes['sol_y']),
        'debut': min(appuis['pointe'][0], appuis['main'][0]) - 20.0,
        'fin': max(appuis['pointe'][0], appuis['main'][0]) + 12.0}
