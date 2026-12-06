@@ -1,10 +1,87 @@
 # Coach sportif — feuille de route
 
-> Note du 05/12/2026. Feuille de route élaborée par Laurent avec Claude.AI, puis
-> relue par Cline et transposée au code réel de NIMM (noms de fichiers, routes et
-> fonctions vérifiés dans le dépôt, pas supposés). **Rien n'est encore codé** :
-> chaque étape se valide avant de passer à la suivante, et l'application reste
-> fonctionnelle après chaque étape.
+> Note du 05/12/2026, **mise à jour le 06/12/2026**. Feuille de route élaborée par
+> Laurent avec Claude.AI, puis relue par Cline et transposée au code réel de NIMM
+> (noms de fichiers, routes et fonctions vérifiés dans le dépôt, pas supposés).
+> Chaque étape se valide avant de passer à la suivante, et l'application reste
+> fonctionnelle après chaque étape. **Les étapes 0, 1, 4 et 5 sont livrées, et les
+> étapes 1 et 5 sont validées à l'usage.** Voir « Où on repart » juste après.
+
+---
+
+## Où on repart — état au 06/12/2026 🚩
+
+_À lire en premier à la prochaine session. Trois documents : ce fichier (feuille
+de route et journal), `docs/coach_mannequin.md` (moteur d'animation) et le
+Changelog d'`ARCHITECTURE.md` (le détail de chaque session)._
+
+### Ce qui tourne, validé par Laurent
+
+- le **lecteur de séance** : chrono, pause, arrêt confirmé, Wake Lock, photos
+  avec fondu, et la question de ressenti pendant le repos ;
+- le **catalogue de 80 exercices** avec muscles, articulations et lexique
+  (« genou », « ventre », « cuisse »…) ;
+- **NIMM compose une séance** : filtrage puis LLM, ou plan par défaut sans réseau ;
+- **la demande en langage naturel dans le chat** : « 10 minutes pour les jambes »
+  → NIMM propose la liste → accord → carte → bouton. **Essai réel réussi le
+  06/12/2026** ;
+- **le moteur d'équilibrage** du mannequin : le squat est équilibré (centre de
+  masse de 151,9 à 166,8 px), sur 26 instants du cycle.
+
+### À confirmer avant tout (30 secondes)
+
+**Le clic sur « C'est parti »** n'a pas encore été vu fonctionner. Il doit ouvrir
+le lecteur avec **la séance proposée** (et non les trois exercices de secours).
+
+### La suite, dans l'ordre
+
+1. **Le banc d'essai du mannequin** (choix de Laurent) : pompes (quatre appuis),
+   jumping jack (vue de face), fentes (asymétrie), dips (objet), étirement
+   (position tenue). Vérifier : `python outils/coach/generer.py <id>` → **0
+   violation, 0 instant hors zone**.
+2. **L'étape 6 — le journal** : tables `avis_exercices` et `seances` par profil
+   (**niveau 3 : demander, copie datée**), statistiques sans LLM, conseil court
+   sur la carte, ajustement de la difficulté sur les **vrais** avis.
+3. **Les puces modifiables** de la carte (changer le type ou la zone d'un clic) :
+   pas fait, on redemande aujourd'hui en langage naturel.
+4. **Le masque Coach** (étape 7).
+
+### Décisions à ne pas rouvrir
+
+- **La voix est abandonnée** (05/12/2026) : le lecteur reste muet, avec les bips
+  et les annonces du lecteur d'écran.
+- **Les photos restent** (fondu de 0,45 s). Les pictogrammes animés sont **en
+  pause** sur décision de Laurent.
+- **Le squat ne se retouche pas à la main** : c'est le moteur qui corrige, et un
+  test exige que le JSON brut reste déséquilibré.
+
+### Les cinq pièges de ce chantier (appris à la dure)
+
+1. **Après toute modification de `hub.py` ou de `main.py` : redémarrer NIMM.**
+   Routes et outils sont enregistrés au démarrage — sinon 404, même avec un code
+   juste. C'est arrivé deux fois.
+2. **Le mode local force TOUT le chat sur Ollama** (`hub.py`, ligne 293) et
+   ignore DeepSeek. Activé avec un modèle absent d'Ollama → 404. Vérifier
+   `local_mode` avant de chercher ailleurs.
+3. **Le `<style>` d'un SVG inline est global au document** : deux SVG sur une
+   page se partagent les classes et les `@keyframes`. Passer par des fichiers
+   séparés en `<img>`.
+4. **`asyncio.run()` copie le contexte** : un `ContextVar` posé par un outil ne
+   remonte pas au test. Ce n'est pas un défaut — tester le code, pas l'effet.
+5. **Les tests permanents attrapent ce qu'on ne voit pas** : étiquette Live
+   (`LIVE_NOMS_OUTILS`), rangement dans le banc d'essai (`OUTILS_RETENUE`). On
+   les satisfait, on ne les contourne pas.
+
+### Les commandes utiles
+
+```
+python tests/test_coach.py              # 64 scenarios
+python tests/test_coach_mannequin.py    # 27 scenarios
+python tests/test_coanimm_agentique.py  # 126 scenarios
+node --check frontend/app.js
+python outils/coach/generer.py squat     # regenere le SVG et rapporte
+python outils/coach/demo.py              # regenere la page de demonstration
+```
 
 ---
 

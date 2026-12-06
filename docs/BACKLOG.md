@@ -70,23 +70,17 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 4. **Reste du cahier VSBot** (`docs/CAHIER_DES_CHARGES_VSBOT.md`) :
    `list_tree`, écriture outillée **avec diff avant écriture**, annulation par
    étape, timeline. `read_file` est déjà la brique de lecture.
-5. **Chantier « Coach sportif »** — il avance vite, et il se suit dans
-   **`docs/coach_sportif.md`** (feuille de route, journal) et
-   **`docs/coach_mannequin.md`** (moteur d'animation, décisions techniques).
-   **Fait au 06/12/2026** : lecteur de séance (chrono, pause, arrêt, Wake Lock),
-   catalogue de **80 exercices** avec muscles et articulations, module coach
-   (filtrage, plan par LLM ou par défaut, progression), mannequin articulé
-   (gabarit, cinématique FK + IK, **moteur d'équilibrage**, page de démo).
-   **La voix est abandonnée** (décision de Laurent du 05/12 : la mécanique et les
-   bips suffisent).
-   **Prochaine étape : le banc d'essai du mannequin** — c'est là que le moteur
-   sera vraiment mis à l'épreuve : pompes (**quatre appuis**, IK à plusieurs
-   contacts), jumping jack (vue de face, symétrie), fentes (asymétrie), dips sur
-   chaise (objet), étirement des quadriceps (position tenue). Vérifier :
-   `python outils/coach/generer.py <exercice>` doit sortir **0 violation** et
-   **0 instant hors zone** sur les 26 du cycle.
-   Ensuite : l'étape 5 (carte récap dans le chat) puis l'étape 6 (journal des
-   séances, tables `avis_exercices` et `seances` — niveau 3, validation requise).
+5. **Chantier « Coach sportif »** — **à reprendre en lisant
+   `docs/coach_sportif.md`, section « Où on repart »** (tout y est : ce qui
+   tourne, ce qui reste dans l'ordre, les décisions à ne pas rouvrir, et les cinq
+   pièges du chantier). En résumé au 06/12/2026 : lecteur de séance **validé à
+   l'usage**, catalogue de 80 exercices, module coach, **demande en langage
+   naturel dans le chat validée**, moteur d'équilibrage du mannequin.
+   **Il reste à confirmer le clic sur « C'est parti »** (30 secondes). Puis, dans
+   l'ordre : le **banc d'essai du mannequin** (pompes à quatre appuis, jumping
+   jack, fentes, dips, étirement), l'**étape 6** (tables `avis_exercices` et
+   `seances` — niveau 3, validation requise), les puces modifiables de la carte,
+   et le masque Coach. **La voix est abandonnée** (décision du 05/12).
 
 ---
 
