@@ -657,6 +657,21 @@ générateur, et de lui seul.
 - les **trois capsules du tronc** ne sont calibrées sur aucun dessin : les rayons
   12 / 9 / 15 sont des ordres de grandeur, à revoir avec l'habillage.
 
+### Trois précisions de Laurent (06/12/2026), à ne pas perdre
+
+- **La semelle sans rayon est une correction acceptable pour le modèle actuel**,
+  mais lors de la construction du nouveau pied il faudra **distinguer la surface
+  de contact et le volume physique du pied**. Ce sont deux choses, et les
+  confondre est exactement ce qui a produit la faute du 5,57 px.
+- **Les 21 instants par intervalle sont une approximation raisonnable**, pas une
+  garantie mathématique. Un chevauchement très bref peut passer entre deux
+  instants : on le sait, et on ne prétendra pas le contraire.
+- **L'ancien SVG des pompes se conserve pour le développement, mais ne doit pas
+  être présenté comme une animation valide à l'utilisateur final** : les photos
+  restent la solution de repli. La page de démonstration l'affiche aujourd'hui
+  avec un avertissement explicite, et le lecteur de séance ne le propose pas.
+
+
 ---
 
 ## Chantier 1 — les conventions articulaires 📐
