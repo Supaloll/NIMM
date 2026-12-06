@@ -338,6 +338,91 @@ ok("photos : une photo manquante est retiree et signalee, sans bloquer")
 assert '/api/coach/image/{source}/{nom}' in lire('main.py')
 ok("photos : la route existe dans main.py")
 
+# ══════════════════════════════════════════
+# 2 quater. Le coach dans le chat (etape 5)
+# ══════════════════════════════════════════
+
+_source_hub = lire('core/hub.py')
+
+# Les deux outils doivent etre DECLARES, sinon le modele ne les voit pas.
+for outil in ('proposer_seance', 'valider_seance'):
+    assert '"name": "%s"' % outil in _source_hub, "outil non declare : " + outil
+    assert "name == '%s'" % outil in _source_hub, \
+        "outil declare mais pas execute : " + outil
+ok("chat : les outils proposer_seance et valider_seance existent et s'executent")
+
+# La regle d'accord explicite doit etre DANS la description : c'est la seule
+# chose que le modele lit avant d'appeler l'outil.
+_code_valider = _source_hub[_source_hub.index('"name": "valider_seance"'):
+                            _source_hub.index('"name": "valider_seance"') + 900]
+assert 'accord explicite' in _code_valider, \
+    "la description de valider_seance doit exiger un accord explicite"
+assert 'Jamais dans le meme tour' in _code_valider or \
+    "Jamais dans le même tour" in _code_valider
+ok("chat : valider_seance exige un accord explicite, dans sa description")
+
+# Le plan voyage par un ContextVar, pas par un tag ecrit par le modele.
+assert "_pending_seance" in _source_hub, "le ContextVar de seance manque"
+assert 'data: [SEANCE]' in _source_hub or 'data: [SEANCE]' in _source_hub, \
+    "le stream doit emettre [SEANCE]"
+assert '[SEANCE]' in _source_hub
+ok("chat : le plan part par un evenement serveur, pas par un tag du modele")
+
+# La memoire des seances proposees est bornee (sinon elle grossit sans fin).
+assert '_SEANCES_MAX' in _source_hub and '_SEANCES_PROPOSEES' in _source_hub
+ok("chat : la memoire des seances proposees est bornee")
+
+# Les fonctions pures de hub.py, sans aucun appel reseau.
+import core.hub as HUB          # noqa: E402
+_plan = {'etapes': [{'exercice_id': 'squat', 'nom': 'Squat',
+                     'duree_effort': 30, 'duree_repos': 15},
+                    {'exercice_id': 'planche', 'nom': 'Planche',
+                     'duree_effort': 30, 'duree_repos': 0}],
+         'duree_totale': 75, 'origine': 'defaut', 'relache': 'aucun'}
+HUB.memoriser_seance('fil-test', _plan)
+assert HUB.seance_proposee('fil-test') is _plan, "la seance doit etre retrouvee"
+assert HUB.seance_proposee('fil-inconnu') is None
+HUB.memoriser_seance('fil-vide', {'etapes': []})
+assert HUB.seance_proposee('fil-vide') is None, "un plan vide ne se memorise pas"
+ok("chat : la seance proposee se retient par fil, un plan vide est ignore")
+
+_texte = HUB.texte_seance(_plan)
+assert 'Séance composée : 2 exercices' in _texte, _texte
+assert '1 min 15 s' in _texte, _texte
+assert 'Squat' in _texte and 'Planche' in _texte
+ok("chat : le resume rendu au modele est factuel et complet")
+
+# Cote navigateur : l'evenement est intercepte, la carte existe, et le bouton
+# n'apparait QUE par ce chemin (il n'y a aucun demarrage automatique).
+assert "data.startsWith('[SEANCE]')" in JS, "le frontend n'intercepte pas [SEANCE]"
+assert 'function _afficherCarteSeance' in JS
+assert "bouton.textContent = \"C'est parti\"" in JS
+assert "Rien ne démarre tant que tu n'as pas cliqué." in JS
+ok("chat : le frontend affiche la carte, et dit que rien ne demarre sans clic")
+
+assert '.coach-carte' in CSS and '.coach-carte-bouton' in CSS
+ok("chat : les styles de la carte existent")
+
+# Un « oui » sans proposition ne doit jamais afficher une carte vide.
+import asyncio                 # noqa: E402  (aussi importe plus bas, sans effet)
+_refus = asyncio.run(HUB._execute_tool('valider_seance', {}, 'fil-vierge'))
+assert 'proposer_seance' in _refus, _refus
+assert HUB.seance_proposee('fil-vierge') is None
+ok("chat : valider sans proposition refuse, au lieu d'une carte vide")
+
+# Avec une proposition, la validation pose le plan pour le stream.
+HUB.memoriser_seance('fil-ok', _plan)
+_reponse = asyncio.run(HUB._execute_tool('valider_seance', {}, 'fil-ok'))
+assert 'carte' in _reponse.lower(), _reponse
+# On ne peut PAS verifier l'effet sur le ContextVar ici : `asyncio.run` execute
+# la coroutine dans une TACHE, dont le contexte est une COPIE — c'est le
+# comportement normal de contextvars, pas un defaut. Dans le vrai flux, l'outil
+# et le stream vivent dans la meme tache (c'est ainsi que les citations
+# fonctionnent deja). On verifie donc le code.
+assert '_pending_seance.set(plan)' in _source_hub, \
+    "valider_seance doit poser le plan pour le stream"
+ok("chat : valider apres proposition prepare le plan pour le navigateur")
+
 # La route du coach doit importer le Hub DANS sa portee, comme toutes les autres
 # routes de main.py : `hub` n'est pas importe au niveau du module. L'oublier
 # donne un NameError que py_compile ne voit pas et qu'aucun autre test ne voit

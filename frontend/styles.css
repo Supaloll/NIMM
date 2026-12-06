@@ -4050,3 +4050,51 @@ body {
         transition: none;
     }
 }
+
+/* ── Carte de démarrage de séance, dans le fil ──
+   Elle n'apparaît qu'après un accord explicite de l'utilisateur. Le bouton est
+   la SEULE porte vers le lecteur : c'est donc la cible principale du bloc, et
+   la note dit clairement que rien ne démarre sans clic. */
+.coach-carte {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-panel);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.coach-carte-titre {
+    margin: 0;
+    font-weight: 700;
+    font-size: 0.92rem;
+}
+
+.coach-carte-liste {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.coach-carte-bouton {
+    align-self: flex-start;
+    padding: 10px 22px;
+    font-size: 0.92rem;
+    font-weight: 600;
+}
+
+/* Un bouton déjà cliqué reste lisible : il dit ce qui s'est passé. */
+.coach-carte-bouton:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.coach-carte-note {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}

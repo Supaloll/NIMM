@@ -89,6 +89,10 @@ OUTILS_CONSULTATION = {
     'search_wikidata', 'search_sirene', 'search_datagouv', 'describe_image',
     'list_files', 'read_file', 'extract_document_text', 'summarize_document',
     'list_ricochets',
+    # Le coach : composer une séance et afficher sa carte ne fait qu'OUVRIR un
+    # plan en mémoire. Rien n'est écrit en base, rien n'agit sur le disque —
+    # c'est une consultation du catalogue.
+    'proposer_seance', 'valider_seance',
 }
 OUTIL_RETENUE = 'demander_precision'
 

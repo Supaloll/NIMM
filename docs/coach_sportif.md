@@ -381,9 +381,47 @@ puis lancer.
   barre d'outils qui ouvre le choix durée / type / zone. Le chat n'est pas
   touché du tout.
 
-- [ ] Extraction par règles + défauts
-- [ ] Carte récap + puces + régénération
-- [ ] Bouton « C'est parti » vers le lecteur
+- [x] Extraction des critères — **par le modèle, via tool calling**, et non par
+      des expressions régulières (voir plus bas : c'est mieux, et c'est plus sûr)
+- [ ] Puces modifiables pour type et zone — **pas fait** : pour changer, on
+      redemande en langage naturel. À trancher plus tard.
+- [x] Bouton « C'est parti » vers le lecteur
+
+**Livré le 06/12/2026** — le flux retenu par Laurent, en trois temps :
+
+1. **Comprendre.** Deux outils sont déclarés pour le chat
+   (`core/hub.py` → `NIMM_TOOLS`) : `proposer_seance(duree_min, types, zones,
+   mots, niveau)` et `valider_seance()`. Le modèle **remplit lui-même** les
+   critères qu'il a compris dans la phrase — c'est le tool calling, pas des
+   expressions régulières. Tout ce qu'il n'a pas compris reste vide, et c'est
+   `modules/coach.py` qui applique les défauts. La description de l'outil lui
+   interdit de deviner une durée ou une zone au hasard.
+2. **Proposer.** Le plan est **gardé en mémoire par fil** (`_SEANCES_PROPOSEES`,
+   borné à 40 entrées, sinon le dictionnaire grossirait sans fin) et résumé au
+   modèle par `texte_seance()`. Le modèle présente la séance en français et
+   demande l'accord.
+3. **Confirmer.** `valider_seance` n'est appelé qu'après un « oui ». Il pose le
+   plan dans un **ContextVar**, et le stream l'émet au navigateur en
+   `data: [SEANCE]{…}` — **exactement le mécanisme déjà utilisé pour les
+   citations web**.
+
+**Pourquoi un événement serveur, et pas un tag écrit par le modèle** : un modèle
+peut oublier un tag, l'écrire de travers ou le reformuler. Ici, c'est le code qui
+décide de l'envoi — le bouton ne peut donc apparaître qu'après un vrai
+`valider_seance`. Et si l'utilisateur dit « oui » sans qu'aucune séance n'ait été
+proposée, l'outil **refuse** (« Appelle d'abord proposer_seance ») au lieu
+d'afficher une carte vide.
+
+**Côté écran** : `_afficherCarteSeance()` construit la carte (liste des
+exercices, durées, durée totale) et un bouton **« C'est parti »** qui ouvre le
+lecteur. Le bouton se désactive après le clic, et une note dit : « Rien ne
+démarre tant que tu n'as pas cliqué ». C'est le seul chemin vers le lecteur.
+
+**Ce qui a été attrapé par les tests permanents** : `test_outils_en_live_cables`
+a refusé les deux nouveaux outils tant qu'ils n'avaient pas d'**étiquette
+française** (« 🏋️ Préparation de la séance… »), parce qu'en mode Live un outil
+sans étiquette serait annoncé par son nom technique. C'est le genre d'oubli
+qu'on ne voit pas en écrivant le code.
 
 ---
 

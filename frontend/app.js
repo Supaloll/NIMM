@@ -4412,6 +4412,8 @@ async function _triggerStream(content, conversationId, images = null, vibeDocs =
                     const toolName = data.slice('[TOOL_LOADING]'.length).trim();
                     const toolLabels = {
                         search_documents: '📄 Consultation de vos documents…',
+                        proposer_seance: '🏋️ Préparation de la séance…',
+                        valider_seance: '🏋️ Affichage de la séance…',
                     };
                     const label = toolLabels[toolName] || '🔧 NIMM consulte un outil…';
                     if (!document.getElementById('tool-loading')) {
@@ -4457,6 +4459,18 @@ async function _triggerStream(content, conversationId, images = null, vibeDocs =
                             _renderCitations(assistantDiv, cits);
                         }
                     } catch(e) {}
+                    continue;
+                }
+
+                // La seance du coach : le SERVEUR decide de l'envoyer (voir
+                // hub.py), le modele n'a pas de marqueur a ecrire. Le bouton
+                // "C'est parti" n'existe donc qu'apres un accord explicite.
+                if (data.startsWith('[SEANCE]')) {
+                    try {
+                        _afficherCarteSeance(assistantDiv, JSON.parse(data.slice(8)));
+                    } catch (e) {
+                        console.warn('[COACH] Seance illisible :', e);
+                    }
                     continue;
                 }
 
@@ -15959,6 +15973,8 @@ const LIVE_NOMS_OUTILS = {
     extract_url_content: 'une page web',
     read_video_transcript: 'une vidéo',
     lookup_book:         'un livre',
+    proposer_seance:     'le coach sportif',
+    valider_seance:      'le coach sportif',
     get_country_info:    'des informations sur un pays',
     search_commune:      'une commune',
     search_wikipedia:    'Wikipédia',
@@ -17211,6 +17227,69 @@ function _coachRestant() {
     if (!_coach) return 0;
     if (_coach.pause) return _coach.restantPause || 0;
     return Math.max(0, _coach.phaseDuree - (performance.now() - _coach.phaseDebut) / 1000);
+}
+
+// ── La carte de démarrage de séance, dans le fil ──
+// Elle n'apparaît que quand le SERVEUR envoie l'événement [SEANCE] — donc après
+// un accord explicite de l'utilisateur (voir la description de l'outil
+// valider_seance dans hub.py). Le bouton est le SEUL chemin vers le lecteur :
+// rien ne démarre tout seul, jamais.
+function _afficherCarteSeance(conteneur, plan) {
+    if (!conteneur || !plan || !Array.isArray(plan.etapes) || !plan.etapes.length) {
+        return;
+    }
+
+    const total = Math.round(Number(plan.duree_totale) || 0);
+    const duree = Math.floor(total / 60) + ' min'
+        + (total % 60 ? ' ' + (total % 60) + ' s' : '');
+
+    const carte = document.createElement('div');
+    carte.className = 'coach-carte';
+    carte.setAttribute('role', 'group');
+    carte.setAttribute('aria-labelledby', 'coach-carte-titre');
+
+    const titre = document.createElement('p');
+    titre.id = 'coach-carte-titre';
+    titre.className = 'coach-carte-titre';
+    titre.textContent = '🏋️ Séance prête : ' + plan.etapes.length
+        + ' exercices, ' + duree;
+    carte.appendChild(titre);
+
+    const liste = document.createElement('ol');
+    liste.className = 'coach-carte-liste';
+    plan.etapes.forEach(function (e) {
+        const li = document.createElement('li');
+        const repos = Number(e.duree_repos) || 0;
+        li.textContent = (e.nom || e.exercice_id) + ' — '
+            + (Number(e.duree_effort) || 0) + ' s'
+            + (repos ? ' + ' + repos + ' s de repos' : '');
+        liste.appendChild(li);
+    });
+    carte.appendChild(liste);
+
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'btn-primary coach-carte-bouton';
+    bouton.textContent = "C'est parti";
+    bouton.setAttribute('aria-label', 'Lancer la séance : '
+        + plan.etapes.length + ' exercices, ' + duree);
+    bouton.addEventListener('click', function () {
+        // On desactive le bouton : une seance ne se lance pas deux fois par
+        // double clic, et l'etat visuel dit que le clic a ete pris en compte.
+        bouton.disabled = true;
+        bouton.textContent = 'Séance lancée';
+        _coachOuvrir(plan);
+    });
+    carte.appendChild(bouton);
+
+    const note = document.createElement('p');
+    note.className = 'coach-carte-note';
+    note.textContent = "Rien ne démarre tant que tu n'as pas cliqué.";
+    carte.appendChild(note);
+
+    conteneur.appendChild(carte);
+    _srAnnounce('Séance prête : ' + plan.etapes.length + ' exercices, ' + duree
+        + ". Le bouton C'est parti la lance.");
 }
 
 function _coachOuvrir(plan) {

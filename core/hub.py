@@ -36,6 +36,13 @@ from modules.quiz import wrap_bare_quiz as _wrap_bare_quiz
 from contextvars import ContextVar as _ContextVar
 _pending_citations: _ContextVar = _ContextVar('nimm_pending_citations', default=None)
 
+# Meme mecanique pour la seance du coach : quand l'outil `valider_seance` est
+# appele, le PLAN est pose ici, et le stream l'emet au navigateur juste apres.
+# Pourquoi passer par le serveur plutot que demander au modele d'ecrire un tag :
+# un modele peut oublier un tag, l'ecrire de travers ou le reformuler. Ici, c'est
+# le code qui decide — exactement comme pour les citations.
+_pending_seance: _ContextVar = _ContextVar('nimm_pending_seance', default=None)
+
 
 # ══════════════════════════════════════════
 # ASSAINISSEUR D'HISTORIQUE (correctif 400 Mistral)
@@ -2530,6 +2537,71 @@ NIMM_TOOLS = [
                 "required": ["url"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "proposer_seance",
+            "description": (
+                "Compose une séance de sport à faire à la maison, sans matériel de sport. "
+                "Utilise cet outil DÈS QUE l'utilisateur demande une séance, un entraînement, "
+                "des exercices, ou dit qu'il veut faire du sport. "
+                "Renseigne UNIQUEMENT les critères qu'il a explicitement donnés : durée, type, "
+                "zone du corps, niveau. Ce qu'il n'a pas dit reste vide — c'est le coach qui "
+                "choisit. Ne devine jamais une durée ni une zone au hasard. "
+                "L'outil rend la liste des exercices : présente-la en français, puis DEMANDE "
+                "l'accord de l'utilisateur avant d'appeler valider_seance."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "duree_min": {
+                        "type": "integer",
+                        "description": "Durée souhaitée en minutes (5 à 60). Omettre si non précisée."
+                    },
+                    "types": {
+                        "type": "array",
+                        "items": {"type": "string",
+                                  "enum": ["renforcement", "cardio", "souplesse"]},
+                        "description": "Types demandés. Omettre si non précisé."
+                    },
+                    "zones": {
+                        "type": "array",
+                        "items": {"type": "string",
+                                  "enum": ["haut_du_corps", "bas_du_corps",
+                                           "abdos_gainage", "dos", "corps_entier"]},
+                        "description": "Zones explicitement demandées. Omettre si non précisé."
+                    },
+                    "mots": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": ("Mots du corps cités par l'utilisateur : genou, dos, "
+                                        "ventre, cuisse, bras, épaule, cheville, fessier… "
+                                        "Omettre si aucun.")
+                    },
+                    "niveau": {
+                        "type": "integer",
+                        "description": "Difficulté demandée : 1 facile, 2 moyen, 3 difficile. Omettre si non précisée."
+                    }
+                },
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "valider_seance",
+            "description": (
+                "Affiche la carte de la séance proposée, avec son bouton « C'est parti ». "
+                "N'appelle cet outil QU'APRÈS un accord explicite de l'utilisateur (« oui », "
+                "« ok », « vas-y », « c'est parti »). Jamais dans le même tour que "
+                "proposer_seance : l'utilisateur doit avoir VU la séance d'abord. "
+                "Si aucune séance n'a été proposée dans ce fil, l'outil refuse — appelle "
+                "alors proposer_seance."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []}
+        }
     }
 ]
 
@@ -4332,6 +4404,41 @@ async def _execute_tool(name: str, args: dict, thread_id: str = None) -> str:
             print(f"[HUB] ⚠️ Erreur run_code : {e}")
             return f'[Erreur lors de l\'exécution du code : {e}]'
 
+    if name == 'proposer_seance':
+        # Les paramètres viennent du modèle (tool calling) : ce sont les critères
+        # qu'il a compris dans la phrase. Ce qui manque reste vide, et c'est
+        # modules/coach.py qui applique les défauts (20 min, renforcement, tout
+        # le corps) — conformément à « laisser au coach la liberté de choisir ».
+        demande = {
+            'duree_min': args.get('duree_min'),
+            'types':     args.get('types') or [],
+            'zones':     args.get('zones') or [],
+            'mots':      args.get('mots') or [],
+            'niveau':    args.get('niveau'),
+        }
+        try:
+            plan = await composer_seance_coach(demande)
+        except Exception as e:
+            print(f"[HUB] Erreur composition séance : {e}")
+            return f"La séance n'a pas pu être composée : {e}"
+        memoriser_seance(thread_id, plan)
+        print("[HUB] 🏋️ Séance proposée : %d étapes (%s)"
+              % (len(plan.get('etapes') or []), plan.get('origine')))
+        return texte_seance(plan)
+
+    if name == 'valider_seance':
+        plan = seance_proposee(thread_id)
+        if not plan:
+            return ("Aucune séance n'a été proposée dans cette conversation. "
+                    "Appelle d'abord proposer_seance.")
+        # Le plan part par le ContextVar : le stream l'émet au navigateur juste
+        # après, et le frontend affiche la carte avec son bouton. Le modèle n'a
+        # aucun marqueur à écrire — c'est le code qui décide, comme pour les
+        # citations.
+        _pending_seance.set(plan)
+        return ("La carte de démarrage de la séance est affichée sous ta "
+                "réponse. Dis à l'utilisateur qu'il peut la lancer.")
+
     if name in _COANIMM_ASYNC_NAMES:
         try:
             return await _coanimm_dispatch_async_op(name, args, thread_id)
@@ -5279,6 +5386,64 @@ async def composer_seance_coach(demande: dict, historique: dict = None) -> dict:
     return await _composer(demande, settings=settings, historique=historique)
 
 
+# ── Séance proposée dans le chat, en attente de confirmation ──
+# Le plan est gardé en mémoire PAR FIL, le temps que l'utilisateur dise oui.
+# Borné volontairement : sans limite, le dictionnaire grossirait indéfiniment.
+_SEANCES_PROPOSEES = {}
+_SEANCES_MAX = 40
+
+
+def memoriser_seance(thread_id: str, plan: dict) -> None:
+    """Retient la séance proposée, pour que `valider_seance` la retrouve."""
+    if not thread_id or not plan or not plan.get('etapes'):
+        return
+    _SEANCES_PROPOSEES[thread_id] = {'plan': plan, 'quand': time.time()}
+    if len(_SEANCES_PROPOSEES) > _SEANCES_MAX:
+        vieux = sorted(_SEANCES_PROPOSEES,
+                       key=lambda cle: _SEANCES_PROPOSEES[cle]['quand'])
+        for cle in vieux[:len(_SEANCES_PROPOSEES) - _SEANCES_MAX]:
+            _SEANCES_PROPOSEES.pop(cle, None)
+
+
+def seance_proposee(thread_id: str):
+    """La séance en attente pour ce fil, ou None."""
+    return (_SEANCES_PROPOSEES.get(thread_id) or {}).get('plan')
+
+
+def texte_seance(plan: dict) -> str:
+    """Résumé FACTUEL du plan, rendu au modèle pour qu'il le présente.
+
+    On ne met aucune formule de politesse ici : le modèle écrit la phrase, ce
+    texte n'est que la matière première — comme un résultat de recherche.
+    """
+    if not plan or not plan.get('etapes'):
+        return ("Aucune séance n'a pu être composée. %s"
+                % (plan or {}).get('erreur', ''))
+    etapes = plan['etapes']
+    total = int(plan.get('duree_totale') or 0)
+    lignes = [
+        "Séance composée : %d exercices, %d min %02d s au total."
+        % (len(etapes), total // 60, total % 60),
+        "Origine du plan : %s."
+        % ('modèle' if plan.get('origine') == 'llm' else 'composition interne'),
+    ]
+    if plan.get('relache') and plan['relache'] != 'aucun':
+        lignes.append("Filtres relâchés faute de candidats : %s."
+                      % plan['relache'])
+    for i, e in enumerate(etapes, 1):
+        repos = int(e.get('duree_repos') or 0)
+        lignes.append("%d. %s — %d s d'effort%s."
+                      % (i, e.get('nom', e.get('exercice_id')),
+                         int(e.get('duree_effort') or 0),
+                         (', %d s de repos' % repos) if repos else ''))
+    for ch in plan.get('changements') or []:
+        lignes.append("Ajusté par la progression : %s de %d à %d s."
+                      % (ch.get('nom', ''), ch.get('avant', 0),
+                         ch.get('apres', 0)))
+    lignes.append("Demande l'accord de l'utilisateur avant de valider.")
+    return chr(10).join(lignes)
+
+
 # ══════════════════════════════════════════
 # REPRISE ARCHIVE — relance depuis bibliotheque
 # ══════════════════════════════════════════
@@ -6039,6 +6204,16 @@ async def process_message_stream(
                                 import json as _jc3
                                 yield f"data: [CITATIONS]{_jc3.dumps(_cit_val, ensure_ascii=False)}\n\n"
                                 _pending_citations.set(None)
+                            # Emettre la seance du coach si l'outil vient de la valider.
+                            # Le navigateur affichera la carte et son bouton : le
+                            # modele n'a rien a ecrire pour cela.
+                            _sea_val = _pending_seance.get(None)
+                            if _sea_val is not None:
+                                import json as _jc4
+                                yield ("data: [SEANCE]"
+                                       + _jc4.dumps(_sea_val, ensure_ascii=False)
+                                       + chr(10) + chr(10))
+                                _pending_seance.set(None)
                             messages.append({
                                 'role':         'tool',
                                 'tool_call_id': call['id'],
