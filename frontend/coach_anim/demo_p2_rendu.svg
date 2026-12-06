@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+<style>
+@keyframes tibia{0%{transform:rotate(12.00deg)}100%{transform:rotate(12.00deg)}}
+.tibia{animation:tibia 2.800s ease-in-out infinite}
+@keyframes cuisse{0%{transform:rotate(-45.00deg)}100%{transform:rotate(-45.00deg)}}
+.cuisse{animation:cuisse 2.800s ease-in-out infinite}
+@keyframes tronc{0%{transform:rotate(35.00deg)}100%{transform:rotate(35.00deg)}}
+.tronc{animation:tronc 2.800s ease-in-out infinite}
+@keyframes bras{0%{transform:rotate(-45.00deg)}100%{transform:rotate(-45.00deg)}}
+.bras{animation:bras 2.800s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){
+.tibia{animation:none;transform:rotate(12.00deg)}
+.cuisse{animation:none;transform:rotate(-45.00deg)}
+.tronc{animation:none;transform:rotate(35.00deg)}
+.bras{animation:none;transform:rotate(-45.00deg)}
+}
+</style>
+<rect width="320" height="240" fill="#201c1a"/>
+<path d="M90 215.0H235" stroke="#514943" stroke-width="2" stroke-linecap="round"/>
+<g transform="translate(161.0 207.0)">
+<path d="M-8 -7 Q-11 0 -7 8 H24 Q30 5 24 0 L9 -7Z" fill="#e8e8e8"/><g transform="translate(0.00 0.00)"><g class="tibia"><path d="M0 0L0 -49" stroke="#e8e8e8" stroke-width="15" stroke-linecap="round"/><g transform="translate(0.00 -49.00)"><g class="cuisse"><path d="M0 0L0 -50" stroke="#e8e8e8" stroke-width="22" stroke-linecap="round"/><g transform="translate(0.00 -50.00)"><g class="tronc"><path d="M-12 2 Q-15 -13 -14 -29 L-15 -44 Q0 -53 15 -44 L12 -20 11 2 Q0 9 -12 2Z" fill="#e8e8e8"/><g transform="translate(0.00 -41.00)"><g class="cou"><path d="M0 0V-8" stroke="#e8e8e8" stroke-width="10"/><g transform="translate(0.00 -8.00)"><g class="tete"><ellipse cx="2" cy="-14" rx="12.0" ry="14.0" fill="#e8e8e8"/></g></g></g><g class="bras"><path d="M0 0L0 28" stroke="#201c1a" stroke-width="15" fill="none" stroke-linecap="round"/><path d="M0 0L0 28" stroke="#bdbab7" stroke-width="10" fill="none" stroke-linecap="round"/><g transform="translate(0.00 28.00)"><g class="avant_bras"><path d="M0 0L0 26" stroke="#201c1a" stroke-width="15" fill="none" stroke-linecap="round"/><path d="M0 0L0 26" stroke="#bdbab7" stroke-width="10" fill="none" stroke-linecap="round"/></g></g></g></g></g></g></g></g></g></g>
+</g>
+</svg>

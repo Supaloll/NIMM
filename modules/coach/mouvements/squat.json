@@ -1,0 +1,19 @@
+{
+  "id": "squat",
+  "nom": "Squat",
+  "view": "profil",
+  "duration": 2800,
+  "loop": "pingpong",
+  "fixed_contacts": ["pied"],
+  "muscles": ["quadriceps"],
+
+  "convention": "Angles en degres, mesures dans le repere du segment PARENT, positif = horaire a l'ecran. Le signe porte le sens : 'tibia' positif incline le tibia vers l'avant (le genou avance), 'cuisse' negatif plie le genou, 'tronc' positif redresse le buste par rapport a la cuisse, 'bras' negatif leve le bras devant. Voir docs/coach_mannequin.md section 5.",
+
+  "note": "Valeurs issues de la maquette de ChatGPT (docs/squat_nimm.svg), DONT LES SIGNES ONT ETE UNIFIES : la maquette ecrivait knee=94 mais appliquait thigh=-94, et shoulder=90 mais arm=-90. Ici un seul signe par articulation, celui du sens physique.",
+
+  "keyframes": [
+    { "time": 0,   "tibia": 0,  "cuisse": 0,   "tronc": 0,   "bras": 0 },
+    { "time": 0.5, "tibia": 12, "cuisse": -45, "tronc": 35,  "bras": -45 },
+    { "time": 1,   "tibia": 24, "cuisse": -94, "tronc": 100, "bras": -90 }
+  ]
+}

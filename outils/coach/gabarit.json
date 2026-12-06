@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "source": "mesures relevees dans docs/squat_nimm.svg (maquette ChatGPT, 06/12/2026)",
+  "unite": "pixel du cadre 320x240",
+  "note": "La racine est la CHEVILLE de la jambe d'appui, au sol. Toute la chaine remonte depuis ce point fixe : c'est ce qui garantit que le pied ne glisse jamais.",
+
+  "repere": {
+    "origine": "coin superieur gauche du cadre",
+    "x": "vers la droite",
+    "y": "vers le bas",
+    "angle": "degres, positif = sens horaire a l'ecran, mesure dans le repere du segment parent (les angles se cumulent)"
+  },
+
+  "segments": {
+    "pied": {
+      "parent": null,
+      "repos": [1, 0],
+      "longueur": 41,
+      "hauteur": 15,
+      "bas_du_pied": 8,
+      "cheville_depuis_talon": 11,
+      "commentaire": "Le pied pointe vers l'avant (+x). Il ne tourne jamais : c'est la racine."
+    },
+    "tibia": {
+      "parent": "pied",
+      "repos": [0, -1],
+      "longueur": 49,
+      "epaisseur": 15,
+      "angle_min": -10,
+      "angle_max": 40,
+      "commentaire": "Monte depuis la cheville. angle_min/max = debattement de la cheville (dorsiflexion positive)."
+    },
+    "cuisse": {
+      "parent": "tibia",
+      "repos": [0, -1],
+      "longueur": 50,
+      "epaisseur": 22,
+      "angle_min": -130,
+      "angle_max": 0,
+      "commentaire": "Monte depuis le genou. Negatif = le genou plie (la cuisse part en arriere)."
+    },
+    "tronc": {
+      "parent": "cuisse",
+      "repos": [0, -1],
+      "longueur": 41,
+      "largeur_epaules": 30,
+      "angle_min": 0,
+      "angle_max": 130,
+      "commentaire": "Monte depuis la hanche. Positif = le buste se redresse par rapport a la cuisse."
+    },
+    "cou": {
+      "parent": "tronc",
+      "repos": [0, -1],
+      "longueur": 8
+    },
+    "tete": {
+      "parent": "cou",
+      "repos": [0, -1],
+      "longueur": 0,
+      "largeur": 24,
+      "hauteur": 28,
+      "commentaire": "Ellipse posee au sommet du cou : pas de longueur propre."
+    },
+    "bras": {
+      "parent": "tronc",
+      "repos": [0, 1],
+      "longueur": 28,
+      "epaisseur": 10,
+      "angle_min": -180,
+      "angle_max": 90,
+      "commentaire": "PEND vers le bas (+y) quand l'angle vaut 0. Negatif = le bras monte devant."
+    },
+    "avant_bras": {
+      "parent": "bras",
+      "repos": [0, 1],
+      "longueur": 26,
+      "epaisseur": 10,
+      "angle_min": -150,
+      "angle_max": 0,
+      "commentaire": "Pend aussi : negatif = le coude se plie vers l'avant."
+    }
+  },
+
+  "couleurs": {
+    "fond": "#201c1a",
+    "sol": "#514943",
+    "corps": "#e8e8e8",
+    "membre_arriere": "#a8a6a4",
+    "contour": "#201c1a",
+    "contour_bras": "#bdbab7"
+  },
+
+  "hauteur_totale": 179,
+  "commentaire_hauteur": "Cheville 207 moins le sommet de la tete : ~179 px. Le brief de ChatGPT annoncait 200-210 ; la maquette est plus petite. A trancher a l'etape 1 : on garde la maquette ou on remonte a 200 ?"
+}

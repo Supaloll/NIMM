@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>NIMM — mannequin du coach (etape 1)</title>
+<style>
+body{background:#121010;color:#e8e8e8;font-family:system-ui,sans-serif;margin:0;padding:24px;line-height:1.5}
+h1{font-size:1.2rem;margin:0 0 4px}
+p.intro{color:#888;font-size:.85rem;margin:0 0 20px;max-width:70ch}
+figure{margin:0 0 26px;background:#1a1614;border:1px solid #3a3530;border-radius:12px;padding:14px}
+figcaption{font-weight:600;margin-bottom:10px}
+.duo{display:flex;gap:10px;flex-wrap:wrap}
+svg{background:#201c1a;border-radius:8px}
+.legende{color:#777;font-size:.75rem;margin:8px 0 0}
+table{border-collapse:collapse;font-size:.8rem;margin-top:6px}
+td{border:1px solid #3a3530;padding:3px 10px}
+</style></head><body>
+<h1>NIMM — mannequin articule, etape 1</h1>
+<p class="intro">Trois postures du squat, chacune en deux vues : le squelette technique (segments et articulations) et le rendu final. Les deux sortent de la MEME geometrie — c'est ce qui garantit que le dessin ne peut pas mentir sur le mouvement. En bas, la version animee.</p>
+<figure><figcaption>Debout</figcaption><div class="duo"><img src="demo_p1_squelette.svg" width="320" height="240" alt="Squelette technique : Debout"><img src="demo_p1_rendu.svg" width="320" height="240" alt="Rendu dessine : Debout"></div><p class="legende">squelette technique / rendu final — memes donnees geometriques</p></figure>
+<figure><figcaption>Mi-descente</figcaption><div class="duo"><img src="demo_p2_squelette.svg" width="320" height="240" alt="Squelette technique : Mi-descente"><img src="demo_p2_rendu.svg" width="320" height="240" alt="Rendu dessine : Mi-descente"></div><p class="legende">squelette technique / rendu final — memes donnees geometriques</p></figure>
+<figure><figcaption>Squat bas</figcaption><div class="duo"><img src="demo_p3_squelette.svg" width="320" height="240" alt="Squelette technique : Squat bas"><img src="demo_p3_rendu.svg" width="320" height="240" alt="Rendu dessine : Squat bas"></div><p class="legende">squelette technique / rendu final — memes donnees geometriques</p></figure>
+<figure><figcaption>Squat anime (2,8 s, aller-retour, pieds fixes)</figcaption><img src="squat.svg" width="320" height="240" alt="Squat anime, de profil"><p class="legende">Produit par outils/coach/generer.py a partir de modules/coach/mouvements/squat.json</p></figure>
+<figure><figcaption>Gabarit (pixels du cadre 320x240)</figcaption><table><tr><td>tibia</td><td>49</td></tr><tr><td>cuisse</td><td>50</td></tr><tr><td>tronc</td><td>41</td></tr><tr><td>cou</td><td>8</td></tr><tr><td>bras</td><td>28</td></tr><tr><td>avant_bras</td><td>26</td></tr></table><p class="legende">Une seule source pour les 80 exercices : aucun mouvement ne peut modifier la longueur d'un segment.</p></figure>
+</body></html>

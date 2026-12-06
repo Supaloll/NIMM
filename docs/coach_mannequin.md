@@ -286,4 +286,66 @@ l'étape 1 devient :
 La maquette validée devient la référence : c'est ce qui garantit que 80 exercices
 se ressembleront.
 
+## 11. Étape 1 — livrée (06/12/2026)
+
+### Ce qui existe maintenant
+
+| Fichier | Rôle |
+|---|---|
+| `outils/coach/gabarit.json` | les 8 segments, leurs longueurs, **leur vecteur de repos** et leurs bornes articulaires |
+| `outils/coach/cinematique.py` | cinématique directe (chaîne depuis le pied) et **IK à deux segments** (loi des cosinus) |
+| `outils/coach/rendu_svg.py` | le style et la génération du SVG autonome |
+| `outils/coach/generer.py` | CLI : un JSON de mouvement → un SVG + un rapport de validation |
+| `outils/coach/demo.py` | la page de démonstration (3 postures × 2 vues + l'animation) |
+| `modules/coach/mouvements/squat.json` | la définition du squat, **signes unifiés** |
+| `frontend/coach_anim/` | les SVG produits, versionnés (1,2 à 2,4 Ko chacun) |
+| `tests/test_coach_mannequin.py` | **15 scénarios**, sans navigateur ni réseau |
+
+**Page à regarder** : `frontend/coach_anim/demo_mannequin.html` (double-clic).
+
+### Le résultat, mesuré
+
+- les **longueurs de segments sont constantes** sur tout le cycle (écart < 1e-6) ;
+- le **pied ne bouge pas** : c'est la racine, il n'a pas d'angle ;
+- la géométrie **retrouve la maquette** de ChatGPT au demi-pixel près (genou
+  161/158, hanche 161/108, épaule 161/67) ;
+- le SVG fait **2 392 octets**, XML valide, sans script, sans ressource externe,
+  avec un repli « animations réduites » qui fige la position basse ;
+- l'IK atteint sa cible **au dix-millième de pixel**, et **lève** quand la cible
+  est hors de portée au lieu d'allonger un segment.
+
+### Les quatre bugs trouvés en construisant (et ce qu'ils apprennent)
+
+1. **Le pied transmettait sa longueur** (41 px) comme s'il était un segment de
+   chaîne. Tout le corps se retrouvait décalé de 41 px vers la droite. La racine
+   ne transmet rien : son articulation distale est son origine.
+2. **Le cou était dessiné dans le mauvais repère** : sa forme avait été recopiée
+   de la maquette, où elle est exprimée par rapport à la hanche. Dans le repère
+   local du cou, elle le plaçait 46 px trop haut.
+3. **Le repli « animations réduites » visait `tibia` au lieu de `.tibia`** : il ne
+   s'appliquait donc à rien du tout. Un point manquait.
+4. **Le `<style>` d'un SVG inline est global au document.** Les trois postures de
+   la page de démonstration partageaient les mêmes classes et les mêmes
+   `@keyframes` : la dernière écrasait les autres, et chaque vignette montrait un
+   instant différent du même mouvement. **C'est pourquoi la démo passe par des
+   fichiers séparés en `<img>`** — ce qui valide au passage la contrainte « doit
+   fonctionner dans une balise `img` ».
+
+### Ce qui est encore imparfait, et qu'il faut trancher
+
+- le **bras** est en deux segments (bras + avant-bras), chacun avec son contour :
+  on voit une petite rupture au coude. Un contour unique demanderait une autre
+  technique de dessin (forme continue), à faire si ça gêne ;
+- la **tête** semble légèrement détachée : le cou fait 8 px, c'est peu à cette
+  échelle ;
+- la **hauteur totale** (179 px) est en dessous des 200-210 px du brief de
+  ChatGPT. À trancher : on garde la maquette, ou on remonte le gabarit ?
+
+### Ce qui reste à faire pour clore l'étape 1
+
+**Le regard de Laurent.** Si le style convient, on passe à l'étape 2 (IK de la
+jambe, squat animé propre). S'il ne convient pas, on s'arrête là et les photos
+avec le fondu restent — c'est le critère d'arrêt écrit au § 7.
+
+
 
