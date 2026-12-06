@@ -32,13 +32,25 @@ Changelog d'`ARCHITECTURE.md` (le détail de chaque session)._
 
 **Le clic sur « C'est parti »** n'a pas encore été vu fonctionner. Il doit ouvrir
 le lecteur avec **la séance proposée** (et non les trois exercices de secours).
+Le chemin a été relu dans le code le 06/12/2026 : le bouton appelle bien
+`_coachOuvrir(plan)`, et le plan reçu porte tous les champs que le lecteur
+réclame (`duree_effort`, `images`, `nom`, `consigne`). Rien ne bloque — il ne
+manque que l'essai à l'écran.
+
+**Le regard de Laurent sur les pompes** : `frontend/coach_anim/demo_mannequin.html`
+(double-clic). Le moteur tient la promesse (0 violation, appuis fixes au pixel),
+mais **les segments se confondent** en position allongée : c'est un défaut de
+style, pas de cinématique. À trancher avant d'aller plus loin dans le banc
+d'essai.
 
 ### La suite, dans l'ordre
 
-1. **Le banc d'essai du mannequin** (choix de Laurent) : pompes (quatre appuis),
-   jumping jack (vue de face), fentes (asymétrie), dips (objet), étirement
-   (position tenue). Vérifier : `python outils/coach/generer.py <id>` → **0
-   violation, 0 instant hors zone**.
+1. **Le banc d'essai du mannequin** (choix de Laurent) : **les pompes sont
+   livrées le 06/12/2026** — quatre appuis, 0 violation, main et orteils fixes au
+   pixel. Restent : jumping jack (vue de face), fentes (asymétrie), dips (objet),
+   étirement (position tenue). Vérifier : `python outils/coach/generer.py <id>`
+   → **0 violation, 0 instant hors zone**.
+
 2. **L'étape 6 — le journal** : tables `avis_exercices` et `seances` par profil
    (**niveau 3 : demander, copie datée**), statistiques sans LLM, conseil court
    sur la carte, ajustement de la difficulté sur les **vrais** avis.
@@ -76,12 +88,14 @@ le lecteur avec **la séance proposée** (et non les trois exercices de secours)
 
 ```
 python tests/test_coach.py              # 64 scenarios
-python tests/test_coach_mannequin.py    # 27 scenarios
+python tests/test_coach_mannequin.py    # 39 scenarios
 python tests/test_coanimm_agentique.py  # 126 scenarios
 node --check frontend/app.js
 python outils/coach/generer.py squat     # regenere le SVG et rapporte
+python outils/coach/generer.py pompes    # idem, en mode « appuis »
 python outils/coach/demo.py              # regenere la page de demonstration
 ```
+
 
 ---
 
@@ -867,3 +881,5 @@ là si l'idée revient.
 | 06/12/2026 | 1 | **Reste à faire : le regard de Laurent** sur `frontend/coach_anim/demo_mannequin.html` — c'est le critère d'arrêt de l'étape 1 | — |
 | 06/12/2026 | 2 | **Moteur d'équilibrage** (demande de Laurent : « la recherche de l'équilibre, pas la vérification ») : base d'appui selon les contacts réels du pied, zone préférentielle à 40 % de la base, score de stabilité, solveur qui avance le bassin (IK sur la jambe), et vérification sur **26 instants** du cycle. Le squat passe de 151,9 à **166,8** px de centre de masse, sans que le JSON soit retouché. | `tests/test_coach_mannequin.py` 27 scénarios ; 26 instants, 0 hors zone ; profondeur du squat conservée |
 | 06/12/2026 | 5 | **Essai réel de Laurent : le flux du chat fonctionne.** « Il me fait une liste d'exercices, puis me demande si je suis ok pour la lancer. » Le modèle appelle bien l'outil, la séance est composée et l'accord est demandé avant la carte. **Point à confirmer** : le clic sur « C'est parti » et l'ouverture du lecteur. | Test terrain, profil de Laurent (après désactivation du mode local) |
+| 06/12/2026 | 3 | **Banc d'essai : les pompes livrées** (choix de Laurent : le test le plus dur d'abord, pour savoir tout de suite où le 2D s'arrête). Quatre manques comblés : le pied apprend à se **poser sur sa pointe** (`points_contact` + orientation de la racine propagée), les bornes articulaires passent à l'**amplitude anatomique réelle** (cheville −20/65°, genou +5°, dos −25°, justifié dans le gabarit), l'IK respecte le **sens de repos** de chaque segment (`ik_vers`, 180° d'écart entre un bras qui pend et un tibia qui monte), et `poses.py` fait du **bassin le paramètre du mouvement** avec **deux appuis fixes**. Un mouvement peut désormais déclarer `"mode": "appuis"` et ne contenir **aucun angle**. **Bug trouvé au passage** : le rapport du squat affichait une main 26 px trop bas et des orteils 11 px trop loin (`points[nom]` est déjà l'articulation distale) — le dessin était juste, le diagnostic mentait. | `tests/test_coach_mannequin.py` 39 scénarios (12 nouveaux), `tests/test_coach.py` 64 ; main atteinte à **0,00 px** sur 7 et 15 images ; squat inchangé (même empreinte) ; SVG pompes 3 278 octets, XML valide ; captures Chromium position haute et basse |
+

@@ -126,15 +126,30 @@ def _animations(mouvement, gabarit):
     return '\n'.join(regles), '\n'.join(repos)
 
 
-def svg_du_mouvement(gabarit, mouvement, cheville):
-    """Construit le SVG autonome complet."""
+def svg_du_mouvement(gabarit, mouvement, cheville, sol=None):
+    """Construit le SVG autonome complet.
+
+    `sol` : {'y': ..., 'debut': ..., 'fin': ...} — utile quand le pied n'est pas
+    a plat (pompes) : la ligne du sol doit passer sous les APPUIS, pas sous la
+    cheville. Sans ce parametre, on retombe sur l'ancien reglage (8 px sous la
+    cheville), donc les mouvements existants ne changent pas d'un pixel.
+    """
     regles, repos = _animations(mouvement, gabarit)
     couleurs = gabarit['couleurs']
     # Le pied n'est pas symetrique autour de la cheville : il descend de 8 px
     # (mesure dans la maquette). Le sol se pose donc a cheville + 8, sinon le
     # personnage flotte — c'etait le defaut n° 1 de la maquette.
     bas_du_pied = float(gabarit['segments']['pied'].get('bas_du_pied', 8))
-    sol_y = float(cheville[1]) + bas_du_pied
+    sol = dict(sol or {})
+    if 'y' in sol:
+        sol_y = float(sol['y'])
+    else:
+        sol_y = float(cheville[1]) + bas_du_pied
+    debut = float(sol.get('debut', 90.0))
+    fin = float(sol.get('fin', 235.0))
+    # Orientation de la racine : 0 pour un mouvement a angles (le pied reste a
+    # plat), sinon celle que le resolveur d'appuis a calculee.
+    rotation = float((mouvement.get('racine') or {}).get('angle', 0.0))
     corps = _noeud(gabarit, 'pied', anime=False)
 
     # Chaque morceau est formate separement : melanger `%` et `+` dans une seule
@@ -145,15 +160,21 @@ def svg_du_mouvement(gabarit, mouvement, cheville):
              + '\n@media (prefers-reduced-motion: reduce){\n' + repos
              + '\n}\n</style>')
     fond = '<rect width="320" height="240" fill="%s"/>' % couleurs['fond']
-    sol = ('<path d="M90 %.1fH235" stroke="%s" stroke-width="2" '
-           'stroke-linecap="round"/>' % (sol_y, couleurs['sol']))
-    racine = ('<g transform="translate(%.1f %.1f)">\n%s\n</g>'
-              % (float(cheville[0]), float(cheville[1]), corps))
-    return '\n'.join([entete, style, fond, sol, racine, '</svg>', ''])
+    ligne = ('<path d="M%.0f %.1fH%.0f" stroke="%s" stroke-width="2" '
+             'stroke-linecap="round"/>' % (debut, sol_y, fin, couleurs['sol']))
+    if abs(rotation) < 1e-9:
+        transforme = 'translate(%.1f %.1f)' % (float(cheville[0]),
+                                               float(cheville[1]))
+    else:
+        transforme = ('translate(%.1f %.1f) rotate(%.2f)'
+                      % (float(cheville[0]), float(cheville[1]), rotation))
+    racine = '<g transform="%s">\n%s\n</g>' % (transforme, corps)
+    return '\n'.join([entete, style, fond, ligne, racine, '</svg>', ''])
 
 
-def ecrire(gabarit, mouvement, cheville, chemin):
-    texte = svg_du_mouvement(gabarit, mouvement, cheville)
+def ecrire(gabarit, mouvement, cheville, chemin, sol=None):
+    texte = svg_du_mouvement(gabarit, mouvement, cheville, sol)
     with io.open(chemin, 'w', encoding='utf-8', newline='\n') as f:
         f.write(texte)
     return len(texte.encode('utf-8'))
+

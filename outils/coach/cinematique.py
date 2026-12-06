@@ -33,12 +33,16 @@ def rotation(dx, dy, angle_deg):
     return (dx * c - dy * s, dx * s + dy * c)
 
 
-def positions(gabarit, cheville, angles):
+def positions(gabarit, cheville, angles, rotation_racine=0.0):
     """Points de toutes les articulations, et angles cumules.
 
     gabarit  : contenu de gabarit.json
     cheville : (x, y) du contact fixe
     angles   : {nom_segment: angle en degres}
+    rotation_racine : orientation du PIED en degres (0 = a plat). Sert au mode
+               « appuis » : en pompe, le pied est pose sur sa pointe, donc
+               tourne. La rotation se propage dans toute la chaine, puisque
+               chaque angle est mesure dans le repere de son parent.
 
     Rend (points, cumuls) :
       points  : {nom: (x, y)} — pour 'pied' c'est la cheville, pour 'tibia' le
@@ -47,7 +51,8 @@ def positions(gabarit, cheville, angles):
     """
     segments = gabarit['segments']
     points = {'pied': (float(cheville[0]), float(cheville[1]))}
-    cumuls = {'pied': 0.0}
+    cumuls = {'pied': float(rotation_racine)}
+
 
     def pose(nom, parent):
         seg = segments[nom]
@@ -114,11 +119,15 @@ def centre_de_masse(gabarit, points, cumuls):
             continue
         parent = seg.get('parent')
         if parent is None:
-            # Le pied : centre a mi-longueur, a hauteur de la cheville.
+            # Le pied : centre a mi-longueur depuis le talon, en suivant
+            # l'ORIENTATION du pied. A plat (0 deg), cela redonne exactement
+            # `longueur*0.5 - cheville_depuis_talon` en x et la cheville en y.
             pied = gabarit['segments']['pied']
-            cx = points['pied'][0] - float(pied['cheville_depuis_talon']) \
-                + float(pied['longueur']) * 0.5
-            cy = points['pied'][1]
+            dx, dy = rotation(float(pied['longueur']) * 0.5
+                              - float(pied['cheville_depuis_talon']),
+                              0.0, cumuls.get(nom, 0.0))
+            cx = points['pied'][0] + dx
+            cy = points['pied'][1] + dy
         else:
             x0, y0 = points[parent]
             x1, y1 = points[nom]
@@ -189,3 +198,40 @@ def ik_deux_segments(racine, cible, longueur_a, longueur_b, plier_vers=1):
     angle_b = plier_vers * (180.0 - math.degrees(
         math.acos(max(-1.0, min(1.0, cos_b)))))
     return angle_a, angle_b
+
+
+def normalise(angle):
+    """Ramene un angle dans ]-180, 180].
+
+    Indispensable pour l'animation : passer de 350 deg a 10 deg ferait faire un
+    tour complet au membre en CSS, alors que le mouvement est de 20 deg.
+    """
+    a = (float(angle) + 180.0) % 360.0 - 180.0
+    if a <= -180.0 + 1e-9:
+        a += 360.0
+    return a
+
+
+def ik_vers(gabarit, racine, cible, nom_a, nom_b, plier_vers=1):
+    """IK qui respecte le vecteur de REPOS de chaque segment.
+
+    `ik_deux_segments` raisonne pour des segments qui pointent vers le HAUT au
+    repos (tibia, cuisse) : son angle 0 veut dire « tout droit vers le haut ».
+    Le bras, lui, PEND (repos (0,+1)) : son angle 0 veut dire « vers le bas ».
+    Il y a donc 180 deg d'ecart entre les deux conventions, et c'est le genre
+    d'ecart qui produit un bras a l'envers pendant six mois sans qu'on sache
+    pourquoi. La conversion vit ICI, a un seul endroit.
+
+    Rend (cumul_a, cumul_b) : angles ABSOLUS normalises, dans la convention de
+    chaque segment — ceux que `positions()` attend comme cumuls.
+    """
+    seg = gabarit['segments']
+    long_a = float(seg[nom_a].get('longueur', 0.0))
+    long_b = float(seg[nom_b].get('longueur', 0.0))
+    a, b = ik_deux_segments(racine, cible, long_a, long_b, plier_vers)
+    bas_a = list(seg[nom_a]['repos']) == [0, 1]
+    bas_b = list(seg[nom_b]['repos']) == [0, 1]
+    cumul_a = normalise(a + (180.0 if bas_a else 0.0))
+    cumul_b = normalise(a + b + (180.0 if bas_b else 0.0))
+    return cumul_a, cumul_b
+

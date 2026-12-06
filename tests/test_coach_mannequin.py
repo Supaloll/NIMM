@@ -322,6 +322,172 @@ assert 0.0 <= milieu['tibia'] <= 24.0, "l'angle interpole doit rester encadre"
 ok("equilibrage : l'interpolation entre les cles est continue et encadree")
 
 # ══════════════════════════════════════════
+# 9. Les appuis fixes : les pompes
+# ══════════════════════════════════════════
+
+import poses as P                # noqa: E402
+
+PENTES = charge(os.path.join('modules', 'coach', 'mouvements', 'pompes.json'))
+
+# Le pied doit declarer ses points de contact, et A PLAT ils doivent redonner
+# exactement bas_du_pied : sinon le sol serait dessine au mauvais endroit.
+pied = GABARIT['segments']['pied']
+for nom in ('talon', 'pointe'):
+    assert nom in pied['points_contact'], nom
+    assert pied['points_contact'][nom][1] == pied['bas_du_pied'], nom
+ok("appuis : les points de contact du pied redonnent bas_du_pied a plat")
+
+# Placer la cheville depuis la pointe, puis revenir, doit rendre la pointe.
+for angle in (0.0, 25.0, 40.0, -15.0):
+    cheville = P.cheville_depuis_contact(GABARIT, (120.0, 210.0), 'pointe',
+                                         angle)
+    retour = P.contact_depuis_cheville(GABARIT, cheville, 'pointe', angle)
+    assert abs(retour[0] - 120.0) < 1e-9 and abs(retour[1] - 210.0) < 1e-9, \
+        (angle, retour)
+ok("appuis : cheville et point de contact sont inverses l'un de l'autre")
+
+# La rotation de la racine doit se propager : un pied tourne de 90 deg couche
+# tout le corps. Sans cela, le dessin mentirait sur l'orientation.
+couche, _ = C.positions(GABARIT, CHEVILLE, {}, 90.0)
+assert abs(couche['tronc'][0] - (CHEVILLE[0] + 140.0)) < 0.6, couche['tronc']
+assert abs(couche['tronc'][1] - CHEVILLE[1]) < 0.6, couche['tronc']
+ok("appuis : tourner la racine couche bien tout le corps")
+
+assert abs(C.normalise(360.0)) < 1e-9
+assert abs(C.normalise(-350.0) - 10.0) < 1e-9
+assert abs(C.normalise(190.0) + 170.0) < 1e-9
+ok("angles : une valeur ramenee dans ]-180, 180] ne fait pas un tour")
+
+# L'IK doit respecter le sens de repos du membre. Un bras qui pend vers le bas
+# vaut 0 deg — et pas 180 : c'est exactement le piege de convention que
+# `ik_deux_segments` seul ne peut pas eviter (il raisonne « vers le haut »).
+cum_a, cum_b = C.ik_vers(GABARIT, (0.0, 0.0), (0.0, 54.0), 'bras',
+                         'avant_bras', 1)
+assert abs(cum_a) < 1e-9 and abs(cum_b) < 1e-9, (cum_a, cum_b)
+ok("IK : un bras qui pend vers le bas donne 0 deg (repos respecte)")
+
+
+def main_du_bras(epaule, cum_bras, cum_avant):
+    """Point atteint par le bras, en reimplementant VOLONTAIREMENT la chaine.
+
+    Le but est de verifier la convention de signe, pas le code de `positions` :
+    une reimplementation independante est donc ici plus utile qu'un appel.
+    """
+    long_bras = float(GABARIT['segments']['bras']['longueur'])
+    long_avant = float(GABARIT['segments']['avant_bras']['longueur'])
+    x1, y1 = C.rotation(0.0, 1.0, cum_bras)          # le bras PEND : repos (0,1)
+    x1 = epaule[0] + x1 * long_bras
+    y1 = epaule[1] + y1 * long_bras
+    x2, y2 = C.rotation(0.0, 1.0, cum_avant)
+    return (x1 + x2 * long_avant, y1 + y2 * long_avant)
+
+
+for cible, plier in (((40.0, 30.0), -1), ((-35.0, 25.0), -1),
+                     ((20.0, 45.0), 1)):
+    cum_a, cum_b = C.ik_vers(GABARIT, (0.0, 0.0), cible, 'bras',
+                             'avant_bras', plier)
+    atteint = main_du_bras((0.0, 0.0), cum_a, cum_b)
+    assert abs(atteint[0] - cible[0]) < 1e-6, (cible, atteint)
+    assert abs(atteint[1] - cible[1]) < 1e-6, (cible, atteint)
+ok("IK : la main atteint sa cible au dix-millieme, dans les deux sens de pliage")
+
+# ══════════════════════════════════════════
+# 10. Les pompes, de bout en bout
+# ══════════════════════════════════════════
+
+pompes, bilans = P.resoudre(GABARIT, PENTES)
+assert pompes['mode'] == 'angles', "le resolveur doit rendre un mouvement a angles"
+assert pompes['source_mode'] == 'appuis'
+assert len(pompes['keyframes']) == int(PENTES['images'])
+appuis = pompes['appuis_fixes']
+rotation = float(pompes['racine']['angle'])
+cheville = tuple(pompes['racine']['position'])
+
+# Ce que le JSON ne doit PAS contenir : aucun angle. C'est la regle du mode
+# « appuis » — sinon on retombe sur des angles recopies a la main.
+for cle in PENTES['keyframes']:
+    assert 'bassin' in cle, cle
+    for nom in ('tibia', 'cuisse', 'tronc', 'bras', 'avant_bras'):
+        assert nom not in cle, "le JSON ne doit donner aucun angle : " + nom
+ok("pompes : le fichier ne contient que des positions, aucun angle")
+
+ecart_main, ecart_orteils = 0.0, 0.0
+for cle in pompes['keyframes']:
+    angles = {n: v for n, v in cle.items() if n != 'time'}
+    assert C.dans_les_bornes(GABARIT, angles) == [], (cle['time'], angles)
+    pts, cum = C.positions(GABARIT, cheville, angles, rotation)
+    ecart_main = max(ecart_main,
+                     abs(pts['avant_bras'][0] - appuis['main'][0]),
+                     abs(pts['avant_bras'][1] - appuis['main'][1]))
+    ort = P.contact_depuis_cheville(GABARIT, cheville, 'pointe', rotation)
+    ecart_orteils = max(ecart_orteils, abs(ort[0] - appuis['pointe'][0]),
+                        abs(ort[1] - appuis['pointe'][1]))
+    eq = P.equilibre_appuis(GABARIT, pts, cum, appuis)
+    assert eq['dans_base'], (cle['time'], eq)
+assert ecart_main < 1e-6, ecart_main
+assert ecart_orteils < 1e-6, ecart_orteils
+ok("pompes : les %d images gardent main et orteils fixes, CM entre les appuis"
+   % len(pompes['keyframes']))
+
+# Le mouvement doit DESCENDRE : la hanche et l'epaule plus bas a la fin qu'au
+# debut, et la hauteur du bassin doit rester dans le cadre.
+haut = {n: v for n, v in pompes['keyframes'][0].items() if n != 'time'}
+bas = {n: v for n, v in pompes['keyframes'][-1].items() if n != 'time'}
+pts_haut, _ = C.positions(GABARIT, cheville, haut, rotation)
+pts_bas, _ = C.positions(GABARIT, cheville, bas, rotation)
+assert pts_bas['cuisse'][1] > pts_haut['cuisse'][1] + 8.0
+assert pts_bas['tronc'][1] > pts_haut['tronc'][1] + 8.0
+assert pts_bas['tronc'][1] < pompes['sol_y']
+ok("pompes : le bassin descend de %.0f px et l'epaule de %.0f px"
+   % (pts_bas['cuisse'][1] - pts_haut['cuisse'][1],
+      pts_bas['tronc'][1] - pts_haut['tronc'][1]))
+
+# LE POINT DE LA CONCEPTION : on interpole les POSITIONS, pas les angles. Avec
+# 15 images au lieu de 7, les appuis doivent rester fixes — c'est ce qui evite
+# une main qui glisse entre deux positions-cle.
+fin, _ = P.resoudre(GABARIT, PENTES, images=15)
+assert len(fin['keyframes']) == 15
+pire = 0.0
+for cle in fin['keyframes']:
+    angles = {n: v for n, v in cle.items() if n != 'time'}
+    pts, _c = C.positions(GABARIT, cheville, angles, rotation)
+    pire = max(pire, abs(pts['avant_bras'][0] - appuis['main'][0]),
+               abs(pts['avant_bras'][1] - appuis['main'][1]))
+assert pire < 1e-6, pire
+ok("pompes : a 15 images, la main ne bouge pas d'un millieme de pixel")
+
+sol = {'y': float(pompes['sol_y']),
+       'debut': min(appuis['pointe'][0], appuis['main'][0]) - 20.0,
+       'fin': max(appuis['pointe'][0], appuis['main'][0]) + 12.0}
+svg_p = R.svg_du_mouvement(GABARIT, pompes, cheville, sol)
+poids_p = len(svg_p.encode('utf-8'))
+assert poids_p < 40960, poids_p
+ET.fromstring(svg_p)
+assert '<script' not in svg_p.lower(), "aucun script"
+assert 'https://' not in svg_p.replace('http://www.w3.org/2000/svg', '')
+assert 'rotate(%.2f)' % rotation in svg_p, "la racine doit porter l'angle du pied"
+assert '@media (prefers-reduced-motion: reduce)' in svg_p
+# Le repli fige la DERNIERE image : pour les pompes, c'est la position basse,
+# la plus parlante (le squat fait pareil, sa derniere cle est le squat bas).
+assert '.bras{animation:none' in svg_p
+ok("pompes : SVG valide, %d octets, racine tournee de %.0f deg"
+   % (poids_p, rotation))
+
+# Une pose impossible doit LEVER, pas etre dessinee de travers.
+trop_loin = {'id': 'test', 'mode': 'appuis',
+             'appuis': {'pointe': {'position': [104, 210], 'angle': 40},
+                        'main': {'position': [300, 210]}},
+             'keyframes': [{'time': 0, 'bassin': [189, 185]}]}
+try:
+    P.resoudre(GABARIT, trop_loin)
+    raise AssertionError("une pose hors de portee doit lever")
+except ValueError as e:
+    assert 'portee' in str(e), str(e)
+ok("pompes : une pose hors de portee leve au lieu d'etre dessinee")
+
+# ══════════════════════════════════════════
 print("")
 print("TOUS LES TESTS PASSENT (" + str(len(PASSED)) + " scenarios).")
+
+
 

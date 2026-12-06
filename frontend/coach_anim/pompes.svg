@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+<style>
+@keyframes tibia{0%{transform:rotate(46.98deg)}17%{transform:rotate(49.77deg)}33%{transform:rotate(51.91deg)}50%{transform:rotate(53.63deg)}67%{transform:rotate(54.97deg)}83%{transform:rotate(55.92deg)}100%{transform:rotate(56.33deg)}}
+.tibia{animation:tibia 2.400s ease-in-out infinite}
+@keyframes cuisse{0%{transform:rotate(-7.17deg)}17%{transform:rotate(-9.83deg)}33%{transform:rotate(-11.19deg)}50%{transform:rotate(-11.71deg)}67%{transform:rotate(-11.49deg)}83%{transform:rotate(-10.49deg)}100%{transform:rotate(-8.45deg)}}
+.cuisse{animation:cuisse 2.400s ease-in-out infinite}
+@keyframes tronc{0%{transform:rotate(-7.81deg)}17%{transform:rotate(-6.61deg)}33%{transform:rotate(-6.05deg)}50%{transform:rotate(-5.92deg)}67%{transform:rotate(-6.15deg)}83%{transform:rotate(-6.76deg)}100%{transform:rotate(-7.89deg)}}
+.tronc{animation:tronc 2.400s ease-in-out infinite}
+@keyframes bras{0%{transform:rotate(-93.92deg)}17%{transform:rotate(-93.08deg)}33%{transform:rotate(-93.50deg)}50%{transform:rotate(-94.96deg)}67%{transform:rotate(-97.39deg)}83%{transform:rotate(-100.73deg)}100%{transform:rotate(-104.97deg)}}
+.bras{animation:bras 2.400s ease-in-out infinite}
+@keyframes avant_bras{0%{transform:rotate(-54.51deg)}17%{transform:rotate(-65.15deg)}33%{transform:rotate(-73.93deg)}50%{transform:rotate(-81.35deg)}67%{transform:rotate(-87.64deg)}83%{transform:rotate(-92.92deg)}100%{transform:rotate(-97.22deg)}}
+.avant_bras{animation:avant_bras 2.400s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){
+.tibia{animation:none;transform:rotate(56.33deg)}
+.cuisse{animation:none;transform:rotate(-8.45deg)}
+.tronc{animation:none;transform:rotate(-7.89deg)}
+.bras{animation:none;transform:rotate(-104.97deg)}
+.avant_bras{animation:none;transform:rotate(-97.22deg)}
+}
+</style>
+<rect width="320" height="240" fill="#201c1a"/>
+<path d="M84 210.0H276" stroke="#514943" stroke-width="2" stroke-linecap="round"/>
+<g transform="translate(91.5 188.0) rotate(42.00)">
+<path d="M-8 -7 Q-11 0 -7 8 H24 Q30 5 24 0 L9 -7Z" fill="#e8e8e8"/><g transform="translate(0.00 0.00)"><g class="tibia"><path d="M0 0L0 -49" stroke="#e8e8e8" stroke-width="15" stroke-linecap="round"/><g transform="translate(0.00 -49.00)"><g class="cuisse"><path d="M0 0L0 -50" stroke="#e8e8e8" stroke-width="22" stroke-linecap="round"/><g transform="translate(0.00 -50.00)"><g class="tronc"><path d="M-12 2 Q-15 -13 -14 -29 L-15 -44 Q0 -53 15 -44 L12 -20 11 2 Q0 9 -12 2Z" fill="#e8e8e8"/><g transform="translate(0.00 -41.00)"><g class="cou"><path d="M0 0V-8" stroke="#e8e8e8" stroke-width="10"/><g transform="translate(0.00 -8.00)"><g class="tete"><ellipse cx="2" cy="-14" rx="12.0" ry="14.0" fill="#e8e8e8"/></g></g></g><g class="bras"><path d="M0 0L0 28" stroke="#201c1a" stroke-width="15" fill="none" stroke-linecap="round"/><path d="M0 0L0 28" stroke="#bdbab7" stroke-width="10" fill="none" stroke-linecap="round"/><g transform="translate(0.00 28.00)"><g class="avant_bras"><path d="M0 0L0 26" stroke="#201c1a" stroke-width="15" fill="none" stroke-linecap="round"/><path d="M0 0L0 26" stroke="#bdbab7" stroke-width="10" fill="none" stroke-linecap="round"/></g></g></g></g></g></g></g></g></g></g>
+</g>
+</svg>

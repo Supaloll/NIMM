@@ -12,7 +12,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinematique                      # noqa: E402
 import equilibrage                      # noqa: E402
+import poses                            # noqa: E402
 import rendu_svg                        # noqa: E402
+
 
 RACINE = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
@@ -175,6 +177,15 @@ def page(gabarit):
                                                          CHEVILLE)
     ecrit('squat.svg', rendu_svg.svg_du_mouvement(gabarit, mouvement, CHEVILLE))
 
+    # Les pompes : deux appuis fixes (orteils et main). Le mouvement ne donne
+    # AUCUN angle — c'est poses.py qui les calcule a partir des positions.
+    pompes = charge(os.path.join(MOUVEMENTS, 'pompes.json'))
+    pompes, _bilans_p = poses.resoudre(gabarit, pompes)
+    cheville_p = tuple(pompes['racine']['position'])
+    ecrit('pompes.svg', rendu_svg.svg_du_mouvement(
+        gabarit, pompes, cheville_p, poses.sol_du_mouvement(pompes)))
+
+
     gab = gabarit['segments']
     mesures = ''
     for nom in ('tibia', 'cuisse', 'tronc', 'cou', 'bras', 'avant_bras'):
@@ -212,7 +223,16 @@ def page(gabarit):
             'alt="Squat anime, de profil">'
             + '<p class="legende">Produit par outils/coach/generer.py a partir '
             'de modules/coach/mouvements/squat.json</p></figure>\n'
+            '<figure><figcaption>Pompes animees (2,4 s) — deux appuis fixes : '
+            'les orteils ET la main</figcaption>'
+            '<img src="pompes.svg" width="320" height="240" '
+            'alt="Pompes animees, de profil">'
+            '<p class="legende">Le fichier de ce mouvement ne contient AUCUN '
+            'angle : il donne la position du bassin, et le moteur resout la '
+            'jambe et le bras par cinematique inverse. La main et les orteils '
+            'restent au pixel, y compris entre deux images.</p></figure>\n'
             '<figure><figcaption>Gabarit (pixels du cadre 320x240)</figcaption>'
+
             '<table>' + mesures + '</table>'
             '<p class="legende">Une seule source pour les 80 exercices : aucun '
             "mouvement ne peut modifier la longueur d'un segment.</p>"

@@ -19,20 +19,21 @@
       "hauteur": 15,
       "bas_du_pied": 8,
       "cheville_depuis_talon": 11,
+      "points_contact": { "talon": [-7, 8], "pointe": [24, 8] },
       "masse": 0.04,
       "centre": 0.5,
-      "commentaire": "Le pied pointe vers l'avant (+x). Il ne tourne jamais : c'est la racine."
+      "commentaire": "Le pied pointe vers l'avant (+x). C'est la racine : en mode 'angles' il ne recoit aucun angle, donc il ne tourne jamais. En mode 'appuis' (pompes) on le pose sur sa POINTE avec une orientation. points_contact donne le coin bas du dessin de chaque extremite, en repere local : a plat, les deux sont a +8, ce qui redonne exactement bas_du_pied."
     },
     "tibia": {
       "parent": "pied",
       "repos": [0, -1],
       "longueur": 49,
       "epaisseur": 15,
-      "angle_min": -10,
-      "angle_max": 40,
+      "angle_min": -20,
+      "angle_max": 65,
       "masse": 0.09,
       "centre": 0.43,
-      "commentaire": "Monte depuis la cheville. angle_min/max = debattement de la cheville (dorsiflexion positive)."
+      "commentaire": "Monte depuis la cheville. angle_min/max = debattement de la cheville (dorsiflexion positive). ELARGI LE 06/12/2026 pour les pompes : en appui sur la pointe, le tibia est presque horizontal alors que le pied descend, soit ~60 deg d'extension plantaire. Un humain fait ~20 deg de dorsiflexion et ~50-60 deg d'extension plantaire ; -10/40 etait une valeur de squat, pas une amplitude de cheville."
     },
     "cuisse": {
       "parent": "tibia",
@@ -40,21 +41,21 @@
       "longueur": 50,
       "epaisseur": 22,
       "angle_min": -130,
-      "angle_max": 0,
+      "angle_max": 5,
       "masse": 0.20,
       "centre": 0.5,
-      "commentaire": "Monte depuis le genou. Negatif = le genou plie (la cuisse part en arriere)."
+      "commentaire": "Monte depuis le genou. Negatif = le genou plie (la cuisse part en arriere). angle_max porte a 5 le 06/12/2026 : quelques degres d'hyperextension sont normaux, et surtout une jambe TENDUE doit tomber exactement sur 0, donc la moindre imprecision de calcul la mettait hors bornes."
     },
     "tronc": {
       "parent": "cuisse",
       "repos": [0, -1],
       "longueur": 41,
       "largeur_epaules": 30,
-      "angle_min": 0,
+      "angle_min": -25,
       "angle_max": 130,
       "masse": 0.50,
       "centre": 0.5,
-      "commentaire": "Monte depuis la hanche. Positif = le buste se redresse par rapport a la cuisse."
+      "commentaire": "Monte depuis la hanche. Positif = le buste se redresse par rapport a la cuisse. angle_min porte a -25 le 06/12/2026 : sur une planche (pompes), le dos est dans l'axe de la cuisse, et un modele 2D sans bassin dessine alors un tronc legerement en arriere de -10 a -20 deg. Ce n'est pas une extension lombaire, c'est la limite du modele — mieux vaut le dire ici que dans un commentaire de mouvement."
     },
     "cou": {
       "parent": "tronc",

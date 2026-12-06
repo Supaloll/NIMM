@@ -1,0 +1,29 @@
+{
+  "id": "pompes",
+  "nom": "Pompes",
+  "view": "profil",
+  "mode": "appuis",
+  "duration": 2400,
+  "loop": "pingpong",
+  "muscles": ["pectoraux", "triceps"],
+
+  "appuis": {
+    "pointe": { "position": [104, 210], "angle": 42 },
+    "main": { "position": [264, 202] }
+  },
+
+  "images": 7,
+  "plier_genou": -1,
+  "plier_coude": -1,
+  "tronc_monde": 78,
+
+  "convention": "Mode 'appuis' : aucune valeur de ce fichier n'est un angle de dessin. Les ORTEILS (104, 210) et la MAIN (264, 202) sont fixes, et chaque position-cle donne uniquement la position du BASSIN (la hanche) et l'orientation du tronc. Le moteur resout la jambe par cinematique inverse depuis la cheville (deduite de l'appui du pied) et le bras depuis l'epaule jusqu'a la main. Voir outils/coach/poses.py et docs/coach_mannequin.md section 6.",
+
+  "note": "Valeurs trouvees par balayage (outils/coach/_essai_pompes.py), pas choisies a l'oeil : seules ont ete gardees les poses ou la main est atteinte, ou les angles restent dans leurs bornes et ou la jambe reste quasi tendue. Mesure : la main est atteinte a 0,00 px, l'avant-bras passe de -54,6 a -96,5 deg (le coude se plie de 42 deg), la cuisse reste entre -6 et -13 deg, le tibia entre 46 et 59 deg (extension plantaire, sous la borne de 65). L'epaule descend de 21 px et le tronc s'incline de 74 a 82 deg : le corps se couche un peu en descendant, comme sur une pompe reelle. La main est declaree 8 px AU-DESSUS des orteils : le bout du bras est un trait arrondi de 7,5 px de rayon, qui touche donc le sol sans le traverser — defaut vu sur la premiere capture.",
+
+  "keyframes": [
+    { "time": 0, "bassin": [190, 180], "tronc_monde": 74 },
+    { "time": 1, "bassin": [190, 195], "tronc_monde": 82 }
+  ]
+}
+

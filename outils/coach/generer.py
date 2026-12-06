@@ -16,7 +16,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinematique                      # noqa: E402
 import equilibrage                      # noqa: E402
+import poses                            # noqa: E402
 import rendu_svg                        # noqa: E402
+
 
 RACINE = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
@@ -59,8 +61,11 @@ def rapport(gabarit, mouvement, cheville):
         violations.extend(['t=%.2f %s' % (cle['time'], f) for f in fautes])
 
         points, cumuls = cinematique.positions(gabarit, cheville, angles)
-        orteils = cinematique.point_du_bout(gabarit, points, cumuls, 'pied')
-        main = cinematique.point_du_bout(gabarit, points, cumuls, 'avant_bras')
+        # ATTENTION : points[nom] est deja l'articulation DISTALE du segment.
+        # `point_du_bout` ajoutait donc une longueur de trop : le rapport
+        # affichait une main 26 px trop bas et des orteils 11 px trop loin.
+        main = points['avant_bras']
+        orteils = poses.contact_depuis_cheville(gabarit, cheville, 'pointe', 0.0)
         eq = cinematique.equilibre(gabarit, points, cumuls, cheville)
         lignes.append(
             't=%.2f  genou=(%.1f, %.1f)  hanche=(%.1f, %.1f)  '
@@ -94,6 +99,64 @@ def rapport(gabarit, mouvement, cheville):
     return lignes, violations
 
 
+def rapport_appuis(gabarit, mouvement, cheville):
+    """Verifie un mouvement a appuis fixes : orteils, main, equilibre, cadre.
+
+    POURQUOI PAS `rapport()` ICI : celui-ci suppose que le pied est la seule
+    racine et que la base de sustentation est le pied. Pour une pompe il y a
+    DEUX contacts fixes (orteils et main) et la base est le SEGMENT qui les
+    relie. Confondre les deux ferait passer un corps qui bascule pour un corps
+    stable — exactement l'erreur que Laurent avait vue a l'oeil sur le squat.
+    """
+    violations = []
+    lignes = []
+    appuis = mouvement['appuis_fixes']
+    rotation = float(mouvement['racine']['angle'])
+    sol_y = float(mouvement['sol_y'])
+    for cle in mouvement['keyframes']:
+        t = cle['time']
+        angles = {n: v for n, v in cle.items() if n != 'time'}
+        violations.extend(['t=%.2f %s' % (t, f) for f in
+                           cinematique.dans_les_bornes(gabarit, angles)])
+        points, cumuls = cinematique.positions(gabarit, cheville, angles,
+                                               rotation)
+        # 1. Les deux appuis doivent etre a leur place, au demi-pixel.
+        main = points['avant_bras']
+        orteils = poses.contact_depuis_cheville(gabarit, cheville, 'pointe',
+                                                rotation)
+        for nom, atteint, vise in (('main', main, appuis['main']),
+                                   ('orteils', orteils, appuis['pointe'])):
+            ecart = max(abs(atteint[0] - vise[0]), abs(atteint[1] - vise[1]))
+            if ecart > 0.5:
+                violations.append('t=%.2f %s a %.2f px de son appui'
+                                  % (t, nom, ecart))
+        # 2. Aucun point du pied sous le sol.
+        bas = poses.contact_le_plus_bas(gabarit, cheville, rotation)
+        if bas > sol_y + 0.5:
+            violations.append('t=%.2f un point du pied passe sous le sol' % t)
+        # 3. Le centre de masse doit tomber ENTRE les appuis.
+        eq = poses.equilibre_appuis(gabarit, points, cumuls, appuis)
+        if not eq['dans_base']:
+            violations.append('t=%.2f centre de masse x=%.1f hors de la base '
+                              '%.1f..%.1f' % (t, eq['cm'][0], eq['base'][0],
+                                              eq['base'][1]))
+        # 4. Rien hors du cadre 320x240. La tete est dessinee AUTOUR de son
+        #    point (28 px), d'ou la marge de 30 px de chaque cote.
+        xs = [p[0] for p in points.values()]
+        ys = [p[1] for p in points.values()]
+        if min(xs) < 30 or max(xs) > 290 or min(ys) < 30 or max(ys) > 235:
+            violations.append('t=%.2f sort du cadre (x %.0f..%.0f, '
+                              'y %.0f..%.0f)'
+                              % (t, min(xs), max(xs), min(ys), max(ys)))
+        lignes.append('t=%.2f  hanche=(%.1f, %.1f)  epaule=(%.1f, %.1f)  '
+                      'main=(%.1f, %.1f)  CM x=%.1f (%.0f %% de la base)'
+                      % (t, points['cuisse'][0], points['cuisse'][1],
+                         points['tronc'][0], points['tronc'][1],
+                         main[0], main[1], eq['cm'][0], 100 * eq['fraction']))
+    return lignes, violations
+
+
+
 def main():
     if len(sys.argv) < 2:
         print('usage : python outils/coach/generer.py <mouvement>')
@@ -105,38 +168,61 @@ def main():
         print('ERR mouvement introuvable : ' + chemin_mouvement)
         return 1
     mouvement = charge(chemin_mouvement)
+    mode = mouvement.get('mode', 'angles')
+    sol = None
 
-    # 1. Le moteur CHERCHE l'equilibre sur chaque position-cle : il avance le
-    #    bassin et laisse la cinematique inverse recalculer la jambe.
-    equilibre, bilans = equilibrage.mouvement_equilibre(gabarit, mouvement,
-                                                        CHEVILLE)
-    print('Mouvement : %s (%s)' % (mouvement.get('nom', ident),
-                                   mouvement.get('view', '?')))
-    for b in bilans:
-        d = b['details']
-        etat = 'dans la zone' if b['score']['dans_zone'] else 'HORS ZONE'
-        print('  t=%.2f  bassin %+6.1f px  CM %6.1f -> %6.1f  (%s)'
-              % (b['time'], d.get('deplace', 0.0), d.get('cm_avant',
-                                                         b['score'].get('vise', 0)),
-                 d.get('cm_apres', b['score'].get('vise', 0)), etat))
+    if mode == 'appuis':
+        # Ce mouvement ne donne AUCUN angle : il donne les appuis fixes et la
+        # position du bassin. poses.py en deduit les angles de chaque image.
+        mouvement, bilans = poses.resoudre(gabarit, mouvement)
+        cheville = (float(mouvement['racine']['position'][0]),
+                    float(mouvement['racine']['position'][1]))
+        appuis = mouvement['appuis_fixes']
+        sol = poses.sol_du_mouvement(mouvement)
+        print('Mouvement : %s (%s) — %d images resolues depuis les appuis'
+              % (mouvement.get('nom', ident), mouvement.get('view', '?'),
+                 len(mouvement['keyframes'])))
+        for b in bilans:
+            print('  t=%.2f  hanche=(%.1f, %.1f)  epaule=(%.1f, %.1f)  %s'
+                  % (b['time'], b['bassin'][0], b['bassin'][1],
+                     b['epaule'][0], b['epaule'][1],
+                     'ok' if not b['hors_bornes']
+                     else 'HORS BORNES ' + '; '.join(b['hors_bornes'])))
+        lignes, violations = rapport_appuis(gabarit, mouvement, cheville)
+    else:
+        # 1. Le moteur CHERCHE l'equilibre sur chaque position-cle : il avance
+        #    le bassin et laisse la cinematique inverse recalculer la jambe.
+        mouvement, bilans = equilibrage.mouvement_equilibre(gabarit, mouvement,
+                                                            CHEVILLE)
+        print('Mouvement : %s (%s)' % (mouvement.get('nom', ident),
+                                       mouvement.get('view', '?')))
+        for b in bilans:
+            d = b['details']
+            etat = 'dans la zone' if b['score']['dans_zone'] else 'HORS ZONE'
+            print('  t=%.2f  bassin %+6.1f px  CM %6.1f -> %6.1f  (%s)'
+                  % (b['time'], d.get('deplace', 0.0),
+                     d.get('cm_avant', b['score'].get('vise', 0)),
+                     d.get('cm_apres', b['score'].get('vise', 0)), etat))
 
-    # 2. Verification sur TOUT le cycle interpole, pas seulement aux cles.
-    echantillons = equilibrage.cycle(gabarit, CHEVILLE, equilibre,
-                                     {'corriger': False})
-    hors = [e for e in echantillons if not e['score']['dans_zone']]
-    print('  cycle : %d instants verifies, %d hors zone'
-          % (len(echantillons), len(hors)))
+        # 2. Verification sur TOUT le cycle interpole, pas seulement aux cles.
+        echantillons = equilibrage.cycle(gabarit, CHEVILLE, mouvement,
+                                         {'corriger': False})
+        hors = [e for e in echantillons if not e['score']['dans_zone']]
+        print('  cycle : %d instants verifies, %d hors zone'
+              % (len(echantillons), len(hors)))
+        lignes, violations = rapport(gabarit, mouvement, CHEVILLE)
+        for e in hors[:5]:
+            violations.append('t=%.2f hors zone (ecart %.0f %% de la base)'
+                              % (e['t'], 100 * e['score']['ecart']))
+        cheville = CHEVILLE
 
-    lignes, violations = rapport(gabarit, equilibre, CHEVILLE)
     for ligne in lignes:
         print('  ' + ligne)
-    for e in hors[:5]:
-        violations.append('t=%.2f hors zone (ecart %.0f %% de la base)'
-                          % (e['t'], 100 * e['score']['ecart']))
     if not os.path.isdir(SORTIE):
         os.makedirs(SORTIE)
     chemin = os.path.join(SORTIE, ident + '.svg')
-    poids = rendu_svg.ecrire(gabarit, equilibre, CHEVILLE, chemin)
+    poids = rendu_svg.ecrire(gabarit, mouvement, cheville, chemin, sol)
+
 
     print('')
     print('Fichier  : %s' % chemin)

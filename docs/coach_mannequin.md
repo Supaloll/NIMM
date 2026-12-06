@@ -488,6 +488,79 @@ rendre le défaut plus visible.
   devenir faux le jour où le mouvement sera corrigé — c'est voulu : il faudra le
   mettre à jour, et ce sera une bonne nouvelle.
 
+---
+
+## Étape 3 — le banc d'essai : les pompes 🏋️
+
+**Choix de Laurent, 06/12/2026** : commencer par les pompes, l'ordre écrit dans
+la feuille de route — « le test le plus dur : si ça passe, le reste ira, et on
+saura tout de suite où le 2D s'arrête ».
+
+### Ce que l'exercice a réellement demandé au moteur
+
+Quatre choses manquaient. Aucune n'était cosmétique, et aucune ne pouvait se
+contourner en dessinant mieux.
+
+| Manque | Ce qui a été ajouté |
+|---|---|
+| Le pied était cloué à plat | `points_contact` (talon, pointe) et une **orientation de la racine**, propagée dans toute la chaîne |
+| Les bornes articulaires venaient du squat | cheville élargie à −20 / 65° (extension plantaire), genou à +5°, tronc à −25°, avec la justification écrite dans le gabarit |
+| L'IK ignorait le sens de repos de chaque segment | `ik_vers()` : le bras pend, le tibia monte — **180° d'écart entre les deux conventions**, converti à un seul endroit |
+| Une seule racine fixe, le pied | `poses.py` : appuis multiples, **le bassin devient le paramètre du mouvement**, jambe et bras résolus par IK |
+
+### Le format du fichier de mouvement
+
+Deux modes, dits explicitement par un champ `mode` :
+
+- **`angles`** (squat) : le fichier donne les angles, comme avant. Rien ne change.
+- **`appuis`** (pompes) : le fichier ne donne **aucun angle**. Il déclare les
+  appuis fixes et la position du bassin ; le moteur en déduit tout.
+
+Un test vérifie que le fichier des pompes ne contient aucun angle. C'est la règle
+du § 2 (« le JSON ne contient aucune instruction de dessin »), appliquée pour la
+première fois.
+
+### Le résultat mesuré
+
+- **main atteinte à 0,00 px**, orteils immobiles — les deux appuis déclarés ;
+- **7 images** (15 en test) : la main ne bouge pas d'un millième de pixel, y
+  compris *entre* deux positions-clé, parce qu'on interpole les **positions** et
+  non les angles ;
+- coude qui se plie de **42°** (avant-bras −54,6 → −96,5), jambe quasi tendue
+  (cuisse −6 → −13°), tibia 46 → 59° (sous la borne de 65) ;
+- épaule qui descend de **21 px**, bassin de 15 px ;
+- centre de masse à **55-56 %** du segment entre orteils et main ;
+- SVG de **3 278 octets**, XML valide, sans script, racine tournée de 42°.
+
+### Deux bugs trouvés en construisant
+
+1. **Le rapport du squat mentait** : il affichait une main 26 px trop bas et des
+   orteils 11 px trop loin. `points[nom]` est déjà l'articulation **distale** du
+   segment, et `point_du_bout` ajoutait donc une longueur entière. Le dessin était
+   juste, seul le diagnostic était faux — corrigé, et le rapport affiche
+   maintenant main=(161, 121) au lieu de (161, 147).
+2. **Deux captures identiques** : avec une animation `infinite`, régler
+   `currentTime` pile sur la durée reboucle au début de l'itération suivante. Ce
+   n'était pas un défaut du SVG, mais ça y ressemblait, et c'est écrit ici pour ne
+   pas le rechercher deux fois.
+
+### Ce qui reste imparfait — et que l'œil de Laurent doit trancher
+
+- **Les segments se confondent.** En planche, jambe, bassin et tronc s'alignent ;
+  comme ils ont la même couleur et aucun contour, le corps ressemble à une seule
+  masse. Debout, les articulations pliées les séparaient d'elles-mêmes. C'est un
+  travail de **style** (un liseré de séparation), pas de cinématique — et il
+  toucherait aussi le squat.
+- **Le pied paraît gros** par rapport au tibia, une fois tourné.
+- **Le bout du bras** est un trait arrondi de 7,5 px de rayon : la main est donc
+  déclarée 8 px au-dessus des orteils, sinon le bras traverse le sol.
+
+### Ce qui reste du banc d'essai
+
+Jumping jack (vue de face), fentes (asymétrie), dips (objet), étirement (position
+tenue).
+
+
 
 
 
