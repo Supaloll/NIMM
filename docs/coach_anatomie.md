@@ -44,17 +44,30 @@ un progrès de **traçabilité**, pas une validation clinique.
 
 ## 4. Les valeurs extraites
 
-Longueurs en **millimètres**, distance entre centres articulaires :
+Longueurs en **millimètres**, distance entre centres articulaires, telles que les
+sort `outils/coach/importer_anatomie.py` :
 
-| Segment | Modèle | Remarque |
+| Segment | Modèle (mm) | × 0,107237 = px |
 |---|---|---|
-| fémur (hanche → genou) | **409,6** | |
-| tibia (genou → cheville) | **400,0** | |
-| humérus (épaule → coude) | **286,3** | |
-| avant-bras (coude → poignet) | **235,8** | |
-| bassin, entre les deux hanches | **154,5** | répond à ta question : ce sont les **centres articulaires**, pas la largeur extérieure |
-| épaules, entre les deux centres | **340,0** | la largeur **dessinée** sera plus grande (~44 px à notre échelle), ce qui réconcilie les deux chiffres |
-| hanche → épaule | **531,5** | via l'articulation lombaire (160 + 371,5) |
+| fémur (hanche → genou) | **409,6** | 43,9 |
+| tibia (genou → cheville) | **400,1** | 42,9 |
+| humérus (épaule → coude) | **286,7** | 30,7 |
+| avant-bras (coude → poignet) | **252,5** | 27,1 |
+| bassin, entre les deux hanches | **154,5** | 16,6 |
+| épaules, entre les deux centres | **340,0** | 36,5 |
+| hanche → épaule | **541,1** | 58,0 |
+| hanche → cheville | **809,7** | 86,8 |
+| cheville → tête des métatarses | **137,6** | 14,8 |
+
+**Le pied se mesure en trois morceaux**, parce qu'OpenSim lui donne trois corps :
+`talus` (cheville), `calcn` (sous-astragalienne) et `toes` (métatarses). Arrière-
+pied **64,8 mm**, avant-pied **178,8 mm**. Un seul « pied » serait ambigu.
+
+**Stature du sujet de référence : 1 706,5 mm.** Attention, c'est une valeur
+**estimée** : le modèle n'a **aucun marker au sommet de la tête**. On part de
+**C7** (le marker le plus haut du torse, 435 mm au-dessus de l'origine du torse)
+et on ajoute **250 mm** de tête. Le facteur d'échelle en découle :
+**183 / 1 706,5 = 0,107237 px/mm**, appliqué à **toutes** les dimensions.
 
 Masses (kg) et centres de masse locaux :
 
@@ -75,12 +88,23 @@ Bornes de la version 2023, en degrés : hanche **−30 / +120**, genou
 **0 / +140**, cheville **−50 / +50**, sous-astragalienne ±35, orteils (MTP)
 **−45 / +30**.
 
+**Après séparation de la tête** (voir § 5) : tête **6,027 kg** (8 % [ESTIME]),
+tronc restant **20,800 kg** avec un centre **recalculé**. La vérification
+`masse × centre` avant/après donne un écart de **0,000000** : la masse totale et
+le centre de masse global du modèle sont conservés exactement.
+
+
 ## 5. Les transformations qu'on applique
 
 1. **Échelle** : un seul facteur, `stature_cible / stature_modele`. La stature du
-   modèle se déduit de la hauteur du bassin (0,94 m) et de la chaîne
-   hanche → épaule → sommet de la tête : **environ 1 700 mm**. On la **recalcule**
-   dans l'outil plutôt que de la recopier.
+   modèle est **1 706,5 mm** (C7 + 250 mm, **estimée**). Facteur :
+   **0,107237 px/mm**, appliqué à toutes les dimensions.
+   ⚠️ On ne l'obtient **pas** en additionnant les longueurs de segments : la
+   chaîne du tronc n'est pas rectiligne (l'articulation lombaire est en avant des
+   hanches), et la tête n'existe pas comme corps. Ce sont trois choses distinctes,
+   comme le demandait Laurent : la **stature du sujet**, les **distances entre
+   centres articulaires**, et la **hauteur extérieure** de notre mannequin (183 px,
+   cible graphique).
 2. **Fusion des corps** : plusieurs corps OpenSim deviennent **un** segment NIMM.
    La masse est la **somme**, le centre de masse est le **barycentre pondéré** —
    jamais une moyenne simple. Trois fusions :
@@ -117,13 +141,45 @@ modèle. On garde uniquement des **valeurs retenues et arrondies**, avec la
 amplitude d'une cheville) sont des **faits**, pas une œuvre. Si on voulait
 redistribuer davantage, il faudrait d'abord **obtenir la licence exacte**.
 
+## 7 bis. Ce que l'outil a corrigé dès son premier essai
+
+Quatre erreurs d'extraction, trouvées en comparant les résultats à ce qu'on
+attendait. Elles valent d'être écrites, parce qu'elles se reproduiraient :
+
+1. **Les frames identifiées par leur ordre** dans le fichier → deux longueurs
+   fausses (un avant-bras de 29,9 mm, un pied de « 178,8 mm »). Il faut les
+   identifier par `socket_parent_frame` et `socket_child_frame`.
+2. **Les `UniversalJoint` oubliés** → les poignets, donc les mains, sortaient de
+   la chaîne, et le centre de masse se calculait sur **74,422 kg au lieu de
+   75,337**.
+3. **« La longueur de l'avant-bras »** confondue avec la distance entre les deux
+   os — l'ulna et le radius sont **parallèles**. La bonne valeur est 252,5 mm,
+   pas 29,9.
+4. **Le point distal du test de signe** pris juste après l'articulation : la
+   cheville et le poignet ont leur articulation suivante à l'origine, donc un
+   déplacement nul. Il faut prendre le **descendant le plus lointain**.
+
+Ces quatre erreurs sont de la même famille : **une donnée juste mal interprétée
+ressemble exactement à une donnée fausse**. D'où la règle : vérifier chaque valeur
+contre un ordre de grandeur connu — un fémur fait ~400 mm, pas 4 ni 4 000.
+
 ## 8. Ce qui reste ouvert
 
-1. **La stature de référence du modèle** : à calculer dans l'outil (hauteur du
-   bassin + chaîne jusqu'au sommet de la tête), pas à estimer à la main.
-2. **La tête** : le modèle ne la sépare pas du torse. Il faudra choisir une
-   fraction (~8 %, tables anthropométriques) et **le dire**.
-3. **Le tronc** : la chaîne hanche → lombaire → épaule donne **531,5 mm**, bien
-   plus que nos 41 px actuels. À vérifier à l'échelle avant de figer.
+
+1. **La stature est ESTIMÉE, pas mesurée** : le modèle n'a aucun marker au sommet
+   de la tête. On part de C7 (435 mm dans le torse) et on ajoute **250 mm**. Ce
+   chiffre est un ordre de grandeur anthropométrique, **à vérifier** — et si une
+   source donne la taille du sujet de référence du modèle, c'est elle qu'il faut
+   prendre.
+2. **La tête** : le modèle ne la sépare pas du torse. Sa masse (8 %) et son centre
+   (100 mm sous le sommet) sont **estimés**. Le reste est recalculé exactement.
+3. **Le tronc** : **541,1 mm** entre la hanche et l'épaule, en distance réelle
+   (et non en additionnant les longueurs). Soit **58 px** à notre échelle, contre
+   41 px aujourd'hui : le tronc va s'allonger de 17 px.
 4. **La licence exacte** du modèle (point 7).
+5. **Le sens des rotations** : le test numérique donne des déplacements dans le
+   repère du **corps parent**, pas dans le monde. Pour la hanche, l'épaule et le
+   coude, la direction est nette (+X = le segment avance) ; pour le genou et la
+   cheville, il faudra une lecture plus fine avant de figer `sens`.
+
 
