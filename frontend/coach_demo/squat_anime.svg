@@ -45,30 +45,36 @@
   <rect x="4" y="4" width="312" height="232" rx="16" fill="#201c1a"/>
   <line x1="40" y1="210" x2="280" y2="210" stroke="#3a3530" stroke-width="4" stroke-linecap="round"/>
 
+  <!-- ANATOMIE : le genou ne doit JAMAIS depasser la pointe du pied, et la
+       cuisse doit descendre de la hanche vers le genou. La premiere version
+       mettait le genou a x=140 devant un pied allant de 152 a 170 : le tibia
+       repartait vers l'arriere et la jambe ressemblait a une patte de chat.
+       Ici : cheville x=160, pointe x=180, genou entre les deux. -->
+
   <g class="p p1 corps">
     <circle cx="160" cy="50" r="16" class="tete"/>
     <line x1="160" y1="66" x2="160" y2="130"/>
     <line x1="160" y1="88" x2="192" y2="116"/>
-    <line x1="160" y1="130" x2="160" y2="170"/>
-    <line x1="160" y1="170" x2="160" y2="206"/>
-    <line x1="160" y1="206" x2="178" y2="206"/>
+    <line x1="160" y1="130" x2="161" y2="172"/>
+    <line x1="161" y1="172" x2="160" y2="208"/>
+    <line x1="160" y1="208" x2="180" y2="208"/>
   </g>
 
   <g class="p p2 corps">
-    <circle cx="162" cy="70" r="16" class="tete"/>
-    <line x1="162" y1="86" x2="170" y2="148"/>
-    <line x1="166" y1="106" x2="200" y2="128"/>
-    <line x1="170" y1="148" x2="152" y2="180"/>
-    <line x1="152" y1="180" x2="158" y2="206"/>
-    <line x1="158" y1="206" x2="176" y2="206"/>
+    <circle cx="156" cy="66" r="16" class="tete"/>
+    <line x1="156" y1="82" x2="150" y2="146"/>
+    <line x1="154" y1="102" x2="190" y2="122"/>
+    <line x1="150" y1="146" x2="166" y2="178"/>
+    <line x1="166" y1="178" x2="160" y2="208"/>
+    <line x1="160" y1="208" x2="180" y2="208"/>
   </g>
 
   <g class="p p3 corps">
-    <circle cx="166" cy="88" r="16" class="tete"/>
-    <line x1="166" y1="104" x2="176" y2="152"/>
-    <line x1="172" y1="120" x2="206" y2="132"/>
-    <line x1="176" y1="152" x2="140" y2="160"/>
-    <line x1="140" y1="160" x2="152" y2="206"/>
-    <line x1="152" y1="206" x2="170" y2="206"/>
+    <circle cx="150" cy="92" r="16" class="tete"/>
+    <line x1="146" y1="108" x2="140" y2="158"/>
+    <line x1="146" y1="124" x2="190" y2="132"/>
+    <line x1="140" y1="158" x2="174" y2="166"/>
+    <line x1="174" y1="166" x2="162" y2="208"/>
+    <line x1="162" y1="208" x2="182" y2="208"/>
   </g>
 </svg>

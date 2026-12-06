@@ -272,6 +272,15 @@ qui ferme l'écran de fin au lieu de rouvrir une confirmation.
 
 ## Étape 2 — La voix 🔊
 
+> **ABANDONNÉE le 05/12/2026 — décision de Laurent** : « pour ce qui est de la
+> voix, je ne pense pas que ça soit vraiment nécessaire, la mécanique est déjà
+> très bonne ». Le lecteur reste donc **muet** : le bip des 3-2-1, le bip de fin
+> et les annonces lues par le lecteur d'écran suffisent, et c'est ce qui est en
+> place depuis l'étape 1. Tout ce qui suit est **conservé comme référence** au
+> cas où l'envie reviendrait : rien n'est à refaire, il n'y aurait qu'à brancher.
+> Et ça évite une question restée ouverte : le « 3, 2, 1 » ne sera jamais dit
+> par-dessus le bip.
+
 **But** : le lecteur parle avec la voix de NIMM.
 
 - Les annonces passent par `POST /api/tts/speak` (déjà en place, `main.py`),
@@ -637,6 +646,24 @@ des photos qui disparaît par construction.
 style à l'œil. Si oui, on ajoute un champ au catalogue pour dire « cet exercice
 a un pictogramme animé » et le lecteur l'utilise à la place des photos.
 
+### L'erreur d'anatomie, et la pause demandée par Laurent
+
+Le premier squat animé avait **les genoux à l'envers** (retour de Laurent :
+« on dirait les pattes d'un chat »). C'était une erreur de dessin, pas une
+limite de la technique : dans la position accroupie, le genou était placé à
+x=140 alors que le pied allait de 152 à 170 — le genou **dépassait donc la pointe
+du pied**, et le tibia repartait vers l'arrière. Corrigé (genou entre la cheville
+et la pointe du pied, cuisse qui descend de la hanche vers le genou), avec la
+règle écrite dans le SVG pour qu'elle ne se perde pas.
+
+Reste un défaut **de proportions** : le tronc est trop court et la tête trop
+grosse, ce qui rend la position accroupie peu lisible.
+
+**Décision de Laurent : on met les pictogrammes en pause.** Il réfléchit à une
+solution de son côté, et les photos avec le fondu de 0,45 s restent en place en
+attendant. Rien n'est branché, rien n'est cassé : le fichier de démonstration est
+là si l'idée revient.
+
 ### Décision
 
 1. **Fondu** : fait (gratuit, immédiat).
@@ -716,3 +743,5 @@ a un pictogramme animé » et le lecteur l'utilise à la place des photos.
 | 05/12/2026 | 4 | **Module coach livré** : `modules/coach.py` (filtrage par type/zone/articulation/muscle/niveau, lexique, plan par défaut, validation stricte du plan du LLM, une seule relance, `ajuster_durees` pure), passerelle `composer_seance_coach` dans `core/hub.py`, route `POST /api/coach/plan`. Le bouton 🏋️ demande maintenant une **vraie** séance (20 min, renforcement) au lieu du plan en dur. | `tests/test_coach.py` 53 scénarios (13 nouveaux sur le module, sans réseau ni LLM) ; 20 min → 1200 s exactement, genou → 17 candidats |
 | 05/12/2026 | — | **Rendu visuel** : Sora arrêté (26/04/2026, API 24/09/2026) donc pas de vidéo IA ; interpolation écartée ; fondu des deux positions porté à **0,45 s** ; pictogrammes SVG animés retenus pour la suite, par lots de cinq. | `tests/test_coach.py` 54 scénarios |
 | 05/12/2026 | — | **Alignement par recadrage : mesuré puis rejeté.** 40 paires sur 80 ont un décalage net (2 % à 28 %), mais le contrôle visuel montre que les deux photos viennent de prises différentes : corriger **coupe le personnage**. Script et fichier supprimés. À la place, un **squat animé en SVG** (trois positions dessinées au même ancrage) sert de démonstration. | Mesure sur les 80 paires, contrôle visuel comparatif dans Chromium |
+| 05/12/2026 | 2 | **Voix abandonnée** (décision de Laurent : « la mécanique est déjà très bonne »). Le lecteur reste muet : bip 3-2-1, bip de fin, annonces au lecteur d'écran. L'étape est conservée comme référence, rien à refaire si l'envie revient. | — |
+| 05/12/2026 | — | **Pictogrammes en pause.** Anatomie du genou corrigée (il dépassait la pointe du pied : « pattes d'un chat »), mais les proportions restent imparfaites. Les photos avec le fondu de 0,45 s restent en place ; le fichier de démonstration est conservé. | 3 captures Chromium après correction |
