@@ -506,8 +506,141 @@ except ValueError as e:
 ok("pompes : une pose hors de portee leve au lieu d'etre dessinee")
 
 # ══════════════════════════════════════════
+# 11. Les contraintes : le moteur doit savoir dire NON
+# ══════════════════════════════════════════
+
+import contraintes as K          # noqa: E402
+
+# Le squat passe : aucune contrainte physique n'est violee.
+_squat_eq, _b = E.mouvement_equilibre(GABARIT, SQUAT, CHEVILLE)
+f_squat = K.verifier(GABARIT, _squat_eq, {'position': CHEVILLE, 'angle': 0.0})
+assert f_squat == [], f_squat
+ok("contraintes : le squat ne viole AUCUNE contrainte physique")
+
+# Sa capsule la plus basse est exactement sur le sol : le pied est une PLAQUE,
+# pas un tube. Avec un rayon, il s'enfoncait des qu'il etait incline.
+_nom_bas, _bas = K.plus_bas(GABARIT, *C.positions(GABARIT, CHEVILLE, {}))
+assert abs(_bas - (CHEVILLE[1] + 8.0)) < 0.01, (_nom_bas, _bas)
+ok("contraintes : le pied repose EXACTEMENT sur le sol (%.1f)" % _bas)
+
+# Les pompes, elles, traversent le sol — et le rapport le dit precisement.
+
+
+def _appui_main(pts, cum):
+    return pts['avant_bras']
+
+
+def _appui_pointe(pts, cum):
+    return P.contact_depuis_cheville(GABARIT, cheville, 'pointe', rotation)
+
+
+f_pompes = K.verifier(
+    GABARIT, pompes, pompes['racine'], sol_y=pompes['sol_y'],
+    contacts={'main': (_appui_main, tuple(appuis['main'])),
+              'pointe': (_appui_pointe, tuple(appuis['pointe']))})
+assert f_pompes, "les pompes doivent etre REFUSEES"
+assert 'bras' in [v['segment'] for v in f_pompes], f_pompes
+for v in f_pompes:
+    assert v['contrainte'] == 'sol', v
+    assert v['importance'] > 10.0, v
+    assert abs(v['instant'] - 1.0) < 1e-6, v
+    assert v['detail'], v
+ok("contraintes : les pompes REFUSEES — %s a %.1f px sous le sol, t=%.2f"
+   % (f_pompes[0]['segment'], f_pompes[0]['importance'],
+      f_pompes[0]['instant']))
+
+# Le rapport porte les quatre informations demandees : contrainte, instant,
+# segment, importance.
+_lignes = K.texte(f_pompes)
+assert _lignes[0] == 'VIOLATIONS : %d' % len(f_pompes), _lignes[0]
+assert '[sol' in _lignes[1] and 'bras' in _lignes[1] and 't=1.00' in _lignes[1]
+ok("contraintes : le rapport donne contrainte, instant, segment, importance")
+
+# Vingt occurrences du meme defaut font UNE ligne : la plus grave.
+_bruites = [{'contrainte': 'sol', 'segment': 'bras', 'instant': t / 20.0,
+             'detail': 'test', 'importance': 10.0 + t / 20.0, 'unite': 'px',
+             'gravite': 'violation'} for t in range(20)]
+assert len(K.resume(_bruites)) == 1, K.resume(_bruites)
+assert abs(K.resume(_bruites)[0]['importance'] - 10.95) < 1e-9
+ok("contraintes : 20 occurrences du meme defaut font UNE ligne, la pire")
+
+# L'empreinte suit le MODELE PHYSIQUE, pas le dessin (demande de ChatGPT).
+import copy                      # noqa: E402
+import shutil                    # noqa: E402
+import subprocess                # noqa: E402
+import tempfile                  # noqa: E402
+
+_ref = K.empreinte(GABARIT)
+
+_beau = copy.deepcopy(GABARIT)
+_beau['couleurs']['corps'] = '#ff0000'
+assert K.empreinte(_beau) == _ref, "une couleur ne doit RIEN invalider"
+
+_texte_libre = copy.deepcopy(GABARIT)
+_texte_libre['enveloppe']['note'] = 'autre remarque'
+assert K.empreinte(_texte_libre) == _ref, "un commentaire ne doit rien invalider"
+
+_long = copy.deepcopy(GABARIT)
+_long['segments']['bras']['longueur'] = 35
+assert K.empreinte(_long) != _ref, "une longueur doit invalider"
+
+_rayon = copy.deepcopy(GABARIT)
+_rayon['enveloppe']['capsules']['bras']['rayon'] = 9
+assert K.empreinte(_rayon) != _ref, "un rayon doit invalider"
+
+_borne = copy.deepcopy(GABARIT)
+_borne['segments']['tibia']['angle_max'] = 70
+assert K.empreinte(_borne) != _ref, "une borne doit invalider"
+ok("empreinte : le dessin et les mots ne l'invalident pas, la physique oui")
+
+# Ecriture ATOMIQUE : l'empreinte est inscrite, et aucun .tmp ne reste.
+_dossier = tempfile.mkdtemp()
+try:
+    _essai = os.path.join(_dossier, 'essai.svg')
+    R.ecrire(GABARIT, _squat_eq, CHEVILLE, _essai, modele=_ref)
+    assert os.path.isfile(_essai), "le fichier doit exister"
+    assert not os.path.isfile(_essai + '.tmp'), "un temporaire est reste"
+    assert R.modele_de(_essai) == _ref, R.modele_de(_essai)
+    with io.open(_essai, 'r', encoding='utf-8') as f:
+        ET.fromstring(f.read())
+    assert R.modele_de(os.path.join(_dossier, 'absent.svg')) is None
+finally:
+    shutil.rmtree(_dossier, ignore_errors=True)
+ok("ecriture : atomique, empreinte inscrite, aucun temporaire laisse")
+
+# LA PORTE UNIQUE, en vrai : on lance le generateur. Les pompes doivent etre
+# refusees, sortir en code 1, et LAISSER INTACT le SVG deja present.
+_svg_pompes = os.path.join(RACINE, 'frontend', 'coach_anim', 'pompes.svg')
+_avant = None
+if os.path.isfile(_svg_pompes):
+    with io.open(_svg_pompes, 'rb') as f:
+        _avant = f.read()
+_r = subprocess.run(
+    [sys.executable, os.path.join('outils', 'coach', 'generer.py'), 'pompes'],
+    cwd=RACINE, capture_output=True, text=True, encoding='utf-8')
+assert _r.returncode == 1, (_r.returncode, _r.stdout, _r.stderr)
+assert 'REFUS' in _r.stdout, _r.stdout
+assert 'sol' in _r.stdout and 'bras' in _r.stdout, _r.stdout
+if _avant is not None:
+    with io.open(_svg_pompes, 'rb') as f:
+        _apres = f.read()
+    assert _apres == _avant, "un SVG valide a ete ECRASE malgre le refus !"
+ok("porte unique : les pompes sont refusees (code 1) et le SVG existant survit")
+
+# ...et le squat, lui, doit toujours passer.
+_r = subprocess.run(
+    [sys.executable, os.path.join('outils', 'coach', 'generer.py'), 'squat'],
+    cwd=RACINE, capture_output=True, text=True, encoding='utf-8')
+assert _r.returncode == 0, (_r.returncode, _r.stdout, _r.stderr)
+assert 'Aucune violation' in _r.stdout, _r.stdout
+assert 'Modele' in _r.stdout, _r.stdout
+ok("porte unique : le squat est toujours accepte (code 0, empreinte inscrite)")
+
+# ══════════════════════════════════════════
 print("")
 print("TOUS LES TESTS PASSENT (" + str(len(PASSED)) + " scenarios).")
+
+
 
 
 

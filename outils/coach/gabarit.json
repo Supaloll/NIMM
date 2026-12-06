@@ -108,6 +108,28 @@
     "contour_bras": "#bdbab7"
   },
 
+  "enveloppe": {
+    "note": "Le VOLUME reellement occupe par le corps, en demi-epaisseur (rayon). Il sert aux contraintes physiques (sol, collisions), JAMAIS au dessin : l'habillage n'a pas le droit de le lire. Decouple de `epaisseur` (qui est une valeur de trace) : ici, c'est de la matiere. Le rayon du bras vaut 7.5 parce que le contour dessine 15 px de large, meme si l'interieur en fait 10.",
+    "rayon_unite": "pixel du cadre 320x240",
+    "capsules": {
+      "pied": { "type": "semelle", "rayon": 0,
+                "commentaire": "Le pied n'est PAS un tube : c'est une PLAQUE dont la face inferieure touche le sol. Son enveloppe est donc sa semelle, du talon a la pointe, sans rayon. Avec un rayon de 7.5 (le premier essai), le pied inclinait a 42 deg s'enfoncait de 5.57 px des la premiere execution du verificateur, alors que le contact declare etait juste : le volume et le point de contact se contredisaient." },
+      "tibia": { "type": "segment", "rayon": 7.5 },
+      "cuisse": { "type": "segment", "rayon": 11 },
+      "tronc": { "type": "multi", "commentaire": "Trois capsules empilees (bassin, taille, poitrine), choisies par ChatGPT et Laurent le 06/12/2026 plutot qu'une capsule unique ou un rectangle. Le CHEVAUCHEMENT des trois est normal : c'est la meme matiere. Le tronc n'est pas un tube, une seule capsule autoriserait un coude a entrer dans le ventre.",
+        "fractions": [
+          { "nom": "bassin", "debut": 0.0, "fin": 0.30, "rayon": 12 },
+          { "nom": "taille", "debut": 0.25, "fin": 0.70, "rayon": 9 },
+          { "nom": "poitrine", "debut": 0.60, "fin": 1.0, "rayon": 15 }
+        ] },
+      "cou": { "type": "segment", "rayon": 5 },
+      "tete": { "type": "sphere", "rayon": 14, "decalage": [0, -14],
+                "commentaire": "Une ellipse 24x28 : on prend une sphere de rayon 14, decalee de 14 px vers le haut dans le repere local (le crane est au-dessus du sommet du cou). Le decalage appartient a l'ENVELOPPE, pas au dessin : c'est une donnee anatomique." },
+      "bras": { "type": "segment", "rayon": 7.5 },
+      "avant_bras": { "type": "segment", "rayon": 7.5 }
+    }
+  },
+
   "hauteur_totale": 179,
   "commentaire_hauteur": "Cheville 207 moins le sommet de la tete : ~179 px. Le brief de ChatGPT annoncait 200-210 ; la maquette est plus petite. A trancher a l'etape 1 : on garde la maquette ou on remonte a 200 ?"
 }

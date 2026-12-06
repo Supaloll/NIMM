@@ -482,6 +482,12 @@ de commit. On ne commence pas le suivant avant que le précédent soit vert.
 | **7** | **Les pompes refaites** | la preuve que la chaîne complète tient | 0 violation, `pompes.svg` crédible à l'œil | le test du coude devient **faux** — et c'est la bonne nouvelle attendue |
 | **8** | **L'habillage** (en parallèle, dès maintenant) | 3 variantes d'une pose statique | poids, lisibilité, regard de Laurent | rien : chantier isolé |
 
+**État au 06/12/2026** : le **chantier 0 est livré** — enveloppe, contraintes
+bloquantes, porte unique, écriture atomique, empreinte du modèle. Il est détaillé
+dans `docs/coach_mannequin.md`, section « Chantier 0 ». Les chantiers 1 à 8
+restent à faire.
+
+
 **Deux principes de conduite pour tous ces chantiers** :
 
 - **On ne retouche jamais un fichier de mouvement à la main pour faire passer une
@@ -498,6 +504,7 @@ de commit. On ne commence pas le suivant avant que le précédent soit vert.
 
 | Question | Décision |
 |---|---|
+| Rayon du tronc | **TRANCHÉ le 06/12/2026 : trois capsules empilées** (bassin 12, taille 9, poitrine 15), chevauchement **autorisé** — c'est la même matière |
 | Convention d'angle | repère unique + convention **par articulation** (`zero`, `sens`, `min`, `max`, `source`) |
 | Largeurs | épaules **44 px** ; bassin **20 px** entre les centres articulaires, à valider à l'œil |
 | Main | **poignet articulé** (un axe) + main rigide, sans doigts |
@@ -509,14 +516,11 @@ de commit. On ne commence pas le suivant avant que le précédent soit vert.
 
 ### Ce qui reste ouvert, et que je propose
 
-1. **Le rayon d'encombrement du tronc.** Une capsule par segment marche pour un
-   bras ou une jambe, mal pour un **tronc** qui n'est pas un tube (41 × 30). Deux
-   options : plusieurs capsules empilées (coût : 3 ou 4 formes), ou un rectangle
-   arrondi. **À trancher avant le chantier 0**, parce que la contrainte de sol en
-   dépend.
-2. **Le périmètre des collisions au chantier 0.** Je propose d'activer **seulement
-   la contrainte sol** : les collisions coûtent cher (nombre de capsules × paires)
-   et rapportent peu à ce stade.
+1. ~~**Le rayon d'encombrement du tronc.**~~ **TRANCHÉ le 06/12/2026 : les trois
+   capsules empilées (option A)**, chevauchement autorisé. C'est fait dans le
+   gabarit, et la contrainte de sol les teste déjà.
+2. ~~**Le périmètre des collisions au chantier 0.**~~ **APPLIQUÉ** : seul le sol
+   est vérifié pour l'instant. Les collisions restent éteintes.
 3. **Le zéro de la cheville et des orteils.** La cheville a deux amplitudes
    (dorsale / plantaire), les orteils une seule. Faut-il `min`/`max` autour d'un
    zéro commun, ou deux champs `flexion` / `extension` ? Détail, mais il fixe le

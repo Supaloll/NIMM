@@ -48,12 +48,14 @@ d'essai.
 
 ### La suite, dans l'ordre
 
-0. **Les fondations (en cours)** : `docs/coach_fondations.md` est rédigé et
-   attend la relecture de Laurent **et** de ChatGPT. **Aucun code n'est écrit
-   avant cet accord.** Ordre retenu : porte unique + contraintes bloquantes →
-   convention d'angle → squelette cible → contact comme racine → IK qui choisit
-   → transformations absolues → banc d'essai 2D (jumping jack, rotation du buste,
-   fente latérale) → **décision sur la 3D, chiffrée**.
+0. **Les fondations (en cours)** : `docs/coach_fondations.md` est validé, et le
+   **chantier 0 est livré le 06/12/2026** — l'enveloppe physique, les contraintes
+   bloquantes, la porte unique, l'écriture atomique et l'empreinte du modèle. Le
+   moteur **refuse** désormais les pompes (bras 12,57 px sous le sol) et
+   **accepte** le squat. Suite prévue : convention d'angle → squelette cible →
+   contact comme racine → IK qui choisit → transformations absolues → banc d'essai
+   2D (jumping jack, rotation du buste, fente latérale) → **décision sur la 3D,
+   chiffrée**.
 1. **Le banc d'essai du mannequin** : **les pompes sont livrées le 06/12/2026**
    (quatre appuis, 0 violation, main et orteils fixes au pixel), mais elles sont
    **à refaire** une fois les fondations en place : la version actuelle contient
@@ -101,7 +103,7 @@ d'essai.
 
 ```
 python tests/test_coach.py              # 64 scenarios
-python tests/test_coach_mannequin.py    # 40 scenarios
+python tests/test_coach_mannequin.py    # 49 scenarios
 python tests/test_coanimm_agentique.py  # 126 scenarios
 node --check frontend/app.js
 python outils/coach/generer.py squat     # regenere le SVG et rapporte
@@ -898,4 +900,5 @@ là si l'idée revient.
 | 06/12/2026 | 3 | **Brief d'analyse fabriqué pour un autre modèle** (`docs/brief_analyse_pompes.md`) : les six fichiers demandés par Laurent (squelette, IK, biomécanique, JSON des pompes, JSON du squat corrigé, générateur SVG), lus sur le disque, plus les mesures image par image et les questions à trancher. Le document est produit par `outils/coach/brief.py`, donc jamais périmé par rapport au code. **Trouvailles en le fabriquant** : pour une stature de 184 px, le **tronc est 12 px trop court** et le **bras 6 px trop court** (ratios anthropométriques usuels), et en position basse le **coude passe 5,1 px sous le sol** — ce n'est pas réglable par la pose, c'est la longueur du bras qui bloque. Captures de contrôle dans `docs/captures/` via le nouvel outil `captures.py`. | `python outils/coach/brief.py` → 67 177 octets ; `tests/test_coach_mannequin.py` 39 et `tests/test_coach.py` 64 scénarios au vert ; 4 captures Chromium vérifiées |
 | 06/12/2026 | 3 | **Banc d'essai : les pompes livrées** (choix de Laurent : le test le plus dur d'abord, pour savoir tout de suite où le 2D s'arrête). Quatre manques comblés : le pied apprend à se **poser sur sa pointe** (`points_contact` + orientation de la racine propagée), les bornes articulaires passent à l'**amplitude anatomique réelle** (cheville −20/65°, genou +5°, dos −25°, justifié dans le gabarit), l'IK respecte le **sens de repos** de chaque segment (`ik_vers`, 180° d'écart entre un bras qui pend et un tibia qui monte), et `poses.py` fait du **bassin le paramètre du mouvement** avec **deux appuis fixes**. Un mouvement peut désormais déclarer `"mode": "appuis"` et ne contenir **aucun angle**. **Bug trouvé au passage** : le rapport du squat affichait une main 26 px trop bas et des orteils 11 px trop loin (`points[nom]` est déjà l'articulation distale) — le dessin était juste, le diagnostic mentait. | `tests/test_coach_mannequin.py` 40 scénarios (13 nouveaux), `tests/test_coach.py` 64 ; main atteinte à **0,00 px** sur 7 et 15 images ; squat inchangé (même empreinte) ; SVG pompes 3 278 octets, XML valide ; captures Chromium position haute et basse |
 | 06/12/2026 | — | **Décisions de fondations arrêtées** au quatrième échange : repère unique mais convention **par articulation** (pas de signe de flexion universel), **poignet articulé** avec main rigide sans doigts, épaules 44 px et bassin 20 px entre les **centres articulaires** des hanches, budget de 4 sessions puis bilan, les 80 exercices comme objectif sans obligation (photos en repli), **trois variantes graphiques** comparées sur **la même pose et le même squelette**. Ajouts structurants : **l'enveloppe physique** (un rayon par segment) devient une couche à part entre le squelette et l'habillage — c'est elle qui aurait montré un bras traversant le sol, car la physique ignorait le volume ; les seuils 3D redeviennent des **indicateurs**, et faute de données de fréquence la décision 3D est **reportée après le journal** ; la règle de proportion vaut pour les ajouts de complexité, jamais pour les **contraintes universelles**. **Sept points restent ouverts**, dont un seul bloque le démarrage : le rayon d'encombrement du tronc. | `docs/coach_fondations.md` mis à jour (579 lignes) ; aucune ligne de code touchée |
+| 06/12/2026 | — | **Chantier 0 livré : le moteur sait dire NON.** `outils/coach/contraintes.py` (nouveau) teste les **capsules** de l'enveloppe, pas les points : sol, bornes articulaires et appuis déclarés, sur **toute l'animation interpolée** (21 instants par intervalle). Le gabarit reçoit une section `enveloppe` avec **trois capsules pour le tronc** (bassin 12, taille 9, poitrine 15, chevauchement autorisé) et, pour le pied, une **semelle sans rayon** — la première version le modélisait comme un tube, et il s'enfonçait de **5,57 px** dès qu'il était incliné : c'est le vérificateur qui l'a trouvé, pas une relecture. `generer.py` passe par une **porte unique** (aucune écriture avant vérification) et `rendu_svg.py` écrit de façon **atomique** ; une **empreinte du modèle physique** est inscrite dans chaque SVG, et seuls les changements de longueur, de rayon, de borne ou de contact la font bouger — pas une couleur. **Un trou fermé au passage** : `demo.py` réécrivait les SVG animés sans passer par les contraintes, donc en contournant la porte. Résultat mesuré : **squat accepté** (0 violation), **pompes refusées** (bras et avant-bras, 12,57 px sous le sol à t=1.00), **l'ancien `pompes.svg` intact**. | `tests/test_coach_mannequin.py` **49 scénarios** (9 nouveaux, dont deux qui lancent le générateur en sous-processus et comparent les octets du fichier) ; `tests/test_coach.py` 64 ; `squat.svg` 2 422 octets avec son empreinte |
 

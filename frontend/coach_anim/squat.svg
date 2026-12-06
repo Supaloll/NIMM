@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+<!-- modele: de12eb0cf469 -->
 <style>
 @keyframes tibia{0%{transform:rotate(0.00deg)}50%{transform:rotate(23.74deg)}100%{transform:rotate(36.99deg)}}
 .tibia{animation:tibia 2.800s ease-in-out infinite}

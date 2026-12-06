@@ -13,8 +13,11 @@ import json
 import os
 import sys
 
+sys.stdout.reconfigure(encoding='utf-8')
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinematique                      # noqa: E402
+import contraintes                      # noqa: E402
 import equilibrage                      # noqa: E402
 import poses                            # noqa: E402
 import rendu_svg                        # noqa: E402
@@ -157,6 +160,29 @@ def rapport_appuis(gabarit, mouvement, cheville):
 
 
 
+def contacts_de(gabarit, mouvement, cheville, rotation):
+    """Les appuis declares FIXES, avec la fonction qui dit ou ils sont vraiment.
+
+    Rend {nom: (fonction(points, cumuls) -> (x, y), cible (x, y))}.
+    Un appui inconnu n'est pas ignore en silence : il leve, sinon on croirait
+    qu'il est verifie.
+    """
+    appuis = mouvement.get('appuis_fixes') or {}
+    sortie = {}
+    for nom, cible in appuis.items():
+        if nom == 'main':
+            sortie['main'] = (lambda pts, cum: pts['avant_bras'],
+                              (float(cible[0]), float(cible[1])))
+        elif nom in ('pointe', 'talon'):
+            sortie[nom] = (
+                lambda pts, cum, n=nom: poses.contact_depuis_cheville(
+                    gabarit, cheville, n, rotation),
+                (float(cible[0]), float(cible[1])))
+        else:
+            raise KeyError('appui inconnu, donc non verifie : ' + nom)
+    return sortie
+
+
 def main():
     if len(sys.argv) < 2:
         print('usage : python outils/coach/generer.py <mouvement>')
@@ -179,7 +205,7 @@ def main():
                     float(mouvement['racine']['position'][1]))
         appuis = mouvement['appuis_fixes']
         sol = poses.sol_du_mouvement(mouvement)
-        print('Mouvement : %s (%s) — %d images resolues depuis les appuis'
+        print('Mouvement : %s (%s), %d images resolues depuis les appuis'
               % (mouvement.get('nom', ident), mouvement.get('view', '?'),
                  len(mouvement['keyframes'])))
         for b in bilans:
@@ -218,21 +244,54 @@ def main():
 
     for ligne in lignes:
         print('  ' + ligne)
+
+    # ── LES AVERTISSEMENTS (non bloquants) ──
+    # Des doutes de credibilite : centre de masse trop pres du talon, pied qui
+    # bouge. Ce n'est pas physiquement impossible, donc ca ne bloque pas — mais
+    # ca se dit, sinon on ne le saura jamais.
+    if violations:
+        print('')
+        print('AVERTISSEMENTS : %d (non bloquants)' % len(violations))
+        for v in violations:
+            print('  - ' + v)
+
+    # ── LA PORTE UNIQUE ──
+    # Rien n'est ecrit avant que TOUTES les contraintes soient verifiees, et une
+    # violation ne remplace jamais un fichier valide. C'est la regle posee le
+    # 06/12/2026 : le moteur doit savoir dire non.
+    rotation = float((mouvement.get('racine') or {}).get('angle', 0.0))
+    contacts = contacts_de(gabarit, mouvement, cheville, rotation)
+    fautes = contraintes.verifier(
+        gabarit, mouvement, {'position': cheville, 'angle': rotation},
+        sol_y=(float(mouvement['sol_y']) if mode == 'appuis' else None),
+        contacts=contacts)
+
     if not os.path.isdir(SORTIE):
         os.makedirs(SORTIE)
     chemin = os.path.join(SORTIE, ident + '.svg')
-    poids = rendu_svg.ecrire(gabarit, mouvement, cheville, chemin, sol)
+    modele = contraintes.empreinte(gabarit)
+    ancienne = rendu_svg.modele_de(chemin)
+    if ancienne and ancienne != modele:
+        print('')
+        print('AVERTISSEMENT : le SVG present vient d un AUTRE modele physique '
+              '(%s, aujourd hui %s).' % (ancienne, modele))
+        print('                Il est a regenerer, pas forcement faux.')
 
+    if fautes:
+        print('')
+        for ligne in contraintes.texte(fautes):
+            print(ligne)
+        print('')
+        print('REFUS : le SVG n a PAS ete ecrit (modele physique %s).' % modele)
+        if os.path.isfile(chemin):
+            print('L ancien fichier est conserve : ' + chemin)
+        return 1
 
+    poids = rendu_svg.ecrire(gabarit, mouvement, cheville, chemin, sol, modele)
     print('')
     print('Fichier  : %s' % chemin)
     print('Poids    : %d octets (limite 40960)' % poids)
-    if violations:
-        print('VIOLATIONS : %d' % len(violations))
-        for v in violations:
-            print('  - ' + v)
-        print('DONE avec violations')
-        return 1
+    print('Modele   : %s' % modele)
     print('Aucune violation.')
     print('DONE')
     return 0

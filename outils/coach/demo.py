@@ -9,10 +9,11 @@ import json
 import os
 import sys
 
+sys.stdout.reconfigure(encoding='utf-8')
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinematique                      # noqa: E402
 import equilibrage                      # noqa: E402
-import poses                            # noqa: E402
 import rendu_svg                        # noqa: E402
 
 
@@ -170,20 +171,25 @@ def page(gabarit):
             '<p class="verdict">' + texte_bilan(details, bilan)
             + '</p></figure>')
 
-    mouvement = charge(os.path.join(MOUVEMENTS, 'squat.json'))
-    # Le squat anime est AUSSI equilibre par le moteur : sinon la vignette
-    # montrerait un mouvement que le generateur ne produirait pas.
-    mouvement, _bilans = equilibrage.mouvement_equilibre(gabarit, mouvement,
-                                                         CHEVILLE)
-    ecrit('squat.svg', rendu_svg.svg_du_mouvement(gabarit, mouvement, CHEVILLE))
+    # LES SVG ANIMES NE SONT PLUS PRODUITS ICI. C'est generer.py qui les ecrit,
+    # et lui seul, parce que lui seul verifie les contraintes physiques (porte
+    # unique du 06/12/2026). Une page de demonstration qui fabriquerait ses
+    # propres SVG contournerait le refus : il y aurait deux chemins de sortie,
+    # donc plus de porte unique.
 
-    # Les pompes : deux appuis fixes (orteils et main). Le mouvement ne donne
-    # AUCUN angle — c'est poses.py qui les calcule a partir des positions.
-    pompes = charge(os.path.join(MOUVEMENTS, 'pompes.json'))
-    pompes, _bilans_p = poses.resoudre(gabarit, pompes)
-    cheville_p = tuple(pompes['racine']['position'])
-    ecrit('pompes.svg', rendu_svg.svg_du_mouvement(
-        gabarit, pompes, cheville_p, poses.sol_du_mouvement(pompes)))
+    def figure_anime(nom, titre, legende):
+        """Une vignette de mouvement, si le generateur l'a produite."""
+        chemin = os.path.join(SORTIE, nom + '.svg')
+        if not os.path.isfile(chemin):
+            return ('\n<figure><figcaption>' + titre + '</figcaption>'
+                    '<p class="legende">Pas encore genere. Lance '
+                    '<code>python outils/coach/generer.py ' + nom
+                    + '</code> : s\'il refuse, c\'est que le mouvement viole '
+                    'une contrainte physique.</p></figure>\n')
+        return ('\n<figure><figcaption>' + titre + '</figcaption>'
+                '<img src="' + nom + '.svg" width="320" height="240" '
+                'alt="' + titre + '">'
+                '<p class="legende">' + legende + '</p></figure>\n')
 
 
     gab = gabarit['segments']
@@ -217,21 +223,19 @@ def page(gabarit):
         'dessin ne peut pas mentir sur le mouvement. En bas, la version '
         'animee.</p>\n')
 
-    pied = ('\n<figure><figcaption>Squat anime (2,8 s, aller-retour, pieds '
-            'fixes)</figcaption>'
-            '<img src="squat.svg" width="320" height="240" '
-            'alt="Squat anime, de profil">'
-            + '<p class="legende">Produit par outils/coach/generer.py a partir '
-            'de modules/coach/mouvements/squat.json</p></figure>\n'
-            '<figure><figcaption>Pompes animees (2,4 s) — deux appuis fixes : '
-            'les orteils ET la main</figcaption>'
-            '<img src="pompes.svg" width="320" height="240" '
-            'alt="Pompes animees, de profil">'
-            '<p class="legende">Le fichier de ce mouvement ne contient AUCUN '
-            'angle : il donne la position du bassin, et le moteur resout la '
-            'jambe et le bras par cinematique inverse. La main et les orteils '
-            'restent au pixel, y compris entre deux images.</p></figure>\n'
-            '<figure><figcaption>Gabarit (pixels du cadre 320x240)</figcaption>'
+    pied = (figure_anime(
+                'squat',
+                'Squat anime (2,8 s, aller-retour, pieds fixes)',
+                'Produit par outils/coach/generer.py a partir de '
+                'modules/coach/mouvements/squat.json')
+            + figure_anime(
+                'pompes',
+                'Pompes animees (2,4 s), deux appuis fixes : orteils et main',
+                'ATTENTION : ce fichier date d avant la porte unique. Le '
+                'generateur le REFUSE aujourd hui (le bras traverse le sol de '
+                '12,6 px) et conserve donc cette ancienne version.')
+            + '<figure><figcaption>Gabarit (pixels du cadre 320x240)</figcaption>'
+
 
             '<table>' + mesures + '</table>'
             '<p class="legende">Une seule source pour les 80 exercices : aucun '

@@ -600,3 +600,60 @@ tenue).
 
 
 
+---
+
+## Chantier 0 — les contraintes physiques 🚧
+
+**Livré le 06/12/2026.** Le moteur sait maintenant dire **non**, et il le dit avec
+des chiffres.
+
+### Ce qui existe
+
+| Fichier | Rôle |
+|---|---|
+| `gabarit.json` → `enveloppe` | le **volume** du corps : un rayon par segment, et **trois capsules** pour le tronc (bassin, taille, poitrine) dont le chevauchement est normal |
+| `outils/coach/contraintes.py` | les capsules, le sol, les bornes, les appuis, le rapport, l'empreinte |
+| `generer.py` → porte unique | **aucune écriture** avant vérification ; un refus ne touche pas au fichier existant |
+| `rendu_svg.py` | écriture **atomique** (temporaire + `os.replace`) et **empreinte du modèle physique** inscrite dans le SVG |
+
+### Les quatre démonstrations demandées, et où elles sont vérifiées
+
+| Ce que Laurent voulait voir | Résultat mesuré | Test |
+|---|---|---|
+| le moteur refuse les pompes (pénétration du sol) | **REFUS**, deux violations : `bras` et `avant_bras`, **12,57 px** sous le sol à `t=1.00` | `contraintes : les pompes REFUSEES` et `porte unique` |
+| le squat continue de fonctionner | **0 violation**, `squat.svg` régénéré, 2 422 octets | `contraintes : le squat ne viole AUCUNE` et `porte unique : squat accepte` |
+| un SVG invalide n'écrase jamais un valide | l'ancien `pompes.svg` est **intact** après le refus (comparé octet à octet) | `porte unique : ... le SVG existant survit` |
+| le rapport dit quoi, où, quand, combien | `[sol] t=1.00 bras 12.57 px le volume traverse le sol : bas a 222.6, sol a 210.0` | `contraintes : le rapport donne ...` |
+
+### La première chose que le vérificateur a trouvée était... de moi
+
+Au tout premier essai, le pied était modélisé comme une capsule de rayon 7,5 —
+raisonnable pour un tibia, **faux pour un pied**. Résultat : pied incliné à 42°, il
+s'enfonçait de **5,57 px** dans le sol, alors que le contact déclaré, lui, était
+juste.
+
+Autrement dit : **le volume et le point de contact se contredisaient**. Un pied
+n'est pas un tube, c'est une **plaque** dont la face inférieure touche le sol. Son
+enveloppe est donc sa **semelle**, entre les deux points de contact, sans rayon.
+Corrigé dans le gabarit, avec l'explication écrite sur place.
+
+C'est exactement le genre de faute que deux sessions de relecture n'avaient pas
+attrapée, et qu'un vérificateur trouve en trois secondes.
+
+### Un trou dans la porte unique, fermé au passage
+
+`demo.py` réécrivait `squat.svg` et `pompes.svg` **sans passer par les
+contraintes** : deux chemins de sortie, donc plus de porte unique. Il ne produit
+désormais que la page et les vignettes statiques ; les SVG animés viennent du
+générateur, et de lui seul.
+
+### Ce qui n'est pas encore fait
+
+- **les pompes ne sont pas corrigées** : c'était la consigne, on voulait d'abord le
+  refus. Le fichier livré est l'ancien, et il est **périmé** ;
+- l'**auto-collision** reste différée (coût moyen à élevé, bénéfice moyen) ;
+- les **appuis** ne sont vérifiés que s'ils sont déclarés — mais un appui inconnu
+  **lève** au lieu d'être ignoré en silence ;
+- les **trois capsules du tronc** ne sont calibrées sur aucun dessin : les rayons
+  12 / 9 / 15 sont des ordres de grandeur, à revoir avec l'habillage.
+

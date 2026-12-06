@@ -16,6 +16,8 @@ translation vers l'articulation distale.
 """
 
 import io
+import os
+import re
 
 # Formes du mannequin, dessinees dans le repere LOCAL de chaque segment
 # (origine = articulation proximale). C'est ici, et nulle part ailleurs, que
@@ -126,13 +128,18 @@ def _animations(mouvement, gabarit):
     return '\n'.join(regles), '\n'.join(repos)
 
 
-def svg_du_mouvement(gabarit, mouvement, cheville, sol=None):
+def svg_du_mouvement(gabarit, mouvement, cheville, sol=None, modele=None):
     """Construit le SVG autonome complet.
 
     `sol` : {'y': ..., 'debut': ..., 'fin': ...} — utile quand le pied n'est pas
     a plat (pompes) : la ligne du sol doit passer sous les APPUIS, pas sous la
     cheville. Sans ce parametre, on retombe sur l'ancien reglage (8 px sous la
     cheville), donc les mouvements existants ne changent pas d'un pixel.
+
+    `modele` : l'empreinte du modele physique, ecrite en commentaire. Elle
+    permet de savoir si un SVG a ete produit avec les longueurs, les rayons et
+    les bornes d'aujourd'hui — sans elle, on ne saurait pas qu'un fichier est
+    perime.
     """
     regles, repos = _animations(mouvement, gabarit)
     couleurs = gabarit['couleurs']
@@ -169,12 +176,39 @@ def svg_du_mouvement(gabarit, mouvement, cheville, sol=None):
         transforme = ('translate(%.1f %.1f) rotate(%.2f)'
                       % (float(cheville[0]), float(cheville[1]), rotation))
     racine = '<g transform="%s">\n%s\n</g>' % (transforme, corps)
-    return '\n'.join([entete, style, fond, ligne, racine, '</svg>', ''])
+    morceaux = [entete]
+    if modele:
+        morceaux.append('<!-- modele: %s -->' % modele)
+    morceaux += [style, fond, ligne, racine, '</svg>', '']
+    return '\n'.join(morceaux)
 
 
-def ecrire(gabarit, mouvement, cheville, chemin, sol=None):
-    texte = svg_du_mouvement(gabarit, mouvement, cheville, sol)
-    with io.open(chemin, 'w', encoding='utf-8', newline='\n') as f:
+def modele_de(chemin):
+    """L'empreinte du modele physique inscrite dans un SVG, ou None.
+
+    Sert a dire « ce fichier vient d'un autre modele » : perime, mais pas
+    forcement faux.
+    """
+    if not os.path.isfile(chemin):
+        return None
+    with io.open(chemin, 'r', encoding='utf-8') as f:
+        debut = f.read(400)
+    trouve = re.search(r'<!-- modele: ([0-9a-f]{6,40}) -->', debut)
+    return trouve.group(1) if trouve else None
+
+
+def ecrire(gabarit, mouvement, cheville, chemin, sol=None, modele=None):
+    """Ecrit le SVG de facon ATOMIQUE : temporaire, puis remplacement.
+
+    Pourquoi : une coupure au mauvais moment laisserait un fichier a moitie
+    ecrit, donc un dessin casse. `os.replace` remplace d'un coup, meme sur
+    Windows.
+    """
+    texte = svg_du_mouvement(gabarit, mouvement, cheville, sol, modele)
+    temporaire = chemin + '.tmp'
+    with io.open(temporaire, 'w', encoding='utf-8', newline='\n') as f:
         f.write(texte)
+    os.replace(temporaire, chemin)
     return len(texte.encode('utf-8'))
+
 
