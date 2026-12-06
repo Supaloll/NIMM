@@ -184,12 +184,33 @@ cython_debug/
 *.tmp.driveupload
 .tmp.driveupload/
 **/.tmp.driveupload/
+# Dossiers de travail de la synchronisation DESCENDANTE. Ajouté le 06/12/2026 :
+# une synchro interrompue en laissait un à la racine, et git status le
+# proposait à chaque commande.
+.tmp.drivedownload/
+**/.tmp.drivedownload/
+
+# Doublons créés par une synchronisation Google Drive qui « fusionne » deux
+# versions d'un même dossier : « hub (1).py », « nimm_laurent (1).db »...
+# Ajouté le 06/12/2026 après une mauvaise manipulation de Laurent : 154 fichiers
+# sont apparus d'un coup. Ils ne sont PAS supprimés par cette règle — ils sont
+# simplement retirés de la vue de git, en attendant un nettoyage à froid.
+# Le vrai fichier n'a pas de suffixe, donc il reste suivi.
+# Deux lignes : la premiere pour les fichiers AVEC extension (« hub (1).py »),
+# la seconde pour ceux qui n'en ont pas (« .clinerules (1) », « LICENSE (1) »).
+# La premiere version n'avait que la ligne avec le point, et cinq fichiers de
+# configuration sont restes visibles (constate le 06/12/2026).
+* (1).*
+* (1)
 
 # Fichiers temporaires système
 *.tmp
 ~$*
 .DS_Store
 Thumbs.db
+# Icônes de dossier créées par Windows et par Google Drive : un par dossier,
+# aucun contenu utile, et ils reviennent tout seuls si on les supprime.
+desktop.ini
 
 # ══════════════════════════════════════════
 # NIMM — fichiers à ne jamais publier
