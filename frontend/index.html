@@ -20,7 +20,7 @@
 <title>NIMM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Inter:wght@400;500;600&family=DM+Sans:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Nunito:wght@400;500&family=Outfit:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500&family=Special+Elite&family=VT323&family=Playfair+Display:wght@400;500&family=Lora:wght@400;500&family=Merriweather:wght@300;400&family=Dancing+Script:wght@400;600&family=Permanent+Marker&family=Pacifico&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/styles.css?v=20261206-coach-chat">
+<link rel="stylesheet" href="/static/styles.css?v=20261206-coach-chat2">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.7/purify.min.js"></script>
 </head>
@@ -658,12 +658,13 @@
             <label>🔒 Mode local (confidentiel)</label>
             <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
                 <label class="toggle-switch">
-                    <input type="checkbox" id="local-mode-toggle" aria-label="Activer le mode local (inférence et OCR sur la machine)" aria-describedby="local-mode-msg">
+                    <input type="checkbox" id="local-mode-toggle" aria-label="Activer le mode local : tout le chat passe par Ollama, sans clé API" aria-describedby="local-mode-msg">
                     <span class="toggle-slider"></span>
                 </label>
                 <span style="font-size:0.78rem;color:var(--text-muted);">
-                    Inférence (via Ollama) et OCR (Tesseract) entièrement sur ta machine.<br>
-                    <em>Plus lent, sans clé API ; la recherche web reste active.</em>
+                    <strong>Tout le chat</strong> passe par Ollama, et les textes par
+                    Tesseract : rien ne sort de ta machine.<br>
+                    <em>Aucune clé API, plus lent ; la recherche web reste active.</em>
                 </span>
             </div>
             <div style="margin-top:8px;">
@@ -2751,7 +2752,7 @@ Analyse les sentiments de : ..."
     </div>
 </div>
 
-<script src="/static/app.js?v=20261206-coach-chat"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
+<script src="/static/app.js?v=20261206-coach-chat2"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
 <div id="coanimm-status-announce" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" tabindex="-1"></div>
 </body>
 </html>
