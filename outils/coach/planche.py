@@ -32,13 +32,14 @@ CENTRE = 160.0       # x de l'axe du corps
 NOUVEAU = {
     'hanche': (861.5, 0.0),
     'genou': (451.9, -4.5),
-    'cheville': (51.8, -14.5),
-    'orteils': (7.8, 115.5),
+    'cheville': (55.4, -6.4),
+    'sous_astragalienne': (13.5, -55.2),
+    'metatarses': (11.5, 123.6),
     'lombaire': (1021.5, -44.4),
     'epaule': (1393.0, -41.3),
     'coude': (1106.7, -28.1),
-    'poignet': (854.2, -43.0),      # x estime (repere du poignet non resolu)
-    'main': (814.2, -48.0),
+    'poignet': (857.9, -43.6),
+    'main': (817.9, -48.6),          # bout de la main : 40 mm sous le poignet
     'sommet': (1706.5, -44.4),
 }
 
@@ -137,7 +138,7 @@ def profil_nouveau():
     corps = [
         trait(m['hanche'], m['genou'], RAYONS['cuisse'] * 2),
         trait(m['genou'], m['cheville'], RAYONS['tibia'] * 2),
-        trait(m['cheville'], m['orteils'], RAYONS['pied'] * 2),
+        trait(m['cheville'], m['metatarses'], RAYONS['pied'] * 2),
         trait(m['hanche'], m['lombaire'], RAYONS['tronc_bas'] * 2),
         trait(m['lombaire'], m['epaule'], RAYONS['tronc_haut'] * 2),
         trait(m['epaule'], m['coude'], RAYONS['bras'] * 2, '#bdbab7'),
@@ -169,10 +170,19 @@ def face_nouveau():
         corps.append(trait(co, po, RAYONS['avant_bras'] * 2, '#bdbab7'))
         corps.append(trait(ha, ge, RAYONS['cuisse'] * 2))
         corps.append(trait(ge, ch, RAYONS['tibia'] * 2))
+        # Le pied, de face : vu en raccourci, de la cheville au sol.
+        corps.append(trait(ch, (ch[0], y(0.0)), RAYONS['pied'] * 2.6))
     cou = (CENTRE, bas_de_la_tete(m['sommet'][1]))
     corps.append(trait((CENTRE, m['epaule'][1]), cou, RAYONS['cou'] * 2))
     corps.append(_tete(CENTRE, m['sommet'][1]))
-    centres = ''.join(cercle(p, 1.8, '#d8b06f') for p in m.values())
+    # Les centres articulaires se placent sur les LARGEURS, pas sur les
+    # coordonnees de profil : c'etait le defaut de la premiere version.
+    centres = ''
+    for cle in ('epaule', 'coude', 'poignet', 'hanche', 'genou', 'cheville'):
+        for signe in (-1, 1):
+            centres += cercle((CENTRE + signe * LARGEURS[cle] * ECHELLE,
+                               y(NOUVEAU[cle][0])), 1.8, '#d8b06f')
+    centres += cercle((CENTRE, y(NOUVEAU['sommet'][0])), 1.8, '#d8b06f')
     return _entete() + ''.join(corps) + '<g class="centres">' + centres \
         + '</g></svg>'
 
@@ -221,9 +231,18 @@ def ecrit(nom, contenu):
 def page():
     if not os.path.isdir(SORTIE):
         os.makedirs(SORTIE)
-    profil = ecrit('planche_profil.svg', profil_nouveau())
-    face = ecrit('planche_face.svg', face_nouveau())
-    ancien = ecrit('planche_ancien.svg', profil_ancien())
+    # On ecrit les SVG sur disque (utiles pour les relire ou les transmettre)...
+    svg_profil = profil_nouveau()
+    svg_face = face_nouveau()
+    svg_ancien = profil_ancien()
+    ecrit('planche_profil.svg', svg_profil)
+    ecrit('planche_face.svg', svg_face)
+    ecrit('planche_ancien.svg', svg_ancien)
+    # ...mais on les INCLUT AUSSI DANS LA PAGE, en clair. POURQUOI : un SVG
+    # charge par <img> est isole, le CSS de la page ne peut pas atteindre ses
+    # elements internes — le bouton « masquer les centres » ne faisait donc rien
+    # (defaut signale par ChatGPT). En inline, il fonctionne. Nos SVG n'ont pas
+    # de <style> interne, donc aucun risque de conflit entre eux.
 
     intro = (
         'Trois vues, sans animation. Les proportions viennent du modele OpenSim '
@@ -250,7 +269,7 @@ p.intro{color:#888;font-size:.85rem;margin:0 0 18px;max-width:78ch}
 figure{margin:0;background:#1a1614;border:1px solid #3a3530;
        border-radius:12px;padding:12px}
 figcaption{font-weight:600;margin-bottom:8px;font-size:.9rem}
-img{display:block;border-radius:8px;background:#201c1a}
+img,svg{display:block;border-radius:8px;background:#201c1a}
 .legende{color:#777;font-size:.75rem;margin:8px 0 0;max-width:44ch}
 button{background:#2a2422;color:#e8e8e8;border:1px solid #4a423d;
        border-radius:8px;padding:8px 14px;font-size:.85rem;cursor:pointer;
@@ -263,16 +282,13 @@ button:focus{outline:2px solid #d8b06f;outline-offset:2px}
 <button id="bouton" type="button">Masquer les centres articulaires</button>
 <div class="rangee" id="rangee">
 <figure><figcaption>Nouveau, profil</figcaption>
-<img src="''' + profil + '''" width="320" height="240"
-     alt="Nouveau mannequin, de profil">
+''' + svg_profil + '''
 <p class="legende">''' + legende_nouveau + '''</p></figure>
 <figure><figcaption>Nouveau, face</figcaption>
-<img src="''' + face + '''" width="320" height="240"
-     alt="Nouveau mannequin, de face">
+''' + svg_face + '''
 <p class="legende">''' + legende_face + '''</p></figure>
 <figure><figcaption>Ancien, profil</figcaption>
-<img src="''' + ancien + '''" width="320" height="240"
-     alt="Ancien mannequin, de profil">
+''' + svg_ancien + '''
 <p class="legende">''' + legende_ancien + '''</p></figure>
 </div>
 <script>

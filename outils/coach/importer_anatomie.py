@@ -293,26 +293,68 @@ def applique(m, v):
     return tuple(sum(m[i][k] * v[k] for k in range(3)) for i in range(3))
 
 
-def orientations(arts):
-    """Matrice de rotation de chaque corps dans le repere du PELVIS, en posture
-    neutre (les rotations articulaires sont nulles, il ne reste que celles des
-    frames)."""
-    rots = {'pelvis': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]}
+def transposee(m):
+    return [[m[j][i] for j in range(3)] for i in range(3)]
+
+
+def additionne(a, b):
+    return tuple(a[i] + b[i] for i in range(3))
+
+
+def oppose(v):
+    return tuple(-v[i] for i in range(3))
+
+
+def chaine_neutre(arts):
+    """Positions ET orientations des corps en posture NEUTRE.
+
+    LA FORMULE, et c'est le coeur du sujet (signale par ChatGPT le 06/12/2026) :
+
+        T_enfant = T_parent . F_parent . F_enfant^-1
+
+    ou F = (position, orientation) d'une frame dans le corps qui la porte. En
+    posture neutre, les deux frames d'un joint COINCIDENT ; l'origine du corps
+    enfant se retrouve donc en retirant la frame enfant.
+
+    POURQUOI UNE SIMPLE SOMME EST FAUSSE : elle additionne les translations sans
+    les tourner par l'orientation accumulee du parent, ni retirer celles de la
+    frame enfant. Resultat, des positions fausses des qu'un parent est incline —
+    c'est ce qui rapprochait les deux chevilles jusqu'a les confondre (1,8 mm
+    d'ecart au lieu de la largeur reelle du bassin).
+
+    Rend (pos, rots) : positions (mm) et matrices de rotation dans le repere du
+    pelvis.
+    """
+    identite = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    pos = {'pelvis': (0.0, 0.0, 0.0)}
+    rots = {'pelvis': identite}
+    par_parent = {}
+    for a in arts:
+        if a['parent'] and a['enfant']:
+            par_parent.setdefault(a['parent']['corps'], []).append(a)
     a_visiter = ['pelvis']
     while a_visiter:
         courant = a_visiter.pop(0)
-        for a in arts:
-            if not a['parent'] or not a['enfant']:
-                continue
-            if a['parent']['corps'] != courant:
-                continue
+        for a in par_parent.get(courant, []):
             enfant = a['enfant']['corps']
-            if enfant in rots:
+            if enfant in pos:
                 continue
-            rots[enfant] = multiplie(rots[courant],
-                                     matrice_rotation(a['parent']['ori']))
+            pere = a['parent']
+            fils = a['enfant']
+            r_monde = rots[courant]
+            r_pere = matrice_rotation(pere['ori'])
+            r_fils = matrice_rotation(fils.get('ori') or (0.0, 0.0, 0.0))
+            r_fils_t = transposee(r_fils)
+            # Position : on part de la frame parent, on retire la frame enfant
+            # (exprimee dans le corps enfant), puis on ramene dans le monde.
+            ecart = additionne(pere['t'],
+                               applique(r_pere, applique(r_fils_t,
+                                                         oppose(fils['t']))))
+            pos[enfant] = additionne(pos[courant], applique(r_monde, ecart))
+            rots[enfant] = multiplie(multiplie(r_monde, r_pere), r_fils_t)
             a_visiter.append(enfant)
-    return rots
+    return pos, rots
+
 
 
 
@@ -399,7 +441,19 @@ def test_signe(arts, pos, rots, nom_joint, angle=5.0):
 # 4. LA STATURE, L'ECHELLE ET LES LONGUEURS
 # ══════════════════════════════════════════
 
-def sommet_de_la_tete(marks, pos):
+def position_marker(marker, pos, rots):
+    """Position d'un marker dans le repere commun : son decalage local est
+    TOURNE par l'orientation du corps, sinon un marker d'un corps incline
+    tomberait au mauvais endroit."""
+    corps = marker['corps']
+    if corps not in pos:
+        return None
+    local = applique(rots[corps], marker['local']) if corps in rots \
+        else marker['local']
+    return additionne(pos[corps], local)
+
+
+def sommet_de_la_tete(marks, pos, rots):
     """Le sommet de la tete. Rend (point, nom, estime).
 
     Le modele n'a AUCUN marker au sommet. On utilise donc C7 — la 7e vertebre
@@ -410,19 +464,17 @@ def sommet_de_la_tete(marks, pos):
     for nom in marks:
         bas = nom.lower()
         if ('top' in bas and 'head' in bas) or bas in ('head', 'vertex'):
-            m = marks[nom]
-            if m['corps'] in pos:
-                p = pos[m['corps']]
-                return (p[0] + m['local'][0], p[1] + m['local'][1],
-                        p[2] + m['local'][2]), nom, False
+            p = position_marker(marks[nom], pos, rots)
+            if p is not None:
+                return p, nom, False
     c7 = marks.get('C7')
-    if c7 and c7['corps'] in pos:
-        p = pos[c7['corps']]
-        return ((p[0] + c7['local'][0],
-                 p[1] + c7['local'][1] + HAUTEUR_SOMMET_AU_DESSUS_DE_C7,
-                 p[2] + c7['local'][2]),
-                'C7 + %.0f mm' % HAUTEUR_SOMMET_AU_DESSUS_DE_C7, True)
+    if c7 is not None:
+        p = position_marker(c7, pos, rots)
+        if p is not None:
+            return ((p[0], p[1] + HAUTEUR_SOMMET_AU_DESSUS_DE_C7, p[2]),
+                    'C7 + %.0f mm' % HAUTEUR_SOMMET_AU_DESSUS_DE_C7, True)
     return None, None, None
+
 
 
 
@@ -434,35 +486,57 @@ def hauteur_du_sol(coords):
     return pelvis_ty['neutre_rad'] * 1000.0
 
 
-def longueurs(arts, pos):
+def centres(arts, pos, rots):
+    """Position de chaque CENTRE ARTICULAIRE dans le repere commun.
+
+    Un centre articulaire est la **FRAME** du joint, pas l'origine du corps.
+    Pour la hanche, la frame `femur_r_offset` vaut (0,0,0), donc l'origine du
+    femur EST la hanche ; mais pour le genou, la frame `tibia_r_offset` dans le
+    corps tibia n'est PAS a l'origine. Confondre les deux fausse toutes les
+    longueurs — c'est ce qui faisait un femur de 406,1 mm au lieu de 409,6.
+    """
+    sortie = {}
+    for a in arts:
+        if not a['parent'] or not a['enfant']:
+            continue
+        corps = a['parent']['corps']
+        if corps not in pos:
+            continue
+        sortie[a['nom']] = additionne(pos[corps],
+                                      applique(rots[corps], a['parent']['t']))
+    return sortie
+
+
+def longueurs(arts, pos, rots):
     """Les longueurs utiles, en mm, entre CENTRES ARTICULAIRES."""
+    c = centres(arts, pos, rots)
     sortie = {}
 
     def d(a, b):
-        if a in pos and b in pos:
-            return distance(pos[a], pos[b])
+        if a in c and b in c:
+            return distance(c[a], c[b])
         return None
 
-    sortie['femur'] = d('femur_r', 'tibia_r')
-    sortie['tibia'] = d('tibia_r', 'talus_r')
-    # Le pied OpenSim a TROIS corps : talus (cheville), calcanéum (sous-
-    # astragalienne) et orteils (metatarso-phalangienne). On donne donc trois
-    # mesures distinctes plutot qu'un « pied » ambigu.
-    sortie['arriere_pied'] = d('talus_r', 'calcn_r')
-    sortie['avant_pied'] = d('calcn_r', 'toes_r')
-    sortie['cheville_metatarse'] = d('talus_r', 'toes_r')
-    sortie['humerus'] = d('humerus_r', 'ulna_r')
-    sortie['avant_bras'] = d('ulna_r', 'hand_r')
-    sortie['main'] = None      # la main n'a pas de corps distal dans le modele
-    sortie['hanche_cheville'] = d('femur_r', 'talus_r')
-    sortie['hanche_epaule'] = d('femur_r', 'humerus_r')
-    sortie['epaule_coude'] = d('humerus_r', 'ulna_r')
-    sortie['coude_main'] = d('ulna_r', 'hand_r')
-    # Largeurs : les deux cotes existent-ils dans le modele ?
-    sortie['bassin_hanches'] = d('femur_r', 'femur_l')
-    sortie['epaules'] = d('humerus_r', 'humerus_l')
-    sortie['genoux'] = d('tibia_r', 'tibia_l')
+    sortie['femur'] = d('hip_r', 'walker_knee_r')
+    sortie['tibia'] = d('walker_knee_r', 'ankle_r')
+    # Le pied OpenSim a TROIS centres : cheville, sous-astragalienne,
+    # metatarso-phalangienne. On donne trois mesures distinctes plutot qu'un
+    # « pied » ambigu.
+    sortie['arriere_pied'] = d('ankle_r', 'subtalar_r')
+    sortie['avant_pied'] = d('subtalar_r', 'mtp_r')
+    sortie['cheville_metatarse'] = d('ankle_r', 'mtp_r')
+    sortie['humerus'] = d('acromial_r', 'elbow_r')
+    sortie['avant_bras'] = d('elbow_r', 'radius_hand_r')
+    sortie['main'] = None      # la main n'a pas de centre articulaire distal
+    sortie['hanche_cheville'] = d('hip_r', 'ankle_r')
+    sortie['hanche_epaule'] = d('hip_r', 'acromial_r')
+    sortie['epaule_coude'] = d('acromial_r', 'elbow_r')
+    sortie['coude_poignet'] = d('elbow_r', 'radius_hand_r')
+    sortie['bassin_hanches'] = d('hip_r', 'hip_l')
+    sortie['epaules'] = d('acromial_r', 'acromial_l')
+    sortie['genoux'] = d('walker_knee_r', 'walker_knee_l')
     return sortie
+
 
 
 def charge(chemin):
@@ -486,27 +560,30 @@ SEGMENTS_NIMM = [
 ]
 
 
-def cdg_global(corps_bruts, pos):
+def cdg_global(corps_bruts, pos, rots):
     """Centre de masse du modele entier, en posture neutre, dans notre repere
-    (pelvis a l'origine). Chaque corps pese son propre centre."""
+    (pelvis a l'origine). Chaque corps pese son propre centre, TOURNE par
+    l'orientation du corps : un centre de masse local n'a de sens que dans son
+    repere."""
     total = 0.0
     sx = sy = sz = 0.0
     for nom, c in corps_bruts.items():
         if nom not in pos:
             continue
         p = pos[nom]
-        sx += c['masse'] * (p[0] + c['centre'][0])
-        sy += c['masse'] * (p[1] + c['centre'][1])
-        sz += c['masse'] * (p[2] + c['centre'][2])
+        local = applique(rots[nom], c['centre']) if nom in rots else c['centre']
+        sx += c['masse'] * (p[0] + local[0])
+        sy += c['masse'] * (p[1] + local[1])
+        sz += c['masse'] * (p[2] + local[2])
         total += c['masse']
     if total <= 0:
         return None, 0.0
     return (sx / total, sy / total, sz / total), total
 
 
-def fusionne(corps_bruts, pos, groupes):
+def fusionne(corps_bruts, pos, rots, groupes):
     """Une masse et un centre par segment NIMM : SOMME des masses et BARYCENTRE
-    pondere des centres — jamais une moyenne simple."""
+    pondere des centres TOURNES dans le repere commun — jamais une moyenne."""
     sortie = {}
     for nom_nimm, membres, _note in groupes:
         masse = 0.0
@@ -516,14 +593,17 @@ def fusionne(corps_bruts, pos, groupes):
                 continue
             c = corps_bruts[m]
             p = pos[m]
+            local = (applique(rots[m], c['centre'])
+                     if m in rots else c['centre'])
             masse += c['masse']
-            sx += c['masse'] * (p[0] + c['centre'][0])
-            sy += c['masse'] * (p[1] + c['centre'][1])
-            sz += c['masse'] * (p[2] + c['centre'][2])
+            sx += c['masse'] * (p[0] + local[0])
+            sy += c['masse'] * (p[1] + local[1])
+            sz += c['masse'] * (p[2] + local[2])
         if masse > 0:
             sortie[nom_nimm] = {'masse': masse,
                                 'centre': (sx / masse, sy / masse, sz / masse)}
     return sortie
+
 
 
 def separe_tete(segments, sommet_y, masse_totale_ref):
@@ -570,7 +650,7 @@ def rapport(chemin):
     arts = articulations(racine)
     coords = coordonnees(racine)
     marks = markers(racine)
-    pos = chaine_neutre(arts)
+    pos, rots = chaine_neutre(arts)
 
     print('=' * 78)
     print('MODELE : ' + REFERENCE['fichier'])
@@ -593,15 +673,15 @@ def rapport(chemin):
     # ── 2. CALCULE ──
     print('')
     print('[CALCULE]  obtenu par calcul (convention : centres articulaires)')
-    long = longueurs(arts, pos)
+    long = longueurs(arts, pos, rots)
     for nom in ('femur', 'tibia', 'arriere_pied', 'avant_pied',
                 'cheville_metatarse', 'humerus', 'avant_bras', 'main',
-                'hanche_cheville', 'hanche_epaule', 'coude_main',
+                'hanche_cheville', 'hanche_epaule', 'coude_poignet',
                 'bassin_hanches', 'epaules', 'genoux'):
         v = long.get(nom)
         print('  %-18s %s' % (nom, ('%8.1f mm' % v) if v else 'ABSENT'))
 
-    sommet, nom_marker, sommet_estime = sommet_de_la_tete(marks, pos)
+    sommet, nom_marker, sommet_estime = sommet_de_la_tete(marks, pos, rots)
     stature = None
     if sommet and sol is not None:
         stature = sommet[1] + sol
@@ -613,43 +693,59 @@ def rapport(chemin):
 
     print('')
     print('[CALCULE]  vecteurs : 3D, projection sagittale (profil), composantes')
-    for titre, a, b in (('hanche -> epaule', 'femur_r', 'humerus_r'),
-                        ('hanche -> lombaire', 'femur_r', 'torso'),
-                        ('lombaire -> epaule', 'torso', 'humerus_r')):
-        if a not in pos or b not in pos:
+    _cc = centres(arts, pos, rots)
+    for titre, a, b in (('hanche -> epaule', 'hip_r', 'acromial_r'),
+                        ('hanche -> lombaire', 'hip_r', 'back'),
+                        ('lombaire -> epaule', 'back', 'acromial_r')):
+        if a not in _cc or b not in _cc:
             continue
-        c = composantes(pos[a], pos[b])
+        c = composantes(_cc[a], _cc[b])
         print('  %-20s 3D %6.1f | sagittal %6.1f | avant %+6.1f  haut %+6.1f'
               '  lateral %+6.1f'
               % (titre, c['norme_3d'], c['sagittale'], c['avant_arriere'],
                  c['verticale'], c['laterale']))
-    if 'femur_r' in pos and 'humerus_r' in pos:
-        droite = (composantes(pos['femur_r'], pos['torso'])['norme_3d']
-                  + composantes(pos['torso'], pos['humerus_r'])['norme_3d'])
+    if 'hip_r' in _cc and 'acromial_r' in _cc:
+        droite = (composantes(_cc['hip_r'], _cc['back'])['norme_3d']
+                  + composantes(_cc['back'], _cc['acromial_r'])['norme_3d'])
         print('  (la SOMME des deux troncons vaut %.1f mm : c est elle qui doit'
               ' etre superieure a la distance directe)' % droite)
 
     print('')
-    print('[CALCULE]  positions dans le plan sagittal, hanche = origine (mm)')
-    print('  %-10s %8s %8s %8s' % ('corps', 'avant', 'haut', 'lateral'))
-    for nom in ('femur_r', 'tibia_r', 'talus_r', 'calcn_r', 'toes_r', 'torso',
-                'humerus_r', 'ulna_r', 'hand_r'):
-        if nom not in pos or 'femur_r' not in pos:
+    print('[CALCULE]  CENTRES ARTICULAIRES dans le plan sagittal, hanche = 0 (mm)')
+    print('  %-14s %8s %8s %8s' % ('articulation', 'avant', 'haut', 'lateral'))
+    _c = centres(arts, pos, rots)
+    _h = _c.get('hip_r')
+    for nom in ('hip_r', 'walker_knee_r', 'ankle_r', 'subtalar_r', 'mtp_r',
+                'back', 'acromial_r', 'elbow_r', 'radius_hand_r'):
+        if nom not in _c or _h is None:
             continue
-        p = pos[nom]
-        h = pos['femur_r']
-        print('  %-10s %+8.1f %+8.1f %+8.1f'
-              % (nom, p[0] - h[0], p[1] - h[1], p[2] - h[2]))
+        p = _c[nom]
+        print('  %-14s %+8.1f %+8.1f %+8.1f'
+              % (nom, p[0] - _h[0], p[1] - _h[1], p[2] - _h[2]))
 
 
 
     # ── 3. MASSE ET CENTRE DE MASSE ──
     print('')
+    print('[CALCULE]  verification : ecart entre markers SYMETRIQUES (mm)')
+    print('  (si la composition est juste, les paires doivent etre coherentes)')
+    for a, b, attendu in (('RTOE', 'LTOE', 'orteils'),
+                          ('RACR', 'LACR', 'acromions'),
+                          ('RASH', 'LASH', 'hanches'),
+                          ('RPSH', 'LPSH', 'epines iliaques')):
+        if a in marks and b in marks:
+            pa = position_marker(marks[a], pos, rots)
+            pb = position_marker(marks[b], pos, rots)
+            if pa and pb:
+                print('  %-5s / %-5s (%s) : %8.1f mm'
+                      % (a, b, attendu, distance(pa, pb)))
+
+    print('')
     print('[CALCULE]  masses : somme par segment, barycentre pondere')
-    cdg, masse_cdg = cdg_global(corps_bruts, pos)
+    cdg, masse_cdg = cdg_global(corps_bruts, pos, rots)
     print('  CdG global du modele : (%.1f, %.1f, %.1f) mm, sur %.3f kg'
           % (cdg[0], cdg[1], cdg[2], masse_cdg))
-    segments = fusionne(corps_bruts, pos, SEGMENTS_NIMM)
+    segments = fusionne(corps_bruts, pos, rots, SEGMENTS_NIMM)
     if sommet and masse_cdg:
         segments, infos, verif = separe_tete(segments, sommet[1], masse_cdg)
         print('  tete separee : %.3f kg [ESTIME], centre a 100 mm sous le '
@@ -671,7 +767,6 @@ def rapport(chemin):
     print('[CALCULE]  sens des rotations : +5 deg appliques, ou part le segment ?')
     print('  (deplacements ramenes dans le repere du PELVIS : X avant, Y haut,')
     print('   Z lateral. Mesure dans le repere de l os, ce serait illisible)')
-    rots = orientations(arts)
     for joint, nom_nimm in ARTICULATIONS:
         axe, dep = test_signe(arts, pos, rots, joint)
         if dep is None:

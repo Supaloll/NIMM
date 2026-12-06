@@ -50,14 +50,30 @@ sort `outils/coach/importer_anatomie.py` :
 | Segment | Modèle (mm) | × 0,107237 = px |
 |---|---|---|
 | fémur (hanche → genou) | **409,6** | 43,9 |
-| tibia (genou → cheville) | **400,1** | 42,9 |
+| tibia (genou → cheville) | **396,5** | 42,5 |
 | humérus (épaule → coude) | **286,7** | 30,7 |
 | avant-bras (coude → poignet) | **252,5** | 27,1 |
 | bassin, entre les deux hanches | **154,5** | 16,6 |
 | épaules, entre les deux centres | **340,0** | 36,5 |
-| hanche → épaule | **541,1** | 58,0 |
-| hanche → cheville | **809,7** | 86,8 |
+| hanche → épaule | **541,1** (3D) | 58,0 |
+| hanche → cheville | **806,1** | 86,4 |
 | cheville → tête des métatarses | **137,6** | 14,8 |
+
+*Valeurs corrigées le 06/12/2026 après la vérification demandée par ChatGPT : voir
+le § 7 ter.* Les positions dans le plan sagittal, hanche = origine (mm) :
+
+| Articulation | avant | haut |
+|---|---|---|
+| hanche | 0,0 | 0,0 |
+| genou | −4,5 | −409,6 |
+| cheville | −6,4 | −806,1 |
+| sous-astragalienne | −55,2 | −848,0 |
+| métatarses | +123,6 | −850,0 |
+| lombaire | −44,4 | +160,0 |
+| épaule | −41,3 | +531,5 |
+| coude | −28,1 | +245,2 |
+| poignet | −43,6 | −3,6 |
+
 
 ⚠️ **Une distance 3D n'est pas une longueur de segment dans un dessin 2D.** Le
 vecteur hanche → épaule mesure 541,1 mm en 3D, mais il contient un décalage
@@ -155,7 +171,54 @@ modèle. On garde uniquement des **valeurs retenues et arrondies**, avec la
 amplitude d'une cheville) sont des **faits**, pas une œuvre. Si on voulait
 redistribuer davantage, il faudrait d'abord **obtenir la licence exacte**.
 
-## 7 bis. Ce que l'outil a corrigé dès son premier essai
+## 7 bis. La vérification demandée par ChatGPT (06/12/2026)
+
+ChatGPT a relu `importer_anatomie.py` et pointé une faiblesse **réelle** :
+`chaine_neutre()` additionnait les translations des frames sans composer les
+transformations. Vérification faite, **trois erreurs** en découlaient :
+
+1. **La translation n'était pas tournée** par l'orientation accumulée du parent,
+   et celle de la **frame enfant** n'était pas retirée. La formule correcte est
+   `T_enfant = T_parent · F_parent · F_enfant⁻¹`.
+2. **`orientations()` n'appliquait que la frame parente**, en oubliant celle de
+   l'enfant.
+3. **Les centres articulaires étaient confondus avec les origines des corps.**
+   Pour la hanche, la frame vaut (0,0,0) donc c'est pareil ; pour le genou, la
+   frame `tibia_r_offset` **n'est pas à l'origine** du tibia. C'est ce qui
+   donnait un fémur de 406,1 mm.
+
+**La preuve que c'est corrigé** : le fémur retrouve **exactement 409,6 mm**, qui
+est sa valeur dans le fichier (`femur_r` → genou = (−4,5 ; −409,6 ; −1,8), de
+norme 409,6). C'est un **invariant** : la distance entre deux centres
+articulaires d'un même corps ne dépend pas du repère.
+
+**Le symptôme était bien celui qu'il soupçonnait** : les deux chevilles étaient
+à **1,8 mm** l'une de l'autre, ce qui les confondait. Après correction, les
+**orteils sont à 109,8 mm** d'écart, et les **acromions à 260,0 mm** — deux
+valeurs plausibles pour un adulte.
+
+**Ce qui a changé dans les valeurs** : tibia 400,1 → **396,5**, fémur 406,1 →
+**409,6**, hanche → cheville 809,7 → **806,1**, hauteur de la cheville au sol
+51,8 → **55,4 mm**.
+
+**Ce qui reste à contrôler**, et je ne le cache pas :
+
+- les markers `RASH`/`LASH` et `RPSH`/`LPSH` donnent **340 mm** entre eux, ce qui
+  est beaucoup pour des hanches si ce sont des épines iliaques : il faut vérifier
+  dans quels corps ils sont définis ;
+- le **sens du genou** reste non concluant par le test numérique (+5° déplace le
+  tibia latéralement, ce qui ne décrit pas une flexion) : c'est un **mécanisme à
+  trois rotations** pilotées par une seule coordonnée, et le test n'en applique
+  qu'une. On garde donc notre convention interne (flexion positive) **sans
+  prétendre avoir vérifié le signe d'OpenSim**.
+- les **unités angulaires** des frames sont supposées en **degrés** (convention
+  OpenSim) ; ça n'a pas été vérifié contre une référence externe.
+
+Si un doute subsiste, la prochaine étape serait d'**installer OpenSim hors ligne**
+une seule fois pour comparer les coordonnées — sans jamais l'intégrer à NIMM.
+
+
+## 7 ter. Ce que l'outil a corrigé dès son premier essai
 
 Quatre erreurs d'extraction, trouvées en comparant les résultats à ce qu'on
 attendait. Elles valent d'être écrites, parce qu'elles se reproduiraient :
