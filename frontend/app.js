@@ -17129,6 +17129,28 @@ function _coachReinitAvis() {
     });
 }
 
+// Demande une seance au serveur. Rend null si ca echoue : l'appelant retombe
+// alors sur le plan de test, pour que le bouton ne reste jamais sans effet.
+// Le serveur renvoie deja les etapes pretes (nom, consigne, deux URLs, durees) :
+// le lecteur n'a rien a transformer.
+async function _coachDemanderPlan(demande) {
+    try {
+        const r = await fetch('/api/coach/plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(demande
+                || { duree_min: 20, types: ['renforcement'] })
+        });
+        if (!r.ok) return null;
+        const plan = await r.json();
+        if (!plan || !plan.etapes || !plan.etapes.length) return null;
+        return plan;
+    } catch (e) {
+        console.warn('[COACH] Composition impossible :', e && e.message);
+        return null;
+    }
+}
+
 // ── Affichage : images, jauge, durée en mots ──
 function _coachImages(urls) {
     const a = _coachEl('coach-img-a');
@@ -17501,10 +17523,17 @@ function _coachTerminer() {
         });
     });
 
-    // Bouton PROVISOIRE de l'étape 1 : un plan écrit à la main. Il disparaîtra
-    // avec la carte récap de l'étape 5.
-    _coachEl('coach-demo-btn')?.addEventListener('click', function () {
-        _coachOuvrir(_COACH_PLAN_ESSAI);
+    // Bouton provisoire : il demande maintenant une VRAIE seance a NIMM
+    // (20 min, renforcement, tout le corps). L'etape 5 remplacera ce clic par
+    // une carte recap ou duree, type et zone se choisissent.
+    _coachEl('coach-demo-btn')?.addEventListener('click', async function () {
+        const bouton = _coachEl('coach-demo-btn');
+        if (bouton) bouton.disabled = true;
+        const plan = await _coachDemanderPlan();
+        if (bouton) bouton.disabled = false;
+        // Si le serveur ne repond pas, le plan de test prend le relais : un
+        // bouton qui ne fait rien est pire qu'une seance imposee.
+        _coachOuvrir(plan || _COACH_PLAN_ESSAI);
     });
 
     // Échap demande l'arrêt. La garde globale est posée en haut de ce fichier :

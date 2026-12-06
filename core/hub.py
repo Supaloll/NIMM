@@ -5257,6 +5257,29 @@ async def generate_tab_synthesis(tab_id: str) -> dict:
 
 
 # ══════════════════════════════════════════
+# COACH SPORTIF — composition d'une seance
+# ══════════════════════════════════════════
+
+async def composer_seance_coach(demande: dict, historique: dict = None) -> dict:
+    """Compose une seance — deleguee a modules/coach.py.
+
+    Le module ne connait ni la base ni les cles d'API : le Hub lui passe des
+    reglages complets, comme pour la synthese d'onglet. La tache « chat » est
+    utilisee volontairement : composer un plan est une tache de conversation,
+    et cela evite d'inventer une tache de routage que la politique des cles ne
+    connaitrait pas (elle est decidee par l'administrateur, pas par ce module).
+
+    Sans cle ou sans reseau, `composer_plan` rend un plan par defaut : une
+    seance doit toujours pouvoir demarrer.
+    """
+    from modules.coach import composer_plan as _composer
+    settings = load_settings()
+    settings['api_keys'] = _load_api_keys()
+    settings['provider'], settings['model'] = get_task_provider_model('chat', settings)
+    return await _composer(demande, settings=settings, historique=historique)
+
+
+# ══════════════════════════════════════════
 # REPRISE ARCHIVE — relance depuis bibliotheque
 # ══════════════════════════════════════════
 

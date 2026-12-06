@@ -476,7 +476,62 @@ Un réglage **Prudent / Normal / Rapide** ferait varier le seuil (+3 / +2 / +1).
 
 ---
 
+## Le chat coach — discuter des séances 🗣️
+
+_Question de Laurent, 05/12/2026 : « le LLM qui peut discuter des séances passées
+et à venir me plaît beaucoup. Comment on implémente ça ? Un chat particulier
+quand on est dans la partie coach ? »_
+
+### Réponse courte : pas de deuxième chat
+
+Un chat séparé voudrait dire deux historiques, deux mémoires, deux endroits où
+chercher — et, côté code, dupliquer ce que NIMM fait déjà très bien. Le principe
+du projet est l'inverse : **un seul chat, qui sait faire des choses** (c'est
+déjà comme ça que CoaNIMM, la bibliothèque et les documents fonctionnent).
+
+### Ce qu'il faut ajouter : des outils, pas un écran
+
+Trois outils suffisent, branchés sur ce qui existe :
+
+| Outil | Ce qu'il rend | Ce que ça permet de dire |
+|---|---|---|
+| `lire_seances(jours)` | les séances récentes, leurs avis, celles qui ont été arrêtées | « qu'est-ce que j'ai fait cette semaine ? », « pourquoi j'ai arrêté mardi ? » |
+| `proposer_seance(duree, types, mots)` | un plan complet (étape 4) | « propose-moi 15 minutes pour le genou » |
+| `exercices_ecartes()` | les exercices marqués « ça tire » | « pourquoi tu ne me mets plus de fentes ? » |
+
+Le modèle ne lit **jamais** la base directement : il appelle un outil, qui passe
+par `modules/coach.py` puis par le Hub. Même règle que pour tout le reste.
+
+### Et un masque, pour le ton
+
+Le **masque « Coach »** (étape 7) ne change pas la mécanique : il donne le ton
+et la voix. C'est lui qui fait qu'on parle sport plutôt qu'administration. Un
+fil sans masque fonctionne aussi, avec un ton neutre.
+
+### Ce que ça donne à l'usage
+
+- « Qu'est-ce que j'ai fait cette semaine ? » → NIMM lit les séances, résume.
+- « Propose-moi une séance de 15 minutes pour le genou » → il compose et
+  l'affiche (puis la carte récap de l'étape 5 pour démarrer d'un clic).
+- « Mon genou me tire depuis mardi » → il regarde les avis « ça tire », propose
+  d'écarter les exercices concernés, et **conseille un professionnel de santé**
+  sans poser de diagnostic.
+
+### L'ordre qui marche
+
+1. **Étape 4** — composer un plan (fait : `modules/coach.py`). L'outil
+   `proposer_seance` peut exister dès maintenant, il ne lit aucune donnée.
+2. **Étape 6** — la table `seances` et les avis en base. Sans données,
+   `lire_seances` n'aurait rien à lire : c'est pour ça qu'il vient après.
+3. **Les outils du chat** — dans `_execute_tool` de `core/hub.py` (niveau 3,
+   accord de Laurent à demander).
+4. **Le masque** (étape 7), quand le reste tient.
+
+---
+
 ## Étape 7 — Le masque Coach 🎭
+
+
 
 
 
@@ -556,3 +611,4 @@ Un réglage **Prudent / Normal / Rapide** ferait varier le seuil (+3 / +2 / +1).
 | 05/12/2026 | 0 | Catalogue de 40 exercices (24 renforcement, 8 cardio, 8 souplesse) en français, sans matériel de sport : 5 avec une chaise, 2 au mur, 1 au balai, 1 à la bouteille. Script de téléchargement en double-clic, 80 photos, planche de contrôle. Le lecteur utilise désormais les vraies photos. | `tests/test_coach.py` 38 scénarios, `tests/test_coanimm_agentique.py` 126 scénarios, 80 images chargées et 0 cassée dans Chromium, `git check-ignore` confirme que les photos restent hors du dépôt |
 | 05/12/2026 | 0 | Catalogue élargi de 40 à **80 exercices**, avec `muscles`, `muscles_secondaires` et `articulations` calculés depuis la source, plus un lexique qui traduit « genou », « dos », « ventre », « cuisse », « bras ». 35 exercices sollicitent le genou, dont 17 en renforcement. | `tests/test_coach.py` 41 scénarios ; 160 photos téléchargées, 0 erreur ; planche de contrôle régénérée |
 | 05/12/2026 | 1 | Cinquième avis **« très facile »** ajouté (échelle symétrique : très facile, facile, normal, dur, très dur). Décision consignée sur la **progression** : ajustement au moment de composer la séance suivante, jamais pendant, par exercice, +5 s quand les trois derniers avis valent +3. | `node --check` OK, `tests/test_coach.py` 41 scénarios au vert |
+| 05/12/2026 | 4 | **Module coach livré** : `modules/coach.py` (filtrage par type/zone/articulation/muscle/niveau, lexique, plan par défaut, validation stricte du plan du LLM, une seule relance, `ajuster_durees` pure), passerelle `composer_seance_coach` dans `core/hub.py`, route `POST /api/coach/plan`. Le bouton 🏋️ demande maintenant une **vraie** séance (20 min, renforcement) au lieu du plan en dur. | `tests/test_coach.py` 53 scénarios (13 nouveaux sur le module, sans réseau ni LLM) ; 20 min → 1200 s exactement, genou → 17 candidats |

@@ -8096,6 +8096,36 @@ async def coach_image(source: str, nom: str):
     return FileResponse(filepath)
 
 
+class CoachPlanRequest(BaseModel):
+    duree_min: int = 20
+    types:  list = None      # ['renforcement', 'cardio', 'souplesse']
+    zones:  list = None      # ['bas_du_corps', ...]
+    mots:   list = None      # ['genou', 'ventre'...] : traduits par le lexique
+    niveau: int  = None      # 1 a 3
+    exclus: list = None      # identifiants ecartes (ex. « ca tire »)
+
+
+@app.post("/api/coach/plan")
+async def coach_plan(req: CoachPlanRequest):
+    """Compose une seance de sport a la maison.
+
+    Passe par le Hub (regle absolue) : le filtrage, l'appel au LLM, la
+    validation et le plan de secours vivent dans modules/coach.py. Le plan
+    rendu est pret pour le lecteur — nom, consigne, deux URLs d'images, duree
+    d'effort et de repos — et ne touche NI la base NI les avis : la
+    persistance arrive a l'etape 6.
+    """
+    demande = {
+        'duree_min': req.duree_min,
+        'types':     req.types or [],
+        'zones':     req.zones or [],
+        'mots':      req.mots or [],
+        'niveau':    req.niveau,
+        'exclus':    req.exclus or [],
+    }
+    return await hub.composer_seance_coach(demande)
+
+
 
 @app.patch("/api/images/{img_id}")
 async def images_rename(img_id: int, req: ImageRenameRequest):

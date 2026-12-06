@@ -27,12 +27,15 @@ import tempfile
 
 sys.dont_write_bytecode = True
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RACINE)
 try:
     # Console Windows en cp1252 : sans cela, le premier caractère non ASCII
     # leve UnicodeEncodeError et la suite ne demarre pas.
     sys.stdout.reconfigure(encoding='utf-8')
 except Exception:
     pass
+
+import modules.coach as COACH     # noqa: E402
 
 PASSED = []
 IGNORES = []
@@ -443,6 +446,99 @@ m_js = re.search(r'app\.js\?v=([0-9a-z-]+)', HTML)
 assert m_css and m_js, "numero de version absent de index.html"
 assert m_css.group(1) == m_js.group(1), "styles et app.js n'ont pas la meme version"
 ok("cache-busting : styles.css et app.js portent la meme version (" + m_js.group(1) + ")")
+
+# ══════════════════════════════════════════
+# 5. Le module coach (tests reels, sans reseau ni LLM)
+# ══════════════════════════════════════════
+
+CAT = COACH.charger_catalogue()
+
+# Le filtrage par articulation : c'est la demande de Laurent (« genou »).
+genou = COACH.filtrer(CAT, types=['renforcement'], articulations={'genou'})
+assert len(genou) >= 12, len(genou)
+ok("module : « renforcement genou » laisse " + str(len(genou)) + " candidats")
+
+# Le lexique traduit un mot libre, meme quand il designe DEUX choses.
+art, musc = COACH.mots_vers_filtres(CAT, ['ventre'])
+assert art == {'tronc'} and musc == {'abdos'}, (art, musc)
+art, musc = COACH.mots_vers_filtres(CAT, ['genou'])
+assert art == {'genou'} and musc == set(), (art, musc)
+ok("module : le lexique traduit « ventre » et « genou »")
+
+import asyncio
+
+# Un plan compose SANS LLM respecte la duree demandee.
+plan = asyncio.run(COACH.composer_plan(
+    {'duree_min': 20, 'types': ['renforcement']}, catalogue=CAT))
+assert plan['origine'] == 'defaut', plan['origine']
+assert abs(plan['duree_totale'] - 1200) <= 1200 * 0.15, plan['duree_totale']
+assert len(plan['etapes']) >= 3
+assert plan['etapes'][-1]['duree_repos'] == 0, "pas de repos apres le dernier"
+assert all(e['duree_effort'] >= 20 for e in plan['etapes'])
+ok("module : un plan de 20 min tient la duree, sans repos final")
+
+# Les images du plan sont des URLs pretes, pas des chemins de dossier.
+assert all(i.startswith('/api/coach/image/')
+           for e in plan['etapes'] for i in e['images'])
+ok("module : les images du plan sont des URLs pretes pour le lecteur")
+
+# Deux fois le meme exercice d'affilee n'a pas de sens.
+ids_plan = [e['exercice_id'] for e in plan['etapes']]
+assert all(ids_plan[i] != ids_plan[i + 1] for i in range(len(ids_plan) - 1))
+ok("module : jamais deux fois le meme exercice d'affilee")
+
+# Un plan venu du LLM est VALIDE, pas cru sur parole.
+AUT = {e['id']: e for e in CAT['exercices']}
+faux = {'etapes': [
+    {'exercice_id': 'squat', 'duree_effort': 40, 'duree_repos': 20},
+    {'exercice_id': 'exercice_invente', 'duree_effort': 40, 'duree_repos': 20},
+    {'exercice_id': 'planche', 'duree_effort': 40, 'duree_repos': 0}]}
+p, err = COACH.valider_plan(faux, AUT, 20)
+assert p is None and any('hors liste' in e for e in err), err
+ok("module : un identifiant invente fait rejeter le plan")
+
+p, err = COACH.valider_plan(
+    {'etapes': [{'exercice_id': 'squat', 'duree_effort': 5,
+                 'duree_repos': 20}] * 3}, AUT, 20)
+assert p is None and err, err
+ok("module : une duree d'effort hors bornes fait rejeter le plan")
+
+p, err = COACH.valider_plan(
+    {'etapes': [{'exercice_id': 'squat', 'duree_effort': 40,
+                 'duree_repos': 20}] * 3}, AUT, 20)
+assert p is None and any('duree totale' in e for e in err), err
+ok("module : une duree totale fausse fait rejeter le plan")
+
+# La progression : trois « facile » d'affilee, pas une seule.
+base = {'etapes': [{'exercice_id': 'squat', 'duree_effort': 20,
+                    'duree_repos': 10}], 'duree_totale': 20}
+p1, ch1 = COACH.ajuster_durees(base, {'squat': ['facile']})
+assert ch1 == [] and p1['etapes'][0]['duree_effort'] == 20
+p2, ch2 = COACH.ajuster_durees(base, {'squat': ['facile', 'facile', 'facile']})
+assert p2['etapes'][0]['duree_effort'] == 25 and len(ch2) == 1
+assert base['etapes'][0]['duree_effort'] == 20, "le plan recu ne doit pas bouger"
+ok("module : +5 s apres trois « facile », plan d'origine intact")
+
+p3, _ = COACH.ajuster_durees(base, {'squat': ['tres_dur', 'tres_dur']})
+assert p3['etapes'][0]['duree_effort'] == 20, "plancher de 20 s"
+haut = {'etapes': [{'exercice_id': 'squat', 'duree_effort': 60,
+                    'duree_repos': 10}], 'duree_totale': 60}
+p4, _ = COACH.ajuster_durees(haut, {'squat': ['tres_facile'] * 3})
+assert p4['etapes'][0]['duree_effort'] == 60, "plafond de 60 s"
+ok("module : la progression reste entre 20 et 60 secondes")
+
+# Sans cle d'API, on ne tente meme pas le reseau.
+plan2 = asyncio.run(COACH.composer_plan({'duree_min': 10}, settings=None,
+                                        catalogue=CAT))
+assert plan2['origine'] == 'defaut'
+ok("module : sans cle, composition par defaut, aucun appel reseau")
+
+# Une demande impossible le dit, au lieu de rendre une seance vide.
+vide = asyncio.run(COACH.composer_plan(
+    {'duree_min': 20, 'exclus': [e['id'] for e in CAT['exercices']]},
+    catalogue=CAT))
+assert vide['etapes'] == [] and 'erreur' in vide
+ok("module : une demande impossible dit pourquoi, sans rendre le vide")
 
 # ══════════════════════════════════════════
 print("")
