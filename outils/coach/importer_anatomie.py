@@ -731,14 +731,15 @@ def rapport(chemin):
     print('  (si la composition est juste, les paires doivent etre coherentes)')
     for a, b, attendu in (('RTOE', 'LTOE', 'orteils'),
                           ('RACR', 'LACR', 'acromions'),
-                          ('RASH', 'LASH', 'hanches'),
-                          ('RPSH', 'LPSH', 'epines iliaques')):
+                          ('RASH', 'LASH', 'thorax haut'),
+                          ('RPSH', 'LPSH', 'thorax bas')):
         if a in marks and b in marks:
             pa = position_marker(marks[a], pos, rots)
             pb = position_marker(marks[b], pos, rots)
             if pa and pb:
-                print('  %-5s / %-5s (%s) : %8.1f mm'
-                      % (a, b, attendu, distance(pa, pb)))
+                print('  %-5s / %-5s (%s) : %8.1f mm   corps %s / %s'
+                      % (a, b, attendu, distance(pa, pb),
+                         marks[a]['corps'], marks[b]['corps']))
 
     print('')
     print('[CALCULE]  masses : somme par segment, barycentre pondere')

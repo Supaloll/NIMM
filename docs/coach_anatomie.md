@@ -203,9 +203,10 @@ valeurs plausibles pour un adulte.
 
 **Ce qui reste à contrôler**, et je ne le cache pas :
 
-- les markers `RASH`/`LASH` et `RPSH`/`LPSH` donnent **340 mm** entre eux, ce qui
-  est beaucoup pour des hanches si ce sont des épines iliaques : il faut vérifier
-  dans quels corps ils sont définis ;
+- les markers `RASH`/`LASH` et `RPSH`/`LPSH` donnent **340 mm** entre eux : ce ne
+  sont **pas** les hanches, ils sont définis dans le **torse** (vérifié le
+  06/12/2026). Deux markers thoraciques symétriques à ±170 mm, c'est cohérent —
+  mon libellé initial « hanches » était faux, pas la mesure ;
 - le **sens du genou** reste non concluant par le test numérique (+5° déplace le
   tibia latéralement, ce qui ne décrit pas une flexion) : c'est un **mécanisme à
   trois rotations** pilotées par une seule coordonnée, et le test n'en applique
