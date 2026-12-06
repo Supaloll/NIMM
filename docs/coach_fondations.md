@@ -3,7 +3,7 @@
 > Note du **06/12/2026**. Objet : figer les fondations **avant** de reprendre le
 > code du mannequin. Ce document ne contient pas une ligne de code : ce sont des
 > **définitions**, des **décisions** et un **ordre de travail**. Il est rédigé
-> après trois échanges entre Laurent, ChatGPT et Cline, et il reprend les points
+> après quatre échanges entre Laurent, ChatGPT et Cline, et il reprend les points
 > d'accord comme les désaccords.
 >
 > **Règle de lecture** : « palabrer » d'abord — rien n'est adopté tant que tout
@@ -30,13 +30,22 @@ articulation n'entre dans le modèle que si un exercice du catalogue l'exige.*
 Pas de règle « au cas où ». C'est ce qui nous empêchera de glisser vers le
 simulateur.
 
+**Mais l'universel reste universel** (précision de ChatGPT, retenue) : ce
+garde-fou vaut pour les **ajouts** de complexité, jamais pour les contraintes
+physiques de base. Traverser le sol, inverser une articulation, allonger un
+segment : ces interdits-là ne dépendent d'aucun exercice et s'appliquent
+toujours. La distinction est celle du § 5 : **la règle est universelle, ce qu'elle
+surveille est déclaré** (les surfaces d'appui, par exemple : le sol, et parfois
+un objet).
+
 **Ce que ça engage** : l'auto-collision complète, les doigts, la colonne
 segmentée et les muscles individuels sont **hors périmètre** au départ. On les
 rouvrira seulement si un exercice précis les réclame.
 
+
 ---
 
-## 2. Les cinq couches, et qui a le droit de parler à qui 🧱
+## 2. Les couches, et qui a le droit de parler à qui 🧱
 
 C'est la décision structurante du document : **cinq responsabilités séparées, et
 une dépendance strictement descendante**. Un étage ne connaît jamais celui du
@@ -44,14 +53,24 @@ dessus.
 
 | # | Couche | Ce qu'elle contient | Ce qu'elle ne contient JAMAIS | Où |
 |---|---|---|---|---|
-| 1 | **Anatomie** | longueurs, masses, bornes, points de contact, largeurs | aucune règle, aucun dessin | `gabarit.json` |
-| 2 | **Contraintes** | ce qui est interdit : sol, bornes, appuis, collisions | aucune intention de mouvement | `contraintes.py` (à créer) |
-| 3 | **Cinématique** | chaîne, FK, IK, choix de solution | aucune notion de style | `cinematique.py` |
-| 4 | **Intention** | ce que l'exercice demande (positions, orientations, appuis) | aucun angle de dessin | `mouvements/*.json` |
-| 5 | **Rendu** | formes, couleurs, SVG, animations | aucune décision de géométrie | `rendu_svg.py` |
+| 1 | **Squelette** | articulations, longueurs, masses, bornes, points de contact | volume, apparence | `gabarit.json` |
+| 2 | **Enveloppe** | le volume **réellement occupé** : un rayon (ou une capsule) par segment. Sert aux collisions et au sol | apparence, couleur | `gabarit.json`, section séparée |
+| 3 | **Contraintes** | ce qui est interdit : sol, bornes, appuis, collisions | aucune intention de mouvement | `contraintes.py` (à créer) |
+| 4 | **Cinématique** | chaîne, FK, IK, choix de solution | aucune notion de style | `cinematique.py` |
+| 5 | **Intention** | ce que l'exercice demande (positions, orientations, appuis) | aucun angle de dessin | `mouvements/*.json` |
+| 6 | **Habillage** | l'apparence : formes, couleurs, accents ambrés | **aucune géométrie, aucun rayon** | `habillage.py` (à créer) |
+| 7 | **Rendu** | assemblage du SVG, animations | aucune décision de géométrie | `rendu_svg.py` |
 
-**La règle de dépendance** : 5 → 4 → 3 → 2 → 1, jamais l'inverse. Le rendu ne
-calcule rien ; les contraintes ne dessinent rien ; les données ne décident rien.
+**Les trois niveaux du corps, distingués** (demande de ChatGPT, retenue) : le
+**squelette** dit où sont les articulations et de quelle longueur ; l'**enveloppe**
+dit quel volume le corps occupe ; l'**habillage** dit à quoi il ressemble. Le
+troisième **respecte** le deuxième. C'est ce qui garantit qu'une retouche
+esthétique ne fera jamais recalculer un mouvement.
+
+**La règle de dépendance** : 7 → 6 → 5 → 4 → 3 → 2 → 1, jamais l'inverse. Le
+rendu ne calcule rien ; les contraintes ne dessinent rien ; les données ne
+décident rien.
+
 
 **Ce que ça change tout de suite** : aujourd'hui, `rendu_svg.py` porte une
 décision de géométrie (le sol est dessiné « 8 px sous la cheville ») et
@@ -75,30 +94,44 @@ articulaires. Ce sont des butées dans une convention maison. On ne peut donc pa
 les sourcer dans un tableau clinique — il faut d'abord définir ce qu'elles
 mesurent, ce que ChatGPT a demandé, et c'est l'objet de cette section.
 
-**Décision proposée : un seul vecteur de repos, hérité du parent.**
+**Décision proposée, en deux parties distinctes** — la seconde vient de ChatGPT
+et elle **corrige ma proposition** :
 
-> L'angle d'une articulation est la rotation du segment **distal** par rapport au
-> **prolongement** du segment proximal. `0°` = les deux segments sont alignés
-> dans le même axe. Le signe indique le sens de la flexion, défini une fois par
-> articulation.
+1. **Un repère mathématique unique.** Un seul vecteur de repos, hérité du parent :
+   l'angle d'une articulation est la rotation du segment **distal** par rapport au
+   **prolongement** du proximal. `0°` = les segments sont alignés. Fini les trois
+   conventions hétérogènes qui ont produit le bug des 180°.
+2. **Une convention anatomique propre à CHAQUE articulation**, déclarée dans le
+   gabarit : position neutre (`zero`), sens de la flexion (`sens`), amplitude
+   (`min`, `max`) et **la source** de cette amplitude.
 
-Ce que ça donne concrètement :
+**Pourquoi ne pas imposer un signe de flexion universel** : dans notre vue de
+profil, le genou et le coude fléchissent en **sens opposés**. Forcer « positif =
+flexion partout » obligerait à cacher un signe quelque part — exactement le genre
+de convention invisible qui produit les bugs. **Le repère est commun, la lecture
+est locale, et elle est écrite noir sur blanc.**
 
-| Articulation | `0°` signifie | Sens positif | Amplitude à sourcer |
+
+Ce que ça donne concrètement — chaque ligne devient une **donnée du gabarit**,
+`{zero, sens, min, max, source}`, où `sens` vaut `+1` ou `−1` selon le côté où va
+la flexion dans le repère commun :
+
+| Articulation | `0°` signifie | Flexion | Amplitude à sourcer |
 |---|---|---|---|
-| genou | jambe tendue, alignée | flexion (talon vers la fesse) | 0 → ~135° |
+| genou | jambe tendue, alignée | talon vers la fesse | 0 → ~135° |
 | cheville | pied dans l'axe du tibia | dorsiflexion (orteils vers le tibia) | ~20° / ~50° |
-| hanche | cuisse dans l'axe du bassin | flexion (genou vers la poitrine) | ~120° |
-| coude | bras tendu | flexion (main vers l'épaule) | ~145° |
-| épaule | bras le long du tronc | flexion (bras vers l'avant) | ~180° |
+| hanche | cuisse dans l'axe du bassin | genou vers la poitrine | ~120° |
+| coude | bras tendu | main vers l'épaule | ~145° |
+| épaule | bras le long du tronc | bras vers l'avant | ~180° |
 
 **Pourquoi c'est la bonne décision, et pas seulement une simplification** :
 
-- les bornes deviennent **des amplitudes réelles**, donc sourçables ;
-- la convention devient **unique**, donc la classe de bug des 180° disparaît ;
+- les bornes deviennent **des amplitudes réelles**, donc sourçables une par une ;
+- le repère devient **unique** : la classe de bug des 180° disparaît ;
 - un mouvement se décrit par des angles qu'un humain peut relire
   (« genou 90° » veut dire 90°, pas « −94 dans le repère d'un parent ») ;
 - le rendu n'a plus à connaître de `repos` : il applique des rotations.
+
 
 **Coût, à assumer** : migration du gabarit et des deux mouvements existants, et
 **tous les tests de référence changent de valeurs**. C'est le bon moment : il n'y
@@ -144,7 +177,7 @@ Longueurs en pixels du cadre 320×240.
 
 | Segment | Parent | Longueur | Évolution |
 |---|---|---|---|
-| bassin | — (racine de pose) | largeur 20, hauteur 14 | **nouveau** |
+| bassin | — (racine de pose) | **20 px entre les centres des hanches**, hauteur 14 | **nouveau** |
 | tronc | bassin | 53 | **+12** (était 41) |
 | cou | tronc | 8 | — |
 | tête | cou | 24 de haut, 22 de large | **−4** (était 28) |
@@ -154,16 +187,52 @@ Longueurs en pixels du cadre 320×240.
 | orteils G/D | pied | 10 | **nouveau**, articulation distincte |
 | bras G/D | épaule G/D | 34 | **+6** (était 28) |
 | avant-bras G/D | bras | 27 | +1 (était 26) |
-| main G/D | avant-bras | 9 | **nouveau** |
+| poignet G/D | avant-bras | 0 (articulation seule) | **nouveau**, un seul axe |
+| main G/D | poignet | 9 | **nouveau**, rigide, sans doigts |
+
+**Trois précisions issues de l'accord du 06/12/2026** :
+
+- **Le bassin à 20 px** est l'écart entre les **centres articulaires des hanches**,
+  pas la largeur extérieure du bassin (qui sera plus grande, et qui se règle au
+  dessin). À valider à l'œil, pas dans un tableau.
+- **La main a un poignet articulé** (un seul axe : flexion/extension) et une main
+  **rigide** : pas de doigts. C'est ce qui permettra de poser une paume au sol
+  sans rustine, tout en restant dans le budget du § 1.
+- **Les 9 px de la main sont indicatifs** : ils dépendent du dessin, pas de la
+  nécessité de l'articulation.
+
 
 **Ce qui n'entre pas** : doigts, colonne vertébrale segmentée, muscles
 individuels, visage, cheveux, vêtements. Aucun exercice du catalogue ne les
 exige (règle du § 1).
 
-**Ce que ça engage** : le nombre de segments passe de 8 à ~20, et le calcul est
-fait deux fois (gauche/droite) — négligeable en temps machine, mais le **rendu**
-double son arborescence, donc les **formes doivent être mutualisées** (une
-fonction de dessin, deux instances).
+### L'enveloppe physique — le volume, distinct de l'apparence
+
+Décision du 06/12/2026, et elle règle un problème qu'on n'avait pas vu : **le
+corps occupe un volume, et ce volume n'est pas le dessin**.
+
+| Question | Réponse | Où |
+|---|---|---|
+| Quel volume pour le sol et les collisions ? | un **rayon par segment** (une capsule : le segment, épaissi) | gabarit |
+| Quel rayon ? | l'épaisseur réelle du membre, en pixels | gabarit |
+| Combien ça coûte ? | quelques nombres | gabarit |
+| Qui s'en sert ? | les contraintes (sol, collisions) | `contraintes.py` |
+| Qui s'en moque ? | l'habillage | `habillage.py` |
+
+Aujourd'hui, l'épaisseur d'un membre est écrite **dans le dessin**
+(`stroke-width: 15` pour le bras, dans `FORMES`). C'est pour ça que personne n'a
+vu venir le coude : il passe 5,1 px sous le sol, et le trait fait 15 px de large.
+**La physique ignorait le volume.**
+
+**La règle** : l'habillage **respecte** l'enveloppe. Un dessin qui déborde est
+signalé, ou l'enveloppe est corrigée — jamais en silence.
+
+**Ce que ça engage** : la contrainte de sol teste les **capsules**, pas seulement
+les points. C'est la différence entre « le coude est au-dessus du sol » et « le
+bras traverse le sol ». Et le nombre de segments passe de 8 à ~20, calculé deux
+fois (gauche/droite) : négligeable en temps machine, mais le **rendu** double son
+arborescence, donc les **formes doivent être mutualisées**.
+
 
 ## 5. Les contraintes — bloquantes, et par une seule porte 🚧
 
@@ -183,11 +252,12 @@ avant de compter les violations**. Un fichier fautif peut donc être livré.
 
 Deux précisions qui comptent :
 
-**Ce que teste la contrainte « sol ».** Elle doit porter sur la **géométrie**
-(points d'articulation + extrémités + un rayon d'encombrement déclaré dans le
-gabarit), **jamais sur le SVG**. Sinon on fait dépendre la physique du dessin — la
-faute qu'on veut corriger. Le rayon de trait sera pris en compte comme une donnée
-d'anatomie (« le bras fait 15 px d'épaisseur »), pas comme une valeur de style.
+**Ce que teste la contrainte « sol ».** Les **capsules** de l'enveloppe (§ 4), pas
+les points, et **jamais le SVG** : sinon on ferait dépendre la physique du dessin,
+la faute qu'on veut corriger. Et elle ne teste pas « le sol » écrit en dur, mais
+**les surfaces déclarées** : le sol, et parfois un objet (une chaise pour les
+dips). **La règle est universelle, la surface est une donnée du mouvement.**
+
 
 **Violations et avertissements sont deux choses.** Une violation est
 *physiquement impossible* : elle bloque. Un avertissement est une question de
@@ -196,7 +266,7 @@ distinction, on finit par bloquer sur du subjectif, et on désactive des règles
 
 ### La porte unique de sortie, et la règle de non-écrasement
 
-Trois règles, proposées telles quelles :
+Trois règles, **validées le 06/12/2026** :
 
 1. **Aucune écriture sans vérification.** Le SVG est produit **en mémoire**, ou
    dans un fichier temporaire, puis vérifié. Une violation → **pas de fichier**.
@@ -272,6 +342,15 @@ son orientation dans le plan.
 - **Demain, en 3D** : la projection produit **exactement les mêmes
   transformations**. Le rendu ne bouge pas d'une ligne.
 
+**Et la profondeur ?** (question de ChatGPT, et elle est juste.) Une projection 3D
+doit transmettre au rendu **quatre** informations, pas une : la position,
+l'orientation, l'**échelle apparente** (plus c'est loin, plus c'est petit) et
+l'**ordre de dessin** (qui passe devant). La structure de transformation les porte
+donc dès maintenant : `{position, orientation, echelle, profondeur, ordre}`, avec
+`echelle = 1` et un ordre fixe tant qu'on reste en 2D. Ça ne coûte rien aujourd'hui,
+et ça évite de redessiner la structure le jour où on projette.
+
+
 Et pour la vue : `"view": "profil"` devient une **caméra** (`azimut`, `élévation`)
 dont le profil et la face sont deux cas particuliers. En 2D, l'azimut est figé ;
 en 3D, il devient un paramètre. On ne code pas la 3D, on laisse la porte ouverte.
@@ -291,13 +370,23 @@ et une pompe réussie ne prouverait rien pour les 80 exercices.
 **Le critère, chiffré** : on parcourt le catalogue des 80 et on compte ceux qui ne
 sont **pas représentables** en 2D par vue (pas « mal », *pas représentables*).
 
-| Part du catalogue non représentable | Décision |
+| Part non représentable | Ce que ça indique |
 |---|---|
-| **< 10 %** | on reste en 2D par vue, et on exclut ces exercices du pictogramme |
-| **10 à 25 %** | prototype 3D sur une pose, puis décision |
-| **> 25 %** | la 3D devient la cible, le 2D n'est qu'un mode de rendu |
+| **< 10 %** | la 2D suffit probablement |
+| **10 à 25 %** | zone grise : un prototype tranche |
+| **> 25 %** | la 3D devient très probable |
 
-Ce critère a l'avantage de ne dépendre d'aucun avis : il se compte.
+**Des indicateurs, pas des règles** (précision de ChatGPT, retenue) : tous les
+exercices n'ont pas la même importance ni la même fréquence d'usage. Trois
+exercices impossibles parmi les plus pratiqués pèsent plus que quinze impossibles
+que NIMM ne propose jamais. **Le comptage éclaire, il ne décide pas seul.**
+
+**Conséquence honnête — et elle reporte une décision** : la fréquence réelle
+d'usage n'existe pas encore. Elle viendra du **journal** (étape 6 de la feuille de
+route : les séances réellement faites et leurs avis). Donc **la décision 3D se
+prendra après le journal**, sur des données, pas avant. D'ici là, on construit ce
+qui sert dans les deux cas.
+
 
 ### Le prototype 3D, si le banc d'essai le réclame
 
@@ -339,17 +428,33 @@ le repère local du segment — donc valables quelle que soit la position.
 | Des plis, des textures, de la peau | poids et complexité sans gain à deux mètres |
 | Des ombres portées réalistes | coût de calcul et de fichier |
 
-### La démarche proposée, et son garde-fou
+### Les trois variantes à comparer (accord du 06/12/2026)
 
-1. **Une seule pose statique** (le squat bas, ou la pompe basse), rendue dans
-   **trois variantes d'habillage** au maximum : « bâton épais », « volumes simples
-   avec contour », « volumes avec accents ambrés ».
+| Variante | Intention | Risque |
+|---|---|---|
+| **A. Pictogramme premium** | très épuré, formes pleines, deux tons, aucune texture | peut rester « générique » |
+| **B. Athlétique stylisé** | de vrais volumes, formes anatomiques, muscles sollicités en ambré | le bon équilibre, et la **préférée de Laurent** |
+| **C. Anatomique détaillé** | davantage de relief, séparations musculaires visibles | poids et lisibilité à deux mètres |
+
+**La règle de comparaison** : **exactement la même posture et le même squelette**
+pour les trois. On compare le graphisme, pas trois mouvements différents — sinon on
+ne sait plus ce qu'on mesure.
+
+**Ma proposition, pour ne pas tripler le travail** : construire **A**, puis **B**,
+et dériver **C** de B en ajoutant du détail. Si B convainc, C ne sera jamais
+construite — et si elle l'est, ce sera une variation de formes, pas un dessin neuf.
+
+### La démarche, et son garde-fou
+
+1. **Une seule pose statique** (le squat bas, ou la pompe basse), rendue dans les
+   trois variantes ci-dessus.
 2. Mesurer pour chacune : **le poids du SVG**, le nombre de formes, la lisibilité
-   à deux mètres, et le rendu sur fond sombre comme sur fond clair.
+   à deux mètres, le rendu sur fond sombre **et** sur fond clair.
 3. **Laurent regarde et tranche.** Une seule variante retenue, pas d'itération
    infinie : c'est le garde-fou contre l'enlisement déjà signalé dans
    `docs/coach_mannequin.md`.
 4. Seulement ensuite, l'habillage retenu devient l'unique `FORMES` du rendu.
+
 
 **Pourquoi en parallèle et pas après** : parce que si le style retenu exige des
 formes incompatibles avec le squelette (par exemple un torse qui déborde de son
@@ -367,7 +472,7 @@ de commit. On ne commence pas le suivant avant que le précédent soit vert.
 
 | # | Chantier | Livrable | Vérification | Ce qui peut tomber |
 |---|---|---|---|---|
-| **0** | **La porte unique et les contraintes bloquantes** | `contraintes.py` ; sol, bornes, appuis ; écriture atomique ; non-écrasement | aucun SVG fautif ne sort ; `git status` propre après une génération refusée | rien : c'est purement additif |
+| **0** | **L'enveloppe + la porte unique + les contraintes bloquantes** | un **rayon par segment** dans le gabarit ; `contraintes.py` ; sol sur les **capsules**, bornes, appuis ; écriture atomique ; non-écrasement | aucun SVG fautif ne sort ; **le coude sous le sol est enfin détecté** | rien : c'est purement additif |
 | **1** | **La convention d'angle** | un seul vecteur de repos (hérité du parent) ; bornes = amplitudes | tests de convention, avant/après documenté | **les 3 tests de référence du squat** (maquette, bassin +15 px, 26 instants) — c'est normal et attendu |
 | **2** | **Le squelette cible** | bassin, deux hanches, deux membres, pied/orteils, main, proportions 183 px | longueurs, stature, ratios à ±1 % | l'empreinte de `squat.svg` ; le test du centre de masse du squat |
 | **3** | **Le contact comme racine** | fusion des modes « angles » et « appuis » en un seul | le squat et les pompes passent par **le même** chemin | le mode `"appuis"` disparaît du format |
@@ -387,26 +492,51 @@ de commit. On ne commence pas le suivant avant que le précédent soit vert.
 
 ---
 
-## 10. Ce qui reste à trancher ❓
+## 10. Ce qui est tranché, et ce qui reste ❓
 
-Ces points ne bloquent pas le démarrage, mais il faut les avoir vus.
+### Tranché le 06/12/2026
 
-1. **La convention de signe** : `0° = aligné`, et le positif = flexion — pour
-   **toutes** les articulations, ou un sens par articulation ? Je recommande
-   **une règle unique** (positif = flexion dans le sens anatomique du membre),
-   quitte à ce que le genou soit positif et le coude aussi. Un seul signe à
-   retenir.
-2. **Les largeurs** : bassin 20 px et épaules 44 px sont des propositions issues
-   des ratios. À valider sur le dessin, pas dans un tableau.
-3. **La main** : 9 px de segment suffisent-ils, ou faut-il un poignet articulé
-   (ce qui ajoute un degré de liberté et une limite) ?
-4. **Le budget** : je propose **4 sessions maximum** pour les chantiers 0 à 3,
-   puis un point avec Laurent avant d'attaquer la suite. Si ça déborde, on
-   réévalue au lieu de continuer.
-5. **Les 80 exercices** : tous en pictogramme, ou seulement ceux qui s'y prêtent
-   bien, les autres gardant les photos avec fondu ?
-6. **Le niveau de détail graphique** : trois variantes suffisent-elles pour
-   trancher, ou faut-il en prévoir une quatrième « avec dégradés » ?
+| Question | Décision |
+|---|---|
+| Convention d'angle | repère unique + convention **par articulation** (`zero`, `sens`, `min`, `max`, `source`) |
+| Largeurs | épaules **44 px** ; bassin **20 px** entre les centres articulaires, à valider à l'œil |
+| Main | **poignet articulé** (un axe) + main rigide, sans doigts |
+| Budget | **4 sessions** pour les chantiers 0 à 3, puis bilan — sans obligation de finir dans le délai |
+| Les 80 exercices | objectif, **pas obligation absolue** : les photos restent le repli |
+| Graphisme | **3 variantes**, même posture et même squelette ; la **B** est la préférée |
+| Porte unique | validée : mémoire ou temporaire → validation → écriture définitive |
+| Universel / paramétrable | la **règle** est universelle, ce qu'elle **surveille** est déclaré |
+
+### Ce qui reste ouvert, et que je propose
+
+1. **Le rayon d'encombrement du tronc.** Une capsule par segment marche pour un
+   bras ou une jambe, mal pour un **tronc** qui n'est pas un tube (41 × 30). Deux
+   options : plusieurs capsules empilées (coût : 3 ou 4 formes), ou un rectangle
+   arrondi. **À trancher avant le chantier 0**, parce que la contrainte de sol en
+   dépend.
+2. **Le périmètre des collisions au chantier 0.** Je propose d'activer **seulement
+   la contrainte sol** : les collisions coûtent cher (nombre de capsules × paires)
+   et rapportent peu à ce stade.
+3. **Le zéro de la cheville et des orteils.** La cheville a deux amplitudes
+   (dorsale / plantaire), les orteils une seule. Faut-il `min`/`max` autour d'un
+   zéro commun, ou deux champs `flexion` / `extension` ? Détail, mais il fixe le
+   format.
+4. **Le poids du style B.** Des volumes et des accents ambrés doubleront
+   probablement le poids par segment. Si un SVG de 12 images dépasse 20 Ko, je
+   propose que **l'habillage cède avant la géométrie** : on simplifie le dessin,
+   jamais la précision du mouvement.
+5. **Où vit le rayon : squelette ou enveloppe ?** On a dit « enveloppe », mais
+   15 px de bras est aussi une donnée anatomique. Je propose : **le squelette donne
+   la longueur, l'enveloppe donne le rayon**, et l'enveloppe peut être ajustée
+   seule. À confirmer.
+6. **Le nombre de variantes réellement dessinées.** Trois, ou deux (A puis B) en
+   dérivant C si B laisse un doute ? C'est une question de budget, pas de goût.
+7. **La correspondance muscle → segment.** Le style B colore « les muscles
+   sollicités en ambré », et les mouvements déclarent déjà `muscles` (`quadriceps`,
+   `pectoraux`, `triceps`). Mais un champ `muscles` ne dit pas **quels segments**
+   colorer : il faut une petite table `muscle → [segments]`, dans le gabarit. Peu
+   coûteux, mais à prévoir avant le chantier graphique.
+
 
 ---
 
@@ -431,9 +561,12 @@ Pour éviter les débats de trottoir plus tard :
 > **connaît un corps** — ses longueurs, ses limites, ses appuis, ses contacts —
 > et qui refuse ce qui est impossible, en laissant le dessin au dessin.
 
-**Prochaine étape proposée** : Laurent et ChatGPT relisent ce document, on
-tranche les six questions du § 10, et on attaque le chantier 0. Rien n'est codé
-avant cet accord.
+**Prochaine étape** : les huit décisions du § 10 sont prises, et ce document les
+porte. Il reste **sept points ouverts**, dont un seul bloque le démarrage : le
+**rayon d'encombrement du tronc** (§ 10, point 1). Dès qu'il est tranché, le
+**chantier 0** commence — il est indépendant des décisions anatomiques et
+graphiques encore ouvertes.
+
 
 *Fichier fabriqué à la main, celui-là — il raconte des décisions, pas des
 mesures. Il vivra dans le dépôt et sera mis à jour à chaque décision prise.*
