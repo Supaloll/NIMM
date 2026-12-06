@@ -599,6 +599,44 @@ lui donner un gabarit de squelette SVG + une consigne d'exercice, et demander
 l'animation. C'est du texte qu'on relit, qu'on teste et qu'on garde — au lieu
 d'un fichier binaire qu'on ne peut ni corriger ni versionner proprement.
 
+### L'alignement par recadrage : tenté, mesuré, **rejeté**
+
+Idée de Laurent, et elle était bonne sur le principe : « l'angle change
+légèrement entre les photos, si on recadrait sur un repère, le personnage
+resterait au même niveau ». Mesure faite avec une corrélation de phase sur les
+80 paires :
+
+- décalage **nul** sur 40 paires (fond identique, seul le sujet bouge — il n'y
+  a rien à corriger) ;
+- décalage **net** sur les 40 autres, de 2 % à **28 %** de la hauteur.
+
+Contrôle visuel sur cinq cas, et c'est là que l'idée tombe : sur
+`Step-up_with_Knee_Raise` et `Suspended_Split_Squat`, appliquer la correction
+**coupe le personnage**. Sur `Bodyweight_Walking_Lunge`, les fenêtres du fond ne
+sont pas les mêmes d'une photo à l'autre. Autrement dit, les deux photos ne sont
+pas deux positions d'un même plan, mais **deux prises différentes** : autre
+moment, autre cadrage, parfois autre gabarit. Aucun recadrage ne recolle ça.
+
+Le script et son fichier de décalages ont été **supprimés** plutôt que laissés
+en place : du code qui corrige à tort est pire que pas de code.
+
+### Le pictogramme animé : livré en démonstration
+
+`frontend/coach_demo/squat_anime.svg` — **trois positions du même squelette**,
+dessinées au même ancrage, enchaînées par un fondu croisé de 2,4 s. Comme les
+positions sont dessinées, le personnage **ne peut pas sauter** : c'est le défaut
+des photos qui disparaît par construction.
+
+- le cycle fait quatre temps (debout → descente → accroupi → remontée), la
+  position intermédiaire servant deux fois : c'est ce qui donne l'aller-retour ;
+- en « animations réduites », l'animation s'arrête sur la position accroupie —
+  la plus parlante ;
+- un fichier de quelques centaines d'octets, aucun droit d'image.
+
+**Pas encore branché dans le lecteur** : il faut d'abord que Laurent valide le
+style à l'œil. Si oui, on ajoute un champ au catalogue pour dire « cet exercice
+a un pictogramme animé » et le lecteur l'utilise à la place des photos.
+
 ### Décision
 
 1. **Fondu** : fait (gratuit, immédiat).
@@ -677,3 +715,4 @@ d'un fichier binaire qu'on ne peut ni corriger ni versionner proprement.
 | 05/12/2026 | 1 | Cinquième avis **« très facile »** ajouté (échelle symétrique : très facile, facile, normal, dur, très dur). Décision consignée sur la **progression** : ajustement au moment de composer la séance suivante, jamais pendant, par exercice, +5 s quand les trois derniers avis valent +3. | `node --check` OK, `tests/test_coach.py` 41 scénarios au vert |
 | 05/12/2026 | 4 | **Module coach livré** : `modules/coach.py` (filtrage par type/zone/articulation/muscle/niveau, lexique, plan par défaut, validation stricte du plan du LLM, une seule relance, `ajuster_durees` pure), passerelle `composer_seance_coach` dans `core/hub.py`, route `POST /api/coach/plan`. Le bouton 🏋️ demande maintenant une **vraie** séance (20 min, renforcement) au lieu du plan en dur. | `tests/test_coach.py` 53 scénarios (13 nouveaux sur le module, sans réseau ni LLM) ; 20 min → 1200 s exactement, genou → 17 candidats |
 | 05/12/2026 | — | **Rendu visuel** : Sora arrêté (26/04/2026, API 24/09/2026) donc pas de vidéo IA ; interpolation écartée ; fondu des deux positions porté à **0,45 s** ; pictogrammes SVG animés retenus pour la suite, par lots de cinq. | `tests/test_coach.py` 54 scénarios |
+| 05/12/2026 | — | **Alignement par recadrage : mesuré puis rejeté.** 40 paires sur 80 ont un décalage net (2 % à 28 %), mais le contrôle visuel montre que les deux photos viennent de prises différentes : corriger **coupe le personnage**. Script et fichier supprimés. À la place, un **squat animé en SVG** (trois positions dessinées au même ancrage) sert de démonstration. | Mesure sur les 80 paires, contrôle visuel comparatif dans Chromium |
