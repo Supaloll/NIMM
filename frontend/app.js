@@ -17508,18 +17508,29 @@ function _coachTerminer() {
         b.addEventListener('click', function () { _coachNoterAvis(b.dataset.avis); });
     });
 
-    // Photos non téléchargées : on retire l'image plutôt que d'afficher une
-    // icône cassée, et on le dit UNE fois. Le nom et la consigne restent
-    // lisibles, et la séance n'est jamais bloquée pour ça.
+    // Photos non téléchargées ou routes absentes : on retire l'image plutôt que
+    // d'afficher une icône cassée, ET on masque le cadre vide — un rectangle
+    // vide fait croire à un bug d'affichage. Le nom et la consigne restent.
     ['coach-img-a', 'coach-img-b'].forEach(function (id) {
         const img = _coachEl(id);
         if (!img) return;
         img.addEventListener('error', function () {
             img.classList.remove('active');
             img.removeAttribute('src');
+            const a = _coachEl('coach-img-a');
+            const b = _coachEl('coach-img-b');
+            const aucune = (!a || !a.getAttribute('src'))
+                && (!b || !b.getAttribute('src'));
+            if (aucune) {
+                _coachEl('coach-image-zone').hidden = true;
+            }
             if (_coachImageSignalee) return;
             _coachImageSignalee = true;
-            _coachAnnoncer('Photos absentes : lance TELECHARGER_IMAGES_COACH.bat.');
+            // Le cas le plus fréquent n'est PAS le téléchargement oublié : c'est
+            // un serveur qui tourne encore avec l'ancien code, donc sans la
+            // route des images (elle est enregistrée au démarrage de NIMM).
+            _coachAnnoncer('Photos indisponibles : redémarre NIMM. Si ça persiste, '
+                + 'lance TELECHARGER_IMAGES_COACH.bat.');
         });
     });
 
@@ -17532,7 +17543,11 @@ function _coachTerminer() {
         const plan = await _coachDemanderPlan();
         if (bouton) bouton.disabled = false;
         // Si le serveur ne repond pas, le plan de test prend le relais : un
-        // bouton qui ne fait rien est pire qu'une seance imposee.
+        // bouton qui ne fait rien est pire qu'une seance imposee. Mais on le
+        // DIT, sinon on croit que NIMM a choisi trois exercices pour 20 minutes.
+        if (!plan) {
+            _notify('Séance de secours : le serveur n\'a pas répondu. Redémarre NIMM.', 'warn');
+        }
         _coachOuvrir(plan || _COACH_PLAN_ESSAI);
     });
 

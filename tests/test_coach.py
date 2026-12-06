@@ -338,6 +338,17 @@ ok("photos : une photo manquante est retiree et signalee, sans bloquer")
 assert '/api/coach/image/{source}/{nom}' in lire('main.py')
 ok("photos : la route existe dans main.py")
 
+# La route du coach doit importer le Hub DANS sa portee, comme toutes les autres
+# routes de main.py : `hub` n'est pas importe au niveau du module. L'oublier
+# donne un NameError que py_compile ne voit pas et qu'aucun autre test ne voit
+# (meme piege que les onze « _db » du 04/12/2026, trouves par VS Code).
+_source_main = lire('main.py')
+_debut = _source_main.index('async def coach_plan')
+_corps = _source_main[_debut:_debut + 1500]
+assert 'import core.hub as hub' in _corps, \
+    "coach_plan lit hub sans l'importer : NameError a l'appel"
+ok("route : coach_plan importe le Hub dans sa portee")
+
 # ══════════════════════════════════════════
 # 3. Les fonctions du lecteur, EXECUTEES par node
 # ══════════════════════════════════════════

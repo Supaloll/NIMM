@@ -8123,6 +8123,10 @@ async def coach_plan(req: CoachPlanRequest):
         'niveau':    req.niveau,
         'exclus':    req.exclus or [],
     }
+    # Import LOCAL, comme toutes les routes de ce fichier : `hub` n'est pas
+    # importé au niveau du module. L'oublier donne un NameError que
+    # `py_compile` ne voit pas (même piège que les onze « _db » du 04/12/2026).
+    import core.hub as hub
     return await hub.composer_seance_coach(demande)
 
 
