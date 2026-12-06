@@ -547,7 +547,71 @@ fil sans masque fonctionne aussi, avec un ton neutre.
 
 ---
 
+## Le rendu visuel — photos, fondu ou pictogrammes ? 🎞️
+
+_Question de Laurent, 05/12/2026 : « ce sont des photos, ça le fait, mais je
+veux quelque chose de propre. Avec un peu d'IA, on pourrait faire une mini
+animation au lieu de deux photos qui alternent ? »_
+
+### Le constat
+
+Les photos de free-exercise-db viennent d'une salle de sport (machines,
+haltères visibles) et l'alternance sèche clignote plus qu'elle ne montre un
+geste. Le problème n'est pas le nombre d'images : c'est la **cohérence** et la
+**lisibilité du mouvement**.
+
+### Ce qui a été fait tout de suite (gratuit)
+
+Le fondu entre les deux positions passe de **0,15 s à 0,45 s** (`ease-in-out`,
+un seul endroit dans `styles.css`). Les deux photos se croisent au lieu de se
+remplacer d'un coup : l'œil lit un mouvement au lieu d'un clignotement. Coupé
+si « animations réduites » est demandé.
+
+### Les quatre pistes examinées
+
+1. **Vidéo générée par IA — la voie est fermée chez OpenAI.**
+   Vérifié à la source : **Sora a été arrêté**, web et app le 26/04/2026, API
+   le 24/09/2026. Il reste d'autres générateurs (Veo — que NIMM sait déjà
+   appeler via la clé Gemini, voir `modules/video.py` —, Runway, Kling), mais
+   deux obstacles : le **coût par vidéo**, et surtout la **cohérence
+   impossible** sur 80 exercices (80 personnages, 80 styles, 80 cadrages). Le
+   geste sportif est justement ce que ces modèles ratent le plus. Bon pour une
+   démonstration, pas pour un catalogue.
+2. **Interpolation entre les deux photos** (Flowframes, gratuit, GPL-3.0,
+   modèles RIFE/DAIN/FLAVR). L'outil est conçu pour de la **vidéo** :
+   interpoler entre deux prises **différentes** (cadrage, lumière, modèle) donne
+   du morphing, souvent plus sale que l'alternance. À tester sur **un** exercice
+   avant d'y croire — je n'y crois pas beaucoup.
+3. **Pictogrammes animés (SVG + CSS) — recommandé.** Un squelette dessiné, deux
+   à quatre positions par exercice, animé par CSS. Style **unique** par
+   construction, quelques kilo-octets, lisible à deux mètres, aucun droit
+   d'image, `prefers-reduced-motion` respecté, et la consigne reste le texte
+   porteur. C'est ce que font les applications de sport sérieuses. Coût : zéro.
+   Effort : dessiner, par lots de cinq, en validant à l'œil avant d'étendre.
+4. **Images générées par IA** (ChatGPT / GPT-image) : utiles comme **base** d'un
+   pictogramme, mais 160 images à valider une par une et une cohérence à tenir
+   entre elles. Le mois d'essai de Laurent sert mieux ailleurs (voir plus bas).
+
+### Où le mois de ChatGPT sert vraiment
+
+Pas pour les vidéos. En revanche il est très bon pour produire du **code** :
+lui donner un gabarit de squelette SVG + une consigne d'exercice, et demander
+l'animation. C'est du texte qu'on relit, qu'on teste et qu'on garde — au lieu
+d'un fichier binaire qu'on ne peut ni corriger ni versionner proprement.
+
+### Décision
+
+1. **Fondu** : fait (gratuit, immédiat).
+2. **Pictogrammes animés** : la suite, par lots de cinq, avec un arrêt net si le
+   rendu ne plaît pas.
+3. **Vidéo IA** : écartée pour le catalogue, réservée à une éventuelle
+   démonstration.
+
+---
+
 ## Ordre de travail conseillé 🚦
+
+
 
 > **Décision de Laurent, 05/12/2026 : le lecteur d'abord** (option B). Le
 > lecteur est construit avec trois exercices écrits à la main et des images
@@ -612,3 +676,4 @@ fil sans masque fonctionne aussi, avec un ton neutre.
 | 05/12/2026 | 0 | Catalogue élargi de 40 à **80 exercices**, avec `muscles`, `muscles_secondaires` et `articulations` calculés depuis la source, plus un lexique qui traduit « genou », « dos », « ventre », « cuisse », « bras ». 35 exercices sollicitent le genou, dont 17 en renforcement. | `tests/test_coach.py` 41 scénarios ; 160 photos téléchargées, 0 erreur ; planche de contrôle régénérée |
 | 05/12/2026 | 1 | Cinquième avis **« très facile »** ajouté (échelle symétrique : très facile, facile, normal, dur, très dur). Décision consignée sur la **progression** : ajustement au moment de composer la séance suivante, jamais pendant, par exercice, +5 s quand les trois derniers avis valent +3. | `node --check` OK, `tests/test_coach.py` 41 scénarios au vert |
 | 05/12/2026 | 4 | **Module coach livré** : `modules/coach.py` (filtrage par type/zone/articulation/muscle/niveau, lexique, plan par défaut, validation stricte du plan du LLM, une seule relance, `ajuster_durees` pure), passerelle `composer_seance_coach` dans `core/hub.py`, route `POST /api/coach/plan`. Le bouton 🏋️ demande maintenant une **vraie** séance (20 min, renforcement) au lieu du plan en dur. | `tests/test_coach.py` 53 scénarios (13 nouveaux sur le module, sans réseau ni LLM) ; 20 min → 1200 s exactement, genou → 17 candidats |
+| 05/12/2026 | — | **Rendu visuel** : Sora arrêté (26/04/2026, API 24/09/2026) donc pas de vidéo IA ; interpolation écartée ; fondu des deux positions porté à **0,45 s** ; pictogrammes SVG animés retenus pour la suite, par lots de cinq. | `tests/test_coach.py` 54 scénarios |

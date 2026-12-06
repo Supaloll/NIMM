@@ -3878,7 +3878,10 @@ body {
     height: 100%;
     object-fit: contain;
     opacity: 0;
-    transition: opacity 0.15s linear;
+    /* Fondu plus long qu'une bascule : à 0,15 s on voyait un clignotement, à
+       0,45 s les deux positions se croisent et l'oeil lit un mouvement.
+       Réglable en un seul endroit — c'est le seul levier « propre » gratuit. */
+    transition: opacity 0.45s ease-in-out;
 }
 
 .coach-image.active {
