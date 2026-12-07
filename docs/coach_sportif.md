@@ -1,149 +1,52 @@
 # Coach sportif — feuille de route
 
-> Note du 05/12/2026, **mise à jour le 06/12/2026 au soir**. Feuille de route
-> élaborée par Laurent avec Claude.AI, puis relue par Cline et transposée au code
-> réel de NIMM (noms de fichiers, routes et fonctions vérifiés dans le dépôt, pas
-> supposés). Chaque étape se valide avant de passer à la suivante, et
-> l'application reste fonctionnelle après chaque étape.
-> **Livré et validé** : le lecteur (étape 1), le chat (étape 5), les **chantiers 0
-> et 1** des fondations. **Livré, pas encore jugé** : la planche du mannequin
-> (2b). Voir « Où on repart » juste après.
-
+> Note du 05/12/2026, **mise à jour le 07/12/2026 (soir)**. Feuille de route
+> élaborée par Laurent avec Claude.AI, relue par Cline et **réalignée sur le code
+> réel** de NIMM après l'abandon du détour « moteur ».
+> **Livré et validé** : le lecteur de séance, le chat, le catalogue, le plan par
+> défaut, et les **illustrations** (mannequins bois/dessin) qui **remplacent les
+> photos**. **Abandonné et retiré du dépôt** : le moteur d'animation généré
+> (2D/3D), OpenSim, le squelette 2C. **Pour finir le module** : la **mémoire**
+> (étape 6), les puces modifiables, le masque Coach — voir « Où on repart ».
 ---
 
-## Où on repart — état au 06/12/2026, au soir 🚩
+## Où on repart — état au 07/12/2026 (soir) 🚩
 
-_À lire en premier à la prochaine session. Cinq documents : ce fichier (feuille
-de route et journal), **`docs/coach_fondations.md` (les décisions de fond — le
-document de référence depuis le 06/12/2026)**, **`docs/coach_anatomie.md` (la
-provenance des données anatomiques : fichier OpenSim utilisé, valeurs extraites,
-transformations, licence)**, `docs/coach_mannequin.md` (moteur d'animation, état
-et mesures) et le Changelog d'`ARCHITECTURE.md` (le détail de chaque session)._
+_À lire en premier à la prochaine session. Le chantier « moteur d'animation » a
+été ABANDONNÉ et retiré du dépôt ; le coach s'appuie désormais sur des
+ILLUSTRATIONS. Il reste la MÉMOIRE du coach (étape 6) pour terminer le module._
 
 ### Ce qui tourne, validé par Laurent
+- le lecteur de séance : chrono, pause, arrêt confirmé, Wake Lock, photos avec fondu, question de ressenti pendant le repos ;
+- le catalogue de 80 exercices (muscles, articulations, lexique) ;
+- NIMM compose une séance : filtrage puis LLM, ou plan par défaut sans réseau ;
+- la demande en langage naturel dans le chat → proposition → accord → carte → bouton ;
+- **les illustrations** : les 80 exercices (64 mouvements `0+1`, 16 postures tenues) sont des **mannequins bois avec effet dessin**, en `0.jpg`/`1.jpg` dans `data/coach_img` ; **archive versionnée** dans `assets/coach_illustrations.zip`. Rendu validé.
 
-- le **lecteur de séance** : chrono, pause, arrêt confirmé, Wake Lock, photos
-  avec fondu, et la question de ressenti pendant le repos ;
-- le **catalogue de 80 exercices** avec muscles, articulations et lexique
-  (« genou », « ventre », « cuisse »…) ;
-- **NIMM compose une séance** : filtrage puis LLM, ou plan par défaut sans réseau ;
-- **la demande en langage naturel dans le chat** : « 10 minutes pour les jambes »
-  → NIMM propose la liste → accord → carte → bouton. **Essai réel réussi** ;
-- **le moteur d'équilibrage** : le squat est équilibré (CM de 151,9 à 166,8 px),
-  sur 26 instants du cycle ;
-- **le vérificateur de contraintes (chantier 0, validé)** : il teste le **volume**
-  du corps et non des points, refuse les pompes (« bras 12,57 px sous le sol »)
-  et accepte le squat, sans jamais écraser un SVG valide ;
-- **les conventions articulaires (chantier 1, validé)** : position neutre, axe,
-  sens, amplitude **sourcée**, et une conversion en une multiplication ;
-- **les données anatomiques extraites d'OpenSim (piste B)** : l'outil lit le
-  modèle de référence et sort un rapport en trois catégories ;
-- **la planche statique du nouveau mannequin (chantier 2b)** : livrée, **pas encore
-  jugée par Laurent**.
+### Ce qui est ABANDONNÉ (ne pas reprendre)
+- **le « moteur d'animation généré depuis les photos »** (2D/3D, OpenSim, squelette 2C, planches) : **sur-ingénierie pour une feature**. **Retiré du dépôt** (commit dédié). On ne le reconstruit pas.
+- **l'analyse anatomique OpenSim** : inutile pour le coach. **Aucun moteur externe** dans NIMM.
 
-### À confirmer avant tout (30 secondes)
-
-1. **Le clic sur « C'est parti »** n'a toujours pas été vu fonctionner. Le chemin
-   a été relu dans le code : le bouton appelle `_coachOuvrir(plan)` et le plan
-   porte tous les champs attendus. Rien ne bloque — il manque l'essai à l'écran.
-2. **Le regard de Laurent sur la planche** : `VOIR_MANNEQUIN.bat` (double-clic).
-   Trois vues, centres articulaires masquables. Les proportions changent
-   franchement : jambes 99 → **86,4 px**, tronc 41 → **57,2**.
-3. **ChatGPT relit la version corrigée de l'extracteur.** Il avait trouvé trois
-   erreurs de composition ; il faut son avis sur la version corrigée **avant de
-   figer le gabarit**.
-
-### La suite, dans l'ordre
-
-1. **Faire relire `importer_anatomie.py` corrigé** par ChatGPT. C'est deux minutes
-   et ça évite de bâtir le squelette sur une base qu'on retoucherait après.
-2. **Le 2c — le contact comme racine, et le remplacement du gabarit** : bassin et
-   deux hanches, deux membres, pied à deux segments avec orteils, poignet, main,
-   avec les valeurs de `docs/coach_anatomie.md`. **Ce qui tombera, et ce sera
-   légitime** : l'empreinte du modèle, `squat.svg`, et plusieurs tests de
-   référence (la géométrie change vraiment, cette fois).
-   ⚠️ Le nouveau squelette doit aussi **sourcer la cheville** : elle était
-   « provisoire, non sourcée » parce que la racine est le pied. Avec un pied à
-   deux segments, l'amplitude OpenSim (−50/+50) devient utilisable.
-3. **L'habillage** : ChatGPT prépare une bibliothèque de **formes vectorielles
-   anatomiques réutilisables**, avec des volumes sculptés et des zones
-   musculaires indépendantes. La séparation **squelette / habillage** est
-   maintenue : une retouche esthétique ne doit jamais faire recalculer un
-   mouvement.
-4. Puis, dans l'ordre de la feuille de route : **l'étape 6** (le journal, tables
-   `avis_exercices` et `seances`, **niveau 3**), les **puces modifiables** de la
-   carte, et le **masque Coach**.
+### Ce qu'il reste à faire pour FINIR le module (dans l'ordre)
+1. **La mémoire du coach — ÉTAPE 6 — NIVEAU 3 (base SQLite, par profil).** Créer les tables **`avis_exercices`** et **`seances`** (`core/database.py` → `init_db()`), **persister les avis** donnés pendant une séance, et les **réinjecter dans `ajuster_durees()`** à la séance suivante (la règle de progression/régression est déjà écrite dans `coach.py`). Sans ça, « les avis nourrissent la séance suivante » ne vit que le temps d'une séance.
+2. **Les puces modifiables** de la carte (ajuster/retirer une étape).
+3. **Le masque Coach** (`modules/masks/coach.json`) : ton/texte. Le **lecteur reste MUET** (voix du lecteur abandonnée — bips + lecteur d'écran).
 
 ### Décisions à ne pas rouvrir
+- la **voix** du lecteur est abandonnée ;
+- **photos → illustrations** (mannequins bois/dessin) : on ne revient ni aux photos ni au moteur ;
+- **pas d'OpenSim** ni de squelette 2C dans NIMM ;
+- les **images ne sont pas versionnées** : le lot vit dans `assets/coach_illustrations.zip` (données perso hors dépôt) ;
+- le **moteur 2D d'origine** (`contraintes.py`, `cinematique.py`, `generer.py`, `rendu_svg.py`, `gabarit.json`, `mouvements/`) n'est plus la direction : laissé en place, non entretenu.
 
-- **La voix est abandonnée** : le lecteur reste muet, avec les bips et les
-  annonces du lecteur d'écran.
-- **Les photos restent** (fondu de 0,45 s). Les pictogrammes animés sont **en
-  pause** sur décision de Laurent.
-- **Le squat ne se retouche pas à la main** : c'est le moteur qui corrige, et un
-  test exige que le JSON brut reste déséquilibré.
-- **Piste B : on extrait les données, pas le moteur.** Aucun moteur externe dans
-  NIMM, aucune dépendance ajoutée, le `.osim` n'entre jamais dans le dépôt.
-- **Convention de mesure : distances entre centres articulaires**, jamais des
-  repères osseux. Les ratios anthropométriques serviront aux **contours**, pas au
-  squelette. On ne mélange plus les deux.
-- **Une distance 3D n'est pas une longueur de segment en 2D.** Le vecteur
-  hanche → épaule contient 92,7 mm de décalage latéral : la valeur du dessin est
-  la **projection sagittale** (533,1 mm, 57,2 px).
-- **Le genou garde notre convention interne** (flexion positive), **sans
-  prétendre** avoir vérifié le signe d'OpenSim : c'est un mécanisme à trois
-  rotations et le test n'en applique qu'une.
-- **Les tests se séparent en deux familles** : ceux de **convention** (ils peuvent
-  changer) et ceux de **propriété physique** (ils ne doivent pas). Quand un test
-  tombe, dire dans quelle famille il est.
+### Le vrai risque de ce qui reste
+La **mémoire** touche la **base SQLite PAR PROFIL** (`data/nimm_<profil>.db`) → **NIVEAU 3** : **copie datée AVANT** toute migration, vérifier la **structure réelle** des tables (`SELECT name FROM sqlite_master WHERE type='table';` puis `PRAGMA table_info(<table>);`), ne jamais utiliser `data/nimm.db` (vide). Tester la persistance des avis ET `ajuster_durees()`.
 
-
-### Les huit pièges de ce chantier (appris à la dure)
-
-1. **Après toute modification de `hub.py` ou de `main.py` : redémarrer NIMM.**
-   Routes et outils sont enregistrés au démarrage — sinon 404, même avec un code
-   juste. C'est arrivé deux fois.
-2. **Le mode local force TOUT le chat sur Ollama** (`hub.py`, ligne 293) et
-   ignore DeepSeek. Activé avec un modèle absent d'Ollama → 404. Vérifier
-   `local_mode` avant de chercher ailleurs.
-3. **Le `<style>` d'un SVG inline est global au document**, et un SVG chargé en
-   `<img>` est **isolé** : le CSS de la page ne peut pas l'atteindre. Les deux
-   pièges se complètent — en inline, ne jamais mettre de `<style>` dans le SVG
-   (attributs seulement) ; en `<img>`, aucune interaction n'est possible. C'est
-   ce qui rendait le bouton « masquer les centres » totalement inopérant.
-4. **`asyncio.run()` copie le contexte** : un `ContextVar` posé par un outil ne
-   remonte pas au test. Ce n'est pas un défaut — tester le code, pas l'effet.
-5. **Les tests permanents attrapent ce qu'on ne voit pas** : étiquette Live
-   (`LIVE_NOMS_OUTILS`), rangement dans le banc d'essai (`OUTILS_RETENUE`). On
-   les satisfait, on ne les contourne pas.
-6. **Composer les transformations, jamais additionner les translations.**
-   `T_enfant = T_parent · F_parent · F_enfant⁻¹` : la translation se **tourne**
-   par l'orientation accumulée du parent, et la frame **enfant** se **retire**.
-7. **Un centre articulaire est une FRAME, pas l'origine du corps.** Pour la
-   hanche les deux coïncident, pour le genou non — et ça fausse toutes les
-   longueurs d'un coup.
-8. **Une donnée juste mal interprétée ressemble exactement à une donnée fausse.**
-   Chaque valeur se vérifie contre un ordre de grandeur connu : un fémur fait
-   ~400 mm, pas 4 ni 4 000 ; deux chevilles ne sont pas à 1,8 mm l'une de
-   l'autre.
-
-### Les commandes utiles
-
+### Commandes utiles
 ```
-python tests/test_coach.py               # 64 scenarios
-python tests/test_coach_mannequin.py     # 53 scenarios
-python tests/test_coanimm_agentique.py   # 126 scenarios
-node --check frontend/app.js
-
-python outils/coach/generer.py squat      # regenere le SVG et verifie
-python outils/coach/generer.py pompes     # => REFUS, c'est voulu
-python outils/coach/demo.py               # page de demonstration (squat)
-python outils/coach/importer_anatomie.py  # rapport anatomique OpenSim
-python outils/coach/planche.py            # planche du mannequin
-VOIR_MANNEQUIN.bat                        # la planche, en double-clic
+python tests/test_coach.py
+python tests/test_coanimm_agentique.py
 ```
-
-
 
 ---
 
