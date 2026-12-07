@@ -34,7 +34,7 @@ squelette. On ne mélange plus les deux.
 | **Position neutre** | `default_value = 0` pour **toutes** les coordonnées, et ce zéro correspond au neutre anatomique : hanche debout, genou tendu, cheville à 90°, dos droit. **Compatible avec notre champ `neutre`** |
 | **Sens des rotations** | flexion de hanche autour de l'axe **Z** (`0 0 1`), genou autour de **X** (`1 0 0`), dos et épaule autour de Z/X/Y. Le signe se lit dans les bornes : hanche **−30 / +120** ⇒ flexion positive. On le reporte dans notre `sens` |
 | **Unités** | **radians** et SI. Le fichier ne le déclare pas (`units` absent), mais les bornes (`−0.8726`, `2.0944`) ne laissent aucun doute. **On convertit en degrés** et on le note |
-| **Nature des limites** | ⚠️ **corrigé le 07/12/2026 (vérifié avec OpenSim 4.5.2)** : l'ancienne phrase « aucun attribut `locked`, `clamped` ni `prescribed` » était **fausse**. Il existe bien `<clamped>true</clamped>` (borné) et `<locked>` ; la plupart des coordonnées sont `locked=false`, mais **`subtalar_angle_r` et `mtp_angle_r` sont `locked=true`**. Les bornes restent des **plages admissibles documentées par les auteurs**, pas des butées dynamiques du moteur. Détail dans `docs/coach_opensim.md` |
+| **Nature des limites** | ⚠️ **aucun attribut `locked`, `clamped` ni `prescribed`**. On ne peut donc **pas** conclure que ces bornes sont imposées par le moteur. Ce sont des **plages admissibles documentées par les auteurs**, pas des butées absolues. **Exactement la nuance que tu soupçonnais** |
 | **Couplages** | ⚠️ **le genou est un mécanisme** : une seule coordonnée (`knee_angle_r`) pilote **3 rotations et 3 translations** (genou « gait », avec glissement et `knee_angle_r_beta` interne). Dos et épaule ont **3 degrés de liberté** chacun. Notre charnière 2D est une **simplification assumée** |
 
 **Conséquence** : que notre squat passe avec la nouvelle cheville ne prouve rien
@@ -286,10 +286,9 @@ dur, sans cinématique. Le gabarit actuel et ses 117 tests n'ont pas bougé.
    (541,1 en 3D, mais avec 92,7 mm de décalage latéral). Soit **57,2 px** à notre
    échelle, contre 41 px aujourd'hui : le tronc va s'allonger de 16 px.
 4. **La licence exacte** du modèle (point 7).
-5. **Le sens des rotations** : ~~le test numérique donne des déplacements dans le
-   repère du corps parent, pas dans le monde ; pour le genou et la cheville, il
-   faudra une lecture plus fine avant de figer `sens`.~~ **Réglé le 07/12/2026 :
-   les 8 signes sont mesurés par OpenSim lui-même (voir `docs/coach_opensim.md`
-   § 6). Ils ne dépendent plus de notre extracteur.**
+5. **Le sens des rotations** : le test numérique donne des déplacements dans le
+   repère du **corps parent**, pas dans le monde. Pour la hanche, l'épaule et le
+   coude, la direction est nette (+X = le segment avance) ; pour le genou et la
+   cheville, il faudra une lecture plus fine avant de figer `sens`.
 
 
