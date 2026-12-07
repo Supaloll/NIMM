@@ -1,0 +1,24 @@
+Coach — illustrations des exercices (mannequin articulé)
+========================================================
+
+Fichier : coach_illustrations.zip  (~5,3 Mo — version la plus légère)
+
+Contenu : 144 PNG 768×768, rangés dans coach_img/<source>/ :
+  - 64 mouvements : 0.png (départ) + 1.png (position clé)
+  - 16 postures tenues : 0.png seulement
+
+Origine : générées (ChatGPT) pour REMPLACER les photos du catalogue, avec un même
+mannequin articulé partout (fond crème, ligne de sol, centré). Volontairement
+sobremes ; à affiner plus tard.
+
+Mise en place (si data/coach_img a été vidé) :
+  1. Extraire le zip : son contenu est coach_img/<source>/*.png
+  2. Copier ces dossiers dans data/coach_img/
+  3. Convertir les PNG en 0.jpg / 1.jpg par dossier (PIL) :
+       - mouvement : 0.png -> 0.jpg, 1.png -> 1.jpg
+       - tenue     : 0.png -> 0.jpg ET 1.jpg (image dupliquée, fondu statique)
+
+Pourquoi JPG : la route /api/coach/image ne sert que 0.jpg et 1.jpg ; en
+convertissant en JPG aux bons noms, aucun changement de code n'est nécessaire.
+
+Contexte complet : voir ARCHITECTURE.md (Changelog).
