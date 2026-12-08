@@ -7068,6 +7068,65 @@ function _notify(msg, type) {
     setTimeout(() => { el.remove(); }, 3500);
 }
 
+// ──────────────────────────────────────────
+// Téléchargement des fichiers produits — jamais de navigation (PWA iOS)
+// ──────────────────────────────────────────
+// POURQUOI : sur iPhone, NIMM tourne en PWA installée (display: standalone),
+// sans AUCUN bouton retour. Un lien « ordinaire » (ex. target="_blank" dans le
+// chat) vers un PDF remplace l'écran de l'application : impossible de revenir
+// au fil sans fermer NIMM (constaté sur l'iPhone de Nadia, 07/12/2026). On force
+// donc le téléchargement (attribut download, geste synchrone), comme le fait
+// déjà Android, pour que la page reste en place. Couvre TOUT fichier produit
+// (PDF, DOCX, HTML…), pas seulement le PDF.
+function _estFichierProduit(href) {
+    if (!href) return false;
+    try {
+        const u = new URL(href, location.origin);
+        if (u.origin !== location.origin) return false;
+        return /^\/api\/(?:coanimm|vibe)\/files\//.test(u.pathname);
+    } catch (e) { return false; }
+}
+
+function _nomDepuisUrl(url) {
+    try {
+        return decodeURIComponent(new URL(url, location.origin).pathname.split('/').pop()) || 'fichier';
+    } catch (e) { return 'fichier'; }
+}
+
+// Télécharge SANS naviguer. Volontairement SYNCHRONE : iOS Safari (et une PWA
+// autonome) n'autorise un téléchargement que s'il part DANS le geste de clic —
+// un `await` entre le clic et le `.click()` casse le geste et laisse la page
+// coincée. Le serveur envoie déjà « Content-Disposition: attachment », donc un
+// simple lien `download` suffit.
+function _telechargerFichierProduit(url, nomSuggere) {
+    const nom = nomSuggere || _nomDepuisUrl(url);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nom;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    // Marqueur anti-récursion : a.click() remonte jusqu'à document et serait
+    // rattrapé par l'intercepteur ci-dessous (sinon : boucle infinie).
+    a.dataset.nimmTelechargement = '1';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (typeof _notify === 'function') _notify('Téléchargement de ' + nom + '…', 'info');
+}
+
+// Intercepte AVANT la navigation (phase de capture) : indispensable pour ne pas
+// perdre l'écran de l'application sur iPhone en PWA autonome.
+document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0) return;
+    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    if (a.dataset && a.dataset.nimmTelechargement) return;  // lien synthétique
+    const href = a.getAttribute('href') || '';
+    if (!_estFichierProduit(href)) return;
+    e.preventDefault();
+    _telechargerFichierProduit(href, a.getAttribute('download') || '');
+}, true);
+
 /**
  * Affiche un toast contextuel selon le code HTTP d'une erreur de service.
  * @param {number} status  Code HTTP (0 = erreur réseau / pas de réponse)
