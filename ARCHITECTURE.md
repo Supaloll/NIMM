@@ -2529,3 +2529,77 @@ Un outil très populaire n'est pas un outil pertinent : RTK optimise ce que
 l'agent lit des sorties de commandes shell. NIMM ne produit pas ce genre de
 contexte, et là où il en produit un peu (Coanimm), la troncature manuelle
 suffit déjà.
+
+## Pourquoi deux envois « quasi identiques » peuvent apparaître (08/12/2026)
+
+**Question de Laurent, après le ménage des doublons : et si on voyait un jour
+deux envois à peu de chose près identiques ?** Le dossier NIMM vit dans un
+dossier synchronisé par Google Drive. Une double synchronisation a dupliqué les
+fichiers en `… (1).xxx`, **y compris à l'intérieur de `.git`**. Git s'est alors
+retrouvé avec deux références pour une seule branche, et `git fetch` est tombé
+en erreur. Voici ce qu'on a vu, ce que ça peut produire, et le contrôle qui
+tranche avant chaque envoi.
+
+### Ce qui a été observé
+
+- 136 fichiers `… (1).xxx` dans le dossier, plus `nimm (1).err.log`, dont le
+  `(1)` n'était pas en fin de nom (mon premier balayage l'avait raté).
+- Dans `.git` : 318 `desktop.ini` (artefacts Windows, semés par Drive dans
+  chaque sous-dossier) et 12 doublons de fichiers de git : `refs/heads/main (1)`,
+  `refs/remotes/origin/main (1)`, `logs/HEAD (1)`, `config (1)`, `index (1)`…
+- Les deux références ne pointaient pas au même endroit : `refs/heads/main`
+  valait `982946a` (le vrai commit, identique à GitHub), tandis que
+  `refs/heads/main (1)` valait `7fe293e` (un commit de juin), et
+  `refs/remotes/origin/main (1)` valait `4796daf`.
+- `git fetch` échouait sur `fatal: bad object refs/cline/checkpoints/…/desktop.ini` :
+  git prenait un fichier d'affichage de Windows pour une référence.
+
+### Ce que ça peut faire à l'usage
+
+1. **Deux références pour une seule branche.** `git log`, `git status` ou
+   l'interface de VS Code peuvent afficher `main` et `main (1)` côte à côte, avec
+   des commits différents. Rien n'est perdu, mais on ne sait plus laquelle est la
+   bonne : la bonne est celle que `HEAD` désigne (`refs/heads/main`), jamais la
+   `(1)`.
+2. **Un commit jumeau.** Si le dossier est copié avant un envoi, puis que
+   l'envoi part depuis la copie, le même travail peut être enregistré deux fois :
+   contenu identique, empreinte (SHA) différente, parce que la date change. C'est
+   le cas de figure qui donne « deux push quasi identiques ». Il n'a **pas** été
+   observé ici — l'écart mesuré était net — mais c'est le mécanisme à
+   reconnaître.
+3. **Un envoi refusé.** Si une copie envoie un commit que l'autre ne connaît
+   pas, l'envoi suivant est refusé (*non-fast-forward*). Le réflexe est de
+   forcer ; ici, **on ne force jamais** : d'abord regarder ce que voit chaque
+   côté.
+
+### Le contrôle qui tranche, avant tout envoi
+
+`git rev-list --left-right --count origin/main...main`
+
+Deux nombres : à gauche ce que GitHub a et qu'on n'a pas, à droite ce qu'on a et
+que GitHub n'a pas. Le 08/12/2026 la réponse était `0` à gauche et `1` à droite : rien à récupérer, un
+commit à envoyer. C'est cette vérification qui dit si l'envoi est simple, s'il y
+a divergence, ou s'il y a des jumeaux à réconcilier — et c'est elle, pas la
+couleur du texte dans le terminal, qui fait foi.
+
+### Ce qui a été fait, et les règles qui en sortent
+
+Nettoyage du 08/12/2026 : les 136 doublons archivés dans
+`_a_supprimer/doublons_20261208.zip` puis supprimés, les `desktop.ini` et les
+doublons `(1)` retirés de `.git`, `git fetch` réparé, `git fsck` sans aucune
+corruption. La suite `tests/test_coanimm_agentique.py` va désormais au bout :
+**126 scénarios verts**, contre 107 avant, où elle s'arrêtait sur les doublons.
+
+Trois règles à retenir :
+
+- **Un seul dossier fait foi.** Ne jamais lancer `git` depuis une copie
+  `… (1)` ni depuis une sauvegarde du dossier : c'est le geste qui fabrique les
+  jumeaux.
+- **Avant chaque envoi**, `git status` propre, puis l'écart mesuré avec
+  `rev-list`. Si le chiffre surprend, on ne force pas : on regarde.
+- **`.gdriveignore` ne sert à rien ici.** Contrairement à ce qu'on lit souvent,
+  Google Drive pour ordinateur ne reconnaît **aucun** fichier d'exclusion de ce
+  genre (il n'existe pas d'équivalent de `.gitignore`). Le seul vrai remède
+  serait de sortir le dépôt du dossier synchronisé, au minimum `.git` — décision
+  non prise à ce jour, elle touche à l'installation.
+
