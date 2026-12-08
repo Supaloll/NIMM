@@ -2603,3 +2603,39 @@ Trois règles à retenir :
   serait de sortir le dépôt du dossier synchronisé, au minimum `.git` — décision
   non prise à ce jour, elle touche à l'installation.
 
+## Panneau « Problems » de VS Code : les alertes fantômes (08/12/2026)
+
+**Question de Laurent : « dans la console, section Problems, je vois 22
+problèmes — est-ce que c'est grave ? On dirait les essais de la session du
+module Coach. »** Réponse : ce n'est pas grave, et il n'y avait rien à réparer.
+Les 22 alertes pointaient vers `G:\nimm_exp\habillage3d\`, un dossier d'essais
+**supprimé depuis** (l'atelier d'habillage 3D du mannequin, abandonné le
+07/12/2026 avec le reste du détour OpenSim). Les fichiers n'existant plus, il n'y
+avait aucun code à corriger : c'étaient des alertes **fantômes**.
+
+Les 22 étaient toutes du même type, `reportMissingImports` (le niveau le plus
+bénin), du genre « Import "cinematique" could not be resolved ».
+
+Trois mécanismes à retenir, tous vérifiés ce jour :
+
+1. **Pylance n'analyse que les fichiers OUVERTS** dans l'éditeur, jamais tout le
+   disque. Conséquence dans les deux sens : un dossier dont aucun fichier n'est
+   ouvert ne produit aucune alerte, et un onglet resté ouvert continue de
+   produire les siennes **même si le fichier a été supprimé**. C'est exactement
+   ce qui s'était passé.
+2. **Un script qui importe un module voisin par son petit nom** (`import
+   cinematique`, `from poses import …`) est signalé comme introuvable : Pylance
+   se place à la racine du projet, alors que ces outils se lancent depuis leur
+   propre dossier — `python outils\coach\planche.py` fait ajouter `outils\coach`
+   à la recherche des modules par Python lui-même. **Faux positif**, et il est
+   vérifié : `tests/test_coach_mannequin.py` passe ses 53 scénarios.
+3. **Les dépendances optionnelles** importées à l'intérieur d'une fonction
+   (`pptx` pour le PowerPoint accessible, `lameenc` pour le MP3 du DAISY) sont
+   absentes de l'environnement : l'alerte est normale, et la fonction concernée
+   prévient proprement (« installe-le avec pip install … ») au lieu de planter.
+
+**Ce qu'il faut en faire** : fermer les onglets résiduels (Fichier → Fermer tous
+les éditeurs) ; le panneau se vide. Et juger la gravité avec les **vrais tests**
+(`python tests/test_coach_mannequin.py`, `python tests/test_coanimm_agentique.py`)
+et non avec la couleur d'un panneau. Le 08/12/2026 : 53 + 126 scénarios verts,
+`compileall` sans une seule erreur de syntaxe.
