@@ -1,6 +1,6 @@
 # Backlog NIMM 🥨
 
-_État au 06/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
+_État au 08/12/2026, en fin de session. Ici, ce qui **reste** à faire ; dans
 `ARCHITECTURE.md`, ce qui **est** (le journal). Une ligne = une chose, avec son
 pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 
@@ -94,6 +94,21 @@ pourquoi et la façon de vérifier. Rien n'est urgent sauf mention contraire._
 7. **Prénoms dans le dépôt — TRANCHÉ le 04/12/2026 : on garde les prénoms
    réels.** Nadia, Maya, Maïssane et Innès restent nommés dans `ARCHITECTURE.md`
    et dans les tests : Laurent n'y voit pas d'objection, donc rien à faire.
+8. **Géolocalisation « opportuniste » — chantier A décidé le 08/12/2026, pas
+   encore codé** (note complète : `docs/geolocalisation.md`, section « Où on
+   repart »). Pourquoi : NIMM ne joint la position que si une acquisition GPS
+   aboutit en moins de 3 s, sinon le message part sans rien et rien n'est
+   mémorisé ; et à Colmar la mémoire contient déjà la ville, donc aucun test
+   n'était discriminant. Décidé : cache local de la dernière position, envoi
+   jamais bloquant, rafraîchissement périodique tant que l'interface est active
+   (10 min, arrêt après 30 min sans interaction, jamais `watchPosition`),
+   bouton de rafraîchissement, badge visible avec l'âge de la mesure, arrondi
+   des coordonnées. **Aucune modification de `core/hub.py` prévue** : l'âge
+   voyage dans la chaîne `location`, donc pas de niveau 3. Vérifier, sans même
+   se déplacer : le message part instantanément, le badge affiche commune et
+   âge, la permission coupée n'empêche plus l'envoi, et `nimm.log` montre
+   `GET /api/geoloc/reverse` au rafraîchissement seulement. Test probant hors de
+   Colmar, au prochain déplacement.
 
 ---
 
