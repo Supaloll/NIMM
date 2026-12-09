@@ -16348,6 +16348,29 @@ function _liveNiveau() {
     return Math.sqrt(somme / buf.length);
 }
 
+// La fin de la dernière phrase COMPLÈTE dans un texte en cours d'écriture :
+// un signe de fin suivi d'un blanc, ou un retour à la ligne. Rend la position
+// juste après, ou -1. « 1.5 » ne coupe pas (pas de blanc après le point).
+function _liveDernierePhrase(t) {
+    let k = -1, m;
+    const re = /[.!?…](?=\s)|\n/g;
+    while ((m = re.exec(t))) k = m.index + 1;
+    return k;
+}
+
+// L'audio d'une phrase, avec la voix choisie pour NIMM. null si la synthèse
+// échoue : la phrase reste dans la transcription, on passe à la suivante.
+async function _liveChaineAudio(phrase, voix) {
+    try {
+        const r = await fetch('/api/tts/speak', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: phrase.slice(0, 4000), voice: voix })
+        });
+        if (!r.ok) return null;
+        return URL.createObjectURL(await r.blob());
+    } catch (e) { return null; }
+}
+
 async function _liveChaineTour() {
     if (!_liveActif || _liveMoteur !== 'chaine') return;
     const morceaux = [];
@@ -16404,57 +16427,144 @@ async function _liveChaineTour() {
     }
     _liveTranscrire('moi', texte);
 
-    let reponse = '';
+    // ── La réponse est DITE pendant qu'elle s'écrit ─────────────────────
+    //
+    // Avant : on attendait la réponse entière, puis on fabriquait l'audio de
+    // tout le texte d'un bloc, puis on jouait. Le blanc additionnait les
+    // trois attentes. Maintenant chaque phrase complète part à la synthèse
+    // dès qu'elle arrive, et la première se joue pendant que le modèle écrit
+    // encore la suite — même principe que le bouton 🔊 du chat.
+    //
+    // Les synthèses sont ENCHAÎNÉES (une à la fois, dans l'ordre) : le
+    // serveur ne fabrique jamais deux phrases en même temps, et la phrase
+    // suivante est prête pendant que la précédente se joue.
+    const voixLive = localStorage.getItem('nimm-voice') || '';
+    const fileParole = [];          // [{ audio: Promise<url|null> }]
+    let fluxFini = false, reveil = null, synthese = Promise.resolve(null);
+    let nbPhrases = 0;
+    const reveiller = () => { if (reveil) { const r = reveil; reveil = null; r(); } };
+    const ajouterPhrase = (phrase) => {
+        if (!_liveActif) return;   // raccroché : plus rien à dire
+        const p = synthese.then(() => _liveChaineAudio(phrase, voixLive));
+        synthese = p.catch(() => null);
+        fileParole.push({ audio: p });
+        nbPhrases++;
+        _liveTranscrire('nimm', (nbPhrases > 1 ? ' ' : '') + phrase);
+        reveiller();
+    };
+    const ajouterBloc = (bloc) => {
+        for (const phrase of _splitSentences(bloc)) ajouterPhrase(phrase);
+    };
+
+    const lecture = (async () => {
+        let i = 0, aCommence = false, voixEnPanne = false;
+        while (_liveActif) {
+            if (i >= fileParole.length) {
+                if (fluxFini) break;
+                await new Promise(r => { reveil = r; });
+                continue;
+            }
+            let url = null;
+            try { url = await fileParole[i++].audio; } catch (e) { url = null; }
+            if (!url) {
+                // La voix n'a pas pu fabriquer cette phrase (moteur pas encore
+                // chargé, service en ligne injoignable…). On le DIT, au lieu
+                // d'un silence qu'on ne sait pas interpréter ; la phrase reste
+                // lisible dans la transcription.
+                if (!voixEnPanne) {
+                    voixEnPanne = true;
+                    _liveEtat('Voix indisponible : la réponse est seulement écrite dans la transcription.');
+                }
+                continue;
+            }
+            if (!_liveActif) { URL.revokeObjectURL(url); break; }
+            if (!aCommence) {
+                aCommence = true;
+                _liveEtat('NIMM parle.');
+                _liveVisage('parle');
+            }
+            let coupe = false;
+            try {
+                _liveAudioTTS = new Audio(url);
+                _liveVisageCapterTTS(_liveAudioTTS);   // la bouche suit cette voix
+                await new Promise(res => {
+                    _liveAudioTTS.onended = res;
+                    // Une pause qui n'est pas la fin naturelle = NIMM a été
+                    // coupé (raccroché) : on ne joue pas la phrase suivante.
+                    _liveAudioTTS.onpause = () => { if (!_liveAudioTTS.ended) coupe = true; res(); };
+                    _liveAudioTTS.onerror = res;
+                    _liveAudioTTS.play().catch(res);
+                });
+            } catch (e) { /* la transcription reste lisible : on continue */ }
+            URL.revokeObjectURL(url);
+            if (coupe) break;
+        }
+        // Ce qui a été préparé mais pas joué : on libère.
+        for (; i < fileParole.length; i++) {
+            fileParole[i].audio.then(u => { if (u) URL.revokeObjectURL(u); }).catch(() => {});
+        }
+        return voixEnPanne;
+    })();
+
+    // Le flux du chat mêle le texte et des messages techniques ([META] pour
+    // l'humeur, [DONE] pour la fin, [TOOL_LOADING]…). Le chat écrit les trie ;
+    // ici aussi, sinon la voix les lit. Les retours à la ligne arrivent
+    // écrits « \n » : on les rend réels, ce qui sert aussi à couper les phrases.
+    let reponse = '', enAttente = '';
     try {
         const r = await fetch('/api/chat/stream', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: texte, thread_id: _liveFilEphemere })
+            body: JSON.stringify({ message: texte, thread_id: _liveFilEphemere, oral: true })
         });
         const lecteur = r.body.getReader();
         const dec = new TextDecoder();
-        let tampon = '';
-        while (true) {
+        let tampon = '', termine = false;
+        while (!termine) {
+            if (!_liveActif) { try { lecteur.cancel(); } catch (e) {} break; }
             const { done, value } = await lecteur.read();
             if (done) break;
             tampon += dec.decode(value, { stream: true });
             const lignes = tampon.split('\n');
             tampon = lignes.pop();
             for (const l of lignes) {
-                if (l.startsWith('data: ')) reponse += l.slice(6);
+                if (!l.startsWith('data: ')) continue;
+                const data = l.slice(6);
+                if (data === '[DONE]') { termine = true; break; }
+                if (/^\[[A-Z_]+\]/.test(data)) continue;   // [META], [TOOL_LOADING]…
+                const morceau = data.replace(/\\n/g, '\n');
+                reponse += morceau;
+                enAttente += morceau;
+                const k = _liveDernierePhrase(enAttente);
+                if (k > 0) {
+                    ajouterBloc(enAttente.slice(0, k));
+                    enAttente = enAttente.slice(k);
+                }
             }
         }
-    } catch (e) { reponse = 'Je n’ai pas pu répondre : ' + e.message; }
+    } catch (e) {
+        enAttente += (reponse ? ' ' : '') + 'Je n’ai pas pu répondre : ' + e.message;
+        reponse += ' ';
+    }
+    if (enAttente.trim()) ajouterBloc(enAttente);
+    fluxFini = true;
+    reveiller();
 
-    reponse = (reponse || '').trim();
-    if (!reponse) {
+    if (!nbPhrases) {
+        await lecture;
+        if (!_liveActif) return;
         _liveEtat('Pas de réponse. Reprends.');
         _liveVisage('erreur');
         _liveChaineTour();
         return;
     }
-    _liveTranscrire('nimm', reponse);
-
-    _liveEtat('NIMM parle — coupe-le quand tu veux.');
-    _liveVisage('parle');
-    try {
-        const rv = await fetch('/api/tts/speak', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: reponse.slice(0, 4000),
-                                   voice: localStorage.getItem('nimm-voice') || '' })
-        });
-        const blob = await rv.blob();
-        _liveAudioTTS = new Audio(URL.createObjectURL(blob));
-        _liveVisageCapterTTS(_liveAudioTTS);   // la bouche suit cette voix
-        await new Promise(res => {
-            _liveAudioTTS.onended = res;
-            _liveAudioTTS.onpause = res;     // coupé par la voix : on enchaîne
-            _liveAudioTTS.onerror = res;
-            _liveAudioTTS.play().catch(res);
-        });
-    } catch (e) { /* la transcription reste lisible : on continue */ }
+    const voixEnPanne = await lecture;
 
     if (_liveActif) {
-        _liveEtat('À toi de parler.');
+        // Si la voix a lâché, le message le garde : sinon « À toi de parler »
+        // l'effacerait aussitôt et on ne saurait pas pourquoi NIMM s'est tu.
+        _liveEtat(voixEnPanne
+            ? 'Voix indisponible (réponse écrite dans la transcription). À toi de parler.'
+            : 'À toi de parler.');
         _liveVisage('ecoute');
         _liveChaineTour();
     }

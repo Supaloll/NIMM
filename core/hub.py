@@ -5851,6 +5851,7 @@ async def process_message_stream(
     web_search: bool = False,
     location: str = '',
     vibe_docs: list = None,
+    oral: bool = False,
 ):
     """
     Version streaming de process_message.
@@ -6013,6 +6014,15 @@ async def process_message_stream(
     _perf("match_documents")
     system_prompt  = build_system_prompt(mask, memory_context, carnet_notes, presence_note, last_dominant, settings['user_name'], biblio_context, force_mem, recent_messages=recent_focus, location=location, session_bilans=session_bilans, doc_context=doc_context,
                                     doc_fil=_doc_fil, doc_fil_titre=_doc_fil_titre)
+    if oral:
+        # Conversation Live, moteur « chaine » : la réponse sera dite à voix
+        # haute. Les règles de parole passent EN DERNIER pour l'emporter sur
+        # la mise en forme du chat écrit.
+        try:
+            from modules.live import consigne_orale_chaine
+            system_prompt = (system_prompt or '') + "\n\n" + consigne_orale_chaine()
+        except Exception as e:
+            print(f"[HUB] Consigne orale indisponible ({e}) : réponse au format écrit.")
     _perf("system_prompt")
 
     # 4. Historique

@@ -192,6 +192,33 @@ def consigne_vocale(user_name='', memoire='', masque='', se_souvient=True):
     return "\n".join(bouts)
 
 
+def consigne_orale_chaine():
+    """Les règles de parole ajoutées au prompt du chat pour le moteur `chaine`.
+
+    Fonction PURE. Elle n'est PAS `consigne_vocale` : le moteur `chaine` passe
+    par le chat normal, qui fournit déjà le masque, le prénom et la mémoire.
+    On n'ajoute donc que la manière de parler, à la FIN du prompt, pour
+    qu'elle l'emporte sur les habitudes du chat écrit (listes, titres,
+    longues réponses).
+
+    Sans elle, le modèle rédige comme pour l'écran : trois paragraphes et une
+    liste, longs à générer, plus longs encore à écouter.
+    """
+    return "\n".join([
+        "MODE CONVERSATION PARLÉE (prioritaire sur toute consigne de mise en forme ci-dessus) :",
+        "Ta réponse sera lue à voix haute, en direct, par une voix de synthèse.",
+        "- Une à trois phrases courtes. Tu parles, tu ne rédiges pas.",
+        "- Aucune mise en forme : pas de listes, pas de titres, pas d'astérisques,"
+        " pas de numérotation, pas d'émojis, pas de lien. Tout sera prononcé tel quel.",
+        "- Commence directement par l'essentiel : ta première phrase est entendue"
+        " pendant que tu écris la suite.",
+        "- Si la réponse demande du détail, donne l'essentiel et propose de développer.",
+        "- Si tu n'as pas compris (la transcription peut contenir des erreurs"
+        " d'écoute), dis-le simplement et demande de répéter.",
+        "- Ne salue pas à chaque réponse : c'est une conversation qui continue.",
+    ])
+
+
 def construire_setup(modele=None, voix=None, consigne='', langue='fr-FR',
                      interruption=True, outils=None, sensibilite=None):
     """Le premier message du WebSocket — celui qui décide de tout le reste.

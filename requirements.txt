@@ -10,7 +10,8 @@ websockets>=12.0         # conversation Live : passerelle WebSocket vers
 cryptography>=42.0.0      # chiffrement des clés API au repos (Fernet)
 
 # ── LLM / ML ──
-openai-whisper
+faster-whisper>=1.1.0    # dictée vocale : même Whisper, plus rapide et plus léger (int8, processeur)
+openai-whisper           # repli si faster-whisper est absent
 numpy>=1.26.0
 sentence-transformers>=2.7.0
 

@@ -452,6 +452,9 @@ class ChatRequest(BaseModel):
     web_search: Optional[bool] = False
     location:   Optional[str] = None
     user_id:    Optional[str] = None
+    # Conversation Live, moteur « chaine » : la réponse sera DITE, pas lue.
+    # Le hub ajoute alors les règles de parole (court, sans mise en forme).
+    oral:       Optional[bool] = False
 
 class ThreadCreate(BaseModel):
     name:             str
@@ -578,6 +581,7 @@ async def chat_stream(req: ChatRequest):
             vibe_docs=req.vibe_docs,
             web_search=req.web_search or False,
             location=req.location or '',
+            oral=bool(req.oral),
         ),
         media_type="text/event-stream",
         headers={

@@ -5088,7 +5088,10 @@ def test_requirements_complet_et_sans_doublon():
                         obligatoires.setdefault(x, set()).add(
                             os.path.relpath(p, racine).replace('\\', '/'))
 
-    assert len(obligatoires) >= 8, \
+    # Plancher abaissé de 8 à 7 le 09/12/2026 : `whisper` n'est plus importé
+    # en tête de modules/stt.py (chargé à la demande, en repli de
+    # faster-whisper). Le plancher ne sert qu'à détecter un relevé cassé.
+    assert len(obligatoires) >= 7, \
         'relevé des imports obligatoires trop maigre (%d)' % len(obligatoires)
 
     manquants = sorted(
@@ -6667,6 +6670,137 @@ def test_db_jamais_lu_sans_import():
     ok('_db : jamais lu sans import local dans main.py, core/ et modules/')
 
 
+def test_live_chaine_parle_sans_fuite():
+    """Moteur « chaine » du Live : la voix ne lit que la réponse, courte, et
+    commence dès la première phrase.
+
+    Trois défauts constatés par Laurent le 09/12/2026, en essayant le moteur
+    lent avec DeepSeek : la voix lisait « [META]{…}[DONE] » et des « \\n »,
+    la réponse était rédigée comme pour l'écran (paragraphes, liste), et rien
+    ne sortait avant que TOUTE la réponse soit écrite puis synthétisée.
+    """
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    main = open(os.path.join(racine, 'main.py'), encoding='utf-8').read()
+    hub = open(os.path.join(racine, 'core', 'hub.py'), encoding='utf-8').read()
+    js = open(os.path.join(racine, 'frontend', 'app.js'), encoding='utf-8').read()
+    sys.path.insert(0, racine)
+    from modules import live as _live
+
+    # (1) La consigne orale existe, pure, et interdit la mise en forme.
+    c = _live.consigne_orale_chaine()
+    assert 'Aucune mise en forme' in c and 'phrases courtes' in c, \
+        'la consigne orale doit demander court et sans mise en forme'
+    # Gemini Live garde SA consigne : on n'y a pas touché.
+    assert 'Tu es NIMM. Ceci est une conversation PARLÉE' in _live.consigne_vocale()
+
+    # (2) Le chemin serveur : la requête porte `oral`, le hub l'ajoute EN
+    #     DERNIER au prompt (pour l'emporter sur la mise en forme du chat).
+    assert 'oral:       Optional[bool] = False' in main
+    assert 'oral=bool(req.oral)' in main
+    flux = hub[hub.index('async def process_message_stream'):]
+    assert 'oral: bool = False' in flux[:400]
+    assert 'consigne_orale_chaine()' in flux and 'if oral:' in flux
+
+    # (3) Le moteur lent trie le flux comme le chat écrit, et le dit au serveur.
+    tour = js[js.index('async function _liveChaineTour'):]
+    tour = tour[:tour.index('\nfunction ', 1) if '\nfunction ' in tour[1:] else len(tour)]
+    assert 'oral: true' in tour, 'le moteur lent doit demander une réponse orale'
+    assert "data === '[DONE]'" in tour, '[DONE] doit arrêter la lecture du flux'
+    assert '/^\\[[A-Z_]+\\]/.test(data)' in tour, \
+        '[META] et les autres marqueurs ne doivent pas atteindre la voix'
+    assert "replace(/\\\\n/g, '\\n')" in tour, 'les « \\n » écrits doivent devenir des retours à la ligne'
+
+    # (4) Phrase par phrase : la synthèse part pendant l'écriture, enchaînée.
+    assert '_liveDernierePhrase(enAttente)' in tour and 'ajouterBloc(' in tour
+    assert 'synthese.then(' in tour, 'les synthèses doivent être enchaînées, une à la fois'
+    assert "_liveAudioTTS.ended" in tour, 'un raccroché ne doit pas laisser jouer la suite'
+    assert 'Voix indisponible' in tour, 'une voix en panne doit se signaler, pas se taire'
+
+    # (5) La coupure de phrase, exécutée pour de vrai si node est là.
+    import shutil, subprocess
+    if shutil.which('node'):
+        f = js[js.index('function _liveDernierePhrase'):]
+        f = f[:f.index('\n}') + 2]
+        prog = f + r"""
+const cas = [
+  ['Bonjour', -1],
+  ['Salut Laurent ! Tu vas', 15],
+  ['Il faut 1.5 litre', -1],
+  ['Un. Deux. Trois', 9],
+  ['Ligne\nsuite', 6],
+];
+for (const [t, k] of cas) {
+  const r = _liveDernierePhrase(t);
+  if (r !== k) { console.log('ECHEC', JSON.stringify(t), r, k); process.exit(1); }
+}
+console.log('COUPURE_OK');
+"""
+        r = subprocess.run(['node', '-e', prog], capture_output=True, text=True, timeout=30)
+        assert 'COUPURE_OK' in r.stdout, 'coupure de phrase : ' + r.stdout + r.stderr
+    ok("Live chaîne : ni [META] ni [DONE] à voix haute, réponse courte, première phrase dite dès qu’elle arrive")
+
+
+def test_stt_faster_whisper_avec_repli():
+    """Dictée : faster-whisper d'abord, le Whisper d'origine en repli.
+
+    09/12/2026 : Whisper tournait sur le processeur (pas de CUDA chez Laurent)
+    avec 8 transcriptions comparées — lent pour la conversation Live, et
+    fragile au bruit de fond. faster-whisper en int8 sert les mêmes modèles,
+    plus vite et plus léger, avec un filtre de voix (VAD). Tant qu'il n'est
+    pas installé, rien ne doit casser : le Whisper d'origine prend le relais.
+    Le test remplace les deux moteurs par des doublures (aucun modèle chargé).
+    """
+    import types, importlib
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, racine)
+    sauve = {k: sys.modules.get(k) for k in ('faster_whisper', 'whisper')}
+    try:
+        class _Seg:
+            def __init__(self, t): self.text = t
+        class _FW:
+            vu = {}
+            def __init__(self, nom, device, compute_type):
+                _FW.vu = {'nom': nom, 'device': device, 'compute_type': compute_type}
+            def transcribe(self, path, **kw):
+                _FW.vu.update(kw)
+                return (_Seg(t) for t in [' Bonjour,', ' des œufs durs.']), None
+        fw = types.ModuleType('faster_whisper'); fw.WhisperModel = _FW
+        sys.modules['faster_whisper'] = fw
+        from modules import stt as _stt
+        importlib.reload(_stt)
+
+        m = _stt.STTModule(None); m.MODEL_SIZE = 'large'
+        r = m.transcribe_file('x.webm', 'contexte ' * 100)
+        assert r == {'status': 'ok', 'text': 'Bonjour, des œufs durs.'}, r
+        assert m.moteur == 'faster-whisper'
+        assert _FW.vu['nom'] == 'large-v3', '« large » doit viser la dernière version'
+        assert (_FW.vu['device'], _FW.vu['compute_type']) == ('cpu', 'int8')
+        assert _FW.vu['beam_size'] == 5 and _FW.vu['vad_filter'] is True
+        assert _FW.vu['language'] == 'fr' and len(_FW.vu['initial_prompt']) == 300
+
+        # faster-whisper absent : le Whisper d'origine répond, sans erreur.
+        sys.modules['faster_whisper'] = None
+        class _OW:
+            vu = {}
+            def transcribe(self, path, **kw):
+                _OW.vu = kw
+                return {'text': ' repli '}
+        ow = types.ModuleType('whisper'); ow.load_model = lambda n: _OW()
+        sys.modules['whisper'] = ow
+        m2 = _stt.STTModule(None)
+        r2 = m2.transcribe_file('x.webm')
+        assert r2 == {'status': 'ok', 'text': 'repli'}, r2
+        assert m2.moteur == 'openai-whisper' and _OW.vu['beam_size'] == 5
+        assert 'initial_prompt' not in _OW.vu
+    finally:
+        for k, v in sauve.items():
+            if v is None: sys.modules.pop(k, None)
+            else: sys.modules[k] = v
+    req = open(os.path.join(racine, 'requirements.txt'), encoding='utf-8').read()
+    assert 'faster-whisper' in req and 'openai-whisper' in req
+    ok("Dictée : faster-whisper (int8, filtre de voix, 5 candidats), Whisper d'origine en repli")
+
+
 def test_consentement_documents_cloud():
     """Option C (04/12/2026) : l'accord documents est donné une fois, puis retenu.
 
@@ -6784,6 +6918,8 @@ if __name__ == '__main__':
                test_ocr_deepseek_nettoie_et_garde_le_bon_mode,
                test_refus_fournisseur_pas_annonce_comme_illisible,
                test_db_jamais_lu_sans_import,
-               test_consentement_documents_cloud]:
+               test_consentement_documents_cloud,
+               test_live_chaine_parle_sans_fuite,
+               test_stt_faster_whisper_avec_repli]:
         fn()
     print(f"\nTOUS LES TESTS PASSENT ({len(PASSED)} scénarios).")
