@@ -14824,7 +14824,7 @@ init();
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     prompt: prompt,
-                    modele: document.getElementById('studio-image-modele')?.value || 'flash',
+                    modele: document.getElementById('studio-image-modele')?.value || 'banana3',
                     ratio: document.getElementById('studio-image-ratio')?.value || '1:1',
                     taille: document.getElementById('studio-image-taille')?.value || '1K',
                     decrire: !!document.getElementById('studio-image-decrire')?.checked,

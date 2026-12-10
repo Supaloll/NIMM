@@ -2502,12 +2502,30 @@ def test_imagerie_reglee():
     # déduits d'une phrase — voir le même piège attrapé côté Veo.
     ids = sorted(m['id'] for m in I.MODELES.values())
     assert ids == ['gemini-3-pro-image', 'gemini-3.1-flash-image',
-                   'gemini-3.1-flash-lite-image'], ids
+                   'gemini-3.1-flash-lite-image', 'gemini-nano-banana-3'], ids
     for nom, conf in I.MODELES.items():
         assert conf['tailles'], nom
         assert set(conf['tailles']) <= {'512', '1K', '2K', '4K'}, nom
     assert '512' not in I.MODELES['pro']['tailles'], \
         'le palier 512 est propre au modèle Flash'
+
+    # (5 ter) Nano Banana 3 (décembre 2026) : 1K, 2K, 4K — PAS 8K. Le palier 8K
+    # existe chez Google mais coûte 0,34 $ l'image (contre 0,0336 $ en 1K) : le
+    # mettre dans un sélecteur serait un piège de facture, pas un réglage.
+    assert I.MODELES['banana3']['id'] == 'gemini-nano-banana-3'
+    assert '8K' not in I.MODELES['banana3']['tailles'], \
+        'le 8K existe mais coûte dix fois le 1K : ne pas le proposer'
+    # Le PREMIER modèle de la liste est celui que le Studio coche par défaut :
+    # depuis le 10/12/2026 c'est Nano Banana 3, sur demande de Laurent. Un
+    # ajout ou un réordonnancement qui changerait ce défaut en silence doit
+    # faire échouer ce test, pas surprendre à la première image payée.
+    assert next(iter(I.MODELES)) == 'banana3', 'le défaut du Studio est Nano Banana 3'
+    assert I.generer.__defaults__[0] == 'banana3', \
+        'le défaut du module doit suivre la tête de liste, sinon un appel sans modèle retombe sur l’ancien'
+    # Repli de résolution : vers le BAS. Une valeur périmée (un « 512 » resté
+    # d'un ancien réglage) ne doit jamais se transformer en facture plus grosse.
+    assert "taille = '1K' if '1K' in conf['tailles']" in src, \
+        'une résolution impossible se replie vers la plus PETITE taille, pas la plus chère'
 
     # (6) L'image générée est DÉCRITE : sans alt, une image est un fichier muet
     assert '_vibe_describe_image' in mn and 'alt' in mn

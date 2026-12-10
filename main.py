@@ -8307,7 +8307,7 @@ async def retouche_analyser(req: RetoucheAnalyse):
 async def retouche_appliquer(
     file:     UploadFile = File(...),
     consigne: str = Form(""),
-    modele:   str = Form("flash"),
+    modele:   str = Form("banana3"),
     decrire:  str = Form("true"),
 ):
     """Applique la consigne à l'image envoyée.
@@ -8388,7 +8388,7 @@ async def retouche_appliquer(
 
     from modules import imagerie as _img
     resultat = await _img.generer(
-        prompt=consigne, modele=modele or 'flash', api_keys=_keys,
+        prompt=consigne, modele=modele or 'banana3', api_keys=_keys,
         images_ref=[{'b64': _base64.b64encode(octets).decode('ascii'),
                      'mime': file.content_type or 'image/png'}])
     if resultat.get('erreur'):
@@ -8464,7 +8464,7 @@ def _fiche_lire(dossier: str, nom: str) -> dict:
 
 class ImagerieRequest(BaseModel):
     prompt: str
-    modele: Optional[str] = 'flash'
+    modele: Optional[str] = 'banana3'
     ratio:  Optional[str] = '1:1'
     taille: Optional[str] = '1K'
     thread_id: Optional[str] = ''
@@ -8489,7 +8489,7 @@ async def imagerie_generer(req: ImagerieRequest):
     from modules.imagerie import generer, extension_pour
     from core.database import get_api_keys_effectives, save_image
     api_keys = get_api_keys_effectives()
-    res = await generer((req.prompt or "").strip(), req.modele or 'flash',
+    res = await generer((req.prompt or "").strip(), req.modele or 'banana3',
                         req.ratio or '1:1', req.taille or '1K', api_keys,
                         images_ref=req.images_ref or [])
     if res.get('erreur'):

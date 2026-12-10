@@ -26,11 +26,29 @@ _BASE = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 _DELAI = 180.0
 
 MODELES = {
+    # Le PREMIER de cette liste est le modèle que le Studio coche par défaut
+    # (`_stRemplir` sélectionne la première option du select). Nano Banana 3 est
+    # passé en tête le 10/12/2026, sur demande de Laurent : plus récent, meilleur
+    # sur le texte, et moitié moins cher que Nano Banana 2 à résolution égale.
+    'banana3': {
+        'id': 'gemini-nano-banana-3',
+        'libelle': 'Nano Banana 3 — par défaut, le plus récent',
+        'description': ("Le modèle par défaut : plus juste sur le texte et les "
+                        "détails, et moitié moins cher que Nano Banana 2 à "
+                        "résolution égale (grille Google de décembre 2026)."),
+        # Le palier 8K existe chez Google mais coûte 0,34 $ l'image : le proposer
+        # dans un sélecteur qu'on ouvre pour une vignette serait un piège.
+        'tailles': ('1K', '2K', '4K'),
+    },
+    # Libellés alignés le 10/12/2026 sur les noms que Google emploie réellement
+    # (displayName renvoyé par /v1beta/models) : « Flash » et « Lite » ne
+    # voulaient plus rien dire à côté des générations 2 et 3.
     'flash': {
         'id': 'gemini-3.1-flash-image',
-        'libelle': 'Nano Banana (Flash) — rapide',
-        'description': ("Le modèle de tous les jours. Rapide, jusqu'à 4K, "
-                        "recherche Google possible pour coller au réel."),
+        'libelle': 'Nano Banana 2 — rapide (ancien défaut)',
+        'description': ("L'ancien modèle de tous les jours, gardé pour comparer : "
+                        "rapide, jusqu'à 4K, et le seul à proposer le petit format "
+                        "0.5K. Plus cher que Nano Banana 3 à résolution égale."),
         # '512' et non '0.5K' : c'est la valeur que l'API Interactions accepte
         # réellement pour ce palier (02/09/2026 — erreur 400 sur
         # response_format.image_size, valeurs supportées listées par Gemini).
@@ -38,15 +56,17 @@ MODELES = {
     },
     'pro': {
         'id': 'gemini-3-pro-image',
-        'libelle': 'Nano Banana Pro — qualité',
+        'libelle': 'Nano Banana Pro — qualité maximale',
         'description': ("Plus lent et plus cher, pensé pour un rendu "
                         "professionnel et les compositions difficiles."),
         'tailles': ('1K', '2K', '4K'),
     },
     'lite': {
         'id': 'gemini-3.1-flash-lite-image',
-        'libelle': 'Nano Banana Lite — économique',
-        'description': "Le moins coûteux, uniquement en 1K.",
+        'libelle': 'Nano Banana 2 Lite — économique',
+        'description': ("Le plus économique et le plus rapide, uniquement en 1K. "
+                        "Pas pensé pour plusieurs images de référence ni pour "
+                        "retenir la suite d'une conversation."),
         'tailles': ('1K',),
     },
 }
@@ -141,7 +161,7 @@ def _extraire(data):
     return images, '\n\n'.join(textes).strip()
 
 
-async def generer(prompt, modele='flash', ratio='1:1', taille='1K',
+async def generer(prompt, modele='banana3', ratio='1:1', taille='1K',
                   api_keys=None, images_ref=None):
     """Génère une image. Rend un dict — jamais d'exception vers l'appelant.
 
@@ -165,7 +185,12 @@ async def generer(prompt, modele='flash', ratio='1:1', taille='1K',
     if taille not in conf['tailles']:
         # On corrige plutôt que de refuser, mais la réponse porte la taille RÉELLE :
         # promettre du 4K et rendre du 1K sans le dire serait pire qu'un refus.
-        taille = conf['tailles'][-1]
+        # On replie vers le BAS (1K quand le modèle le propose) et non vers la
+        # dernière taille : replier vers le haut transformait un réglage périmé
+        # en facture — un « 512 » resté d'un ancien choix serait devenu du 4K, et
+        # du 8K (0,34 $) sur un modèle qui le propose. Mesure : la grille Google
+        # de décembre 2026 va de 0,0336 $ (1K) à 0,3402 $ (8K) pour le même prompt.
+        taille = '1K' if '1K' in conf['tailles'] else conf['tailles'][0]
 
     entree = [{'type': 'text', 'text': prompt}]
     for img in (images_ref or [])[:10]:

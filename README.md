@@ -196,7 +196,7 @@ Elle est **chiffrée au repos** sur ta machine (jamais stockée en clair). C'est
 | OpenRouter | ☁️ Cloud | ✅ | Accès à des dizaines de modèles |
 | Groq | ☁️ Cloud | — | Réponse quasi instantanée sur modèles ouverts (Llama, Qwen). Le délai avant le premier mot compte double quand la réponse est écoutée : à réserver aux tâches de fond via le routage par tâche |
 | Cerebras | ☁️ Cloud | — | Le plus rapide du marché, mêmes modèles ouverts. Un million de jetons par jour offerts |
-| Google Gemini | ☁️ Cloud | ✅ | Recommandé — image réglable (Nano Banana : format, résolution, modèle) ; la même clé ouvre Lyria (musique) et Veo (vidéo) |
+| Google Gemini | ☁️ Cloud | ✅ | Recommandé — image réglable (Nano Banana 3 par défaut : format, résolution, modèle) ; la même clé ouvre Lyria (musique) et Veo (vidéo) |
 | Ollama | 🏠 Local | — | Gratuit, nécessite un PC puissant |
 
 ---
