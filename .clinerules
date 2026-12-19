@@ -222,6 +222,28 @@ d'agir :
   - `main.py` et le frontend sont volumineux : préférer les lectures ciblées par
     plage de lignes aux lectures complètes.
 
+## Accès GitHub (API) — la méthode, jamais le secret
+
+- Le dépôt est **public** : `github.com/Supaloll/NIMM`, et ce fichier `.clinerules`
+  est publié dedans (suivi par git). **On n'écrit JAMAIS un jeton, une clé ou un
+  mot de passe dans un fichier du dépôt** (ni ici, ni dans un script, ni dans un
+  `.md`) : ce serait une fuite publique. On cite la méthode, jamais le secret.
+- Un jeton GitHub du compte `Supaloll` est déjà enregistré sur la machine : c'est
+  lui qui fait marcher `git push` sans mot de passe (Windows Credential Manager).
+  Pour un appel à l'API GitHub, le retrouver **sans le stocker** :
+  `git credential fill` (entrée `protocol=https` puis `host=github.com`, terminée
+  par une ligne vide) le rend dans le champ `password` ; en-tête d'appel
+  `Authorization: Bearer <jeton>`. **Ne jamais l'afficher** (ni `print`, ni journal,
+  ni message d'erreur).
+- Vérifié le 19/12/2026 : jeton personnel classique (`ghp_…`), portée **`repo`** —
+  lectures et écritures sur **tous** les dépôts de `Supaloll`, publics et privés :
+  code (`git push`), issues, pull requests, commentaires, releases, webhooks de
+  dépôt. Il n'a ni `workflow`, ni `delete_repo`, ni accès au profil. Utilisé ce
+  jour-là pour commenter la PR #3.
+- Lire (issues, PR, fichiers, commentaires) est libre. Toute action qui **modifie**
+  GitHub (commenter, fusionner, fermer, pousser) est publique et signée
+  `Supaloll` → validation explicite de Laurent d'abord (niveau 3, comme `git push`).
+
 ## Scripts Python — exécution
 
 - Toujours exécuter les scripts Python avec : `python script.py 2>&1`.
