@@ -16929,7 +16929,7 @@ document.addEventListener('keydown', (e) => {
 
 (function () {
     let _retoucheOptions = null;
-    let _retoucheResultat = null;   // {b64, mime} — pour repartir du résultat
+    let _retoucheResultat = null;   // {b64, mime} — pour repartir du résultat (le fichier, lui, est rangé dans la galerie)
 
     const $ = (id) => document.getElementById(id);
 
@@ -16965,6 +16965,16 @@ document.addEventListener('keydown', (e) => {
             // de l'alternative honnête : une description absente s'annonce.
             lignes.push('');
             lignes.push('Aucune description disponible pour cette image.');
+        }
+        // Où l'image est rangée : sans cette ligne, le résultat d'une retouche
+        // était perdu (signalé le 19/12/2026) — il ne vivait que dans la page.
+        if (d.galerie && d.galerie.fichier) {
+            lignes.push('');
+            lignes.push('Gardée dans la galerie : ' + d.galerie.fichier);
+        } else if (d.image) {
+            lignes.push('');
+            lignes.push('Non gardée dans la galerie (l’enregistrement a échoué) : '
+                + 'utilise « Télécharger l’image obtenue ».');
         }
         const zone = $('studio-retouche-compte-rendu');
         if (zone) zone.value = lignes.join('\n');
@@ -17030,9 +17040,15 @@ document.addEventListener('keydown', (e) => {
             _retoucheResultat = { b64: d.image, mime: d.mime || 'image/png' };
             _retoucheDepartVider();   // le départ est désormais le résultat (bouton « Repartir de ce résultat »)
             _retoucheCompteRendu(d);
-            _retoucheEtat(d.voie === 'local'
+            const _enGalerie = !!(d.galerie && d.galerie.fichier);
+            _retoucheEtat((d.voie === 'local'
                 ? 'Fait, au pixel près. Le compte rendu est ci-dessous.'
-                : 'Fait par le modèle. Le compte rendu est ci-dessous.');
+                : 'Fait par le modèle. Le compte rendu est ci-dessous.')
+                + (_enGalerie
+                    ? ' Image gardée dans la galerie : ' + d.galerie.fichier + '.'
+                    : ''));
+            // L'image est rangée : la grille du panneau doit la montrer tout de suite.
+            if (_enGalerie && typeof _galerieLoad === 'function') _galerieLoad();
 
             const out = $('studio-retouche-out');
             if (out) {

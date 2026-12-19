@@ -8303,6 +8303,46 @@ async def retouche_analyser(req: RetoucheAnalyse):
             'operations': [o.get('op') for o in a['operations']]}
 
 
+def _retouche_galerie(octets, mime, consigne, description, voie, modele=''):
+    """Range le résultat d'une retouche dans la galerie — comme « Créer une image ».
+
+    POURQUOI (décision de Laurent, 19/12/2026)
+    Le résultat d'une retouche ne vivait que dans la page : perdu au rechargement,
+    écrasé par la retouche suivante, et le lien « Télécharger l'image obtenue »
+    (une adresse « data: ») ne fait rien sur l'iPhone de Nadia. Chaque résultat —
+    étapes intermédiaires comprises — part donc dans data/images avec sa fiche et
+    sa ligne en base, comme une image créée.
+
+    L'alt de la fiche est la description de l'image OBTENUE (jamais la consigne) ;
+    quand elle manque, la fiche reste sans alt et la galerie le dit elle-même.
+
+    Une erreur d'écriture ne prive JAMAIS l'utilisateur du résultat : elle est
+    journalisée et la réponse continue, sans la galerie (dict vide).
+    """
+    try:
+        from modules.imagerie import extension_pour
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S_%f')[:20]
+        nom = f"nimm_{ts}.{extension_pour(mime)}"
+        with open(os.path.join(_IMAGES_DIR, nom), 'wb') as f:
+            f.write(octets)
+        fiche = {
+            'fichier': nom, 'prompt': consigne, 'alt': description or '',
+            'modele': 'local' if voie == 'local' else (modele or 'modele'),
+            'origine': 'retouche', 'voie': voie or '',
+            'cree_le': datetime.now().isoformat(timespec='seconds'),
+        }
+        _fiche_ecrire(_IMAGES_DIR, nom, fiche)
+        try:
+            fiche['id'] = save_image(nom, consigne, '')
+        except Exception as e:
+            print(f"[RETOUCHE] Galerie (base) non mise à jour : {e}")
+        fiche['url'] = f"/api/images/file/{nom}"
+        return fiche
+    except Exception as e:
+        print(f"[RETOUCHE] Enregistrement galerie impossible : {e}")
+        return {}
+
+
 @app.post("/api/retouche/appliquer")
 async def retouche_appliquer(
     file:     UploadFile = File(...),
@@ -8366,11 +8406,14 @@ async def retouche_appliquer(
             _ret.appliquer, octets, analyse['operations'])
         if err:
             return {"erreur": err, "voie": "local", "raison": analyse['raison']}
+        _desc = await _decrire(res, mime)
+        _gal = _retouche_galerie(res, mime, consigne, _desc, 'local')
         return {
             "voie": "local", "raison": analyse['raison'], "journal": journal,
             "image": _base64.b64encode(res).decode('ascii'), "mime": mime,
             "operations": " ; ".join(journal),
-            "description": await _decrire(res, mime),
+            "description": _desc,
+            "galerie": _gal,
         }
 
     # ── Voie inventive : le modèle redessine ──
@@ -8405,19 +8448,24 @@ async def retouche_appliquer(
         _octets_res = _base64.b64decode(images[0].get('b64') or '')
     except Exception:
         _octets_res = b''
+    _mime_res = images[0].get('mime') or 'image/png'
+    _desc = await _decrire(_octets_res, _mime_res)
+    _gal = _retouche_galerie(_octets_res, _mime_res, consigne, _desc, 'modele',
+                             resultat.get('modele', ''))
 
     return {
         "voie": "modele", "raison": analyse['raison'],
         "journal": ["image redessinée par %s en %.1f s"
                     % (resultat.get('modele', 'le modèle'),
                        resultat.get('secondes', 0))],
-        "image": images[0].get('b64', ''), "mime": images[0].get('mime', 'image/png'),
+        "image": images[0].get('b64', ''), "mime": _mime_res,
         # Le texte rendu par le modèle n'est PAS une description de l'image :
         # c'est son commentaire sur ce qu'il a fait. Ne pas les confondre — la
         # description est demandée séparément, à un modèle de vision.
         "commentaire": (resultat.get('texte') or '').strip(),
         "operations": "",
-        "description": await _decrire(_octets_res, images[0].get('mime') or 'image/png'),
+        "description": _desc,
+        "galerie": _gal,
     }
 
 

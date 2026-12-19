@@ -4442,6 +4442,90 @@ def test_retouche_cablee_et_honnete():
 
 
 
+def test_retouche_garde_dans_la_galerie():
+    """Le résultat d'une retouche est rangé dans la galerie — il était perdu.
+
+    Signalement de Laurent le 19/12/2026 : Nadia retouche une photo en plusieurs
+    fois depuis son iPhone, appuie sur le bouton, et l'image est introuvable.
+    Vérifié : la route ne gardait RIEN (le résultat ne vivait que dans la page,
+    chaque « Appliquer » écrasait le précédent) et le lien « Télécharger » est
+    une adresse « data: » que l'iPhone ignore. Décision de Laurent, option B :
+    chaque résultat part dans la galerie, comme « Créer une image ».
+
+    Le helper est exécuté POUR DE VRAI (extrait de main.py par AST, comme le
+    test du cache-busting) : une copie recopiée ici resterait verte le jour où
+    la vraie change.
+    """
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    mn = open(os.path.join(racine, 'main.py'), encoding='utf-8').read()
+    js = open(os.path.join(racine, 'frontend', 'app.js'), encoding='utf-8').read()
+
+    # (1) Les DEUX voies rangent leur résultat : la locale ET celle du modèle.
+    route = mn[mn.index('async def retouche_appliquer'):]
+    route = route[:route.index(chr(10) + '@app') if chr(10) + '@app' in route else len(route)]
+    assert route.count('_retouche_galerie(') >= 2, \
+        'les deux voies doivent ranger le résultat (locale et modèle)'
+    assert '"galerie": _gal' in route, 'la réponse doit dire où l’image est rangée'
+
+    # (2) La description passée à la fiche est celle de l'image OBTENUE : la
+    #     consigne ne doit jamais servir d'alt.
+    assert "_retouche_galerie(res, mime, consigne, _desc, 'local')" in route
+    assert "_retouche_galerie(_octets_res, _mime_res, consigne, _desc, 'modele'," in route
+
+    # (3) Le helper, exécuté pour de vrai sur un dossier temporaire.
+    arbre = ast.parse(mn)
+    noeud = next((n for n in arbre.body
+                  if isinstance(n, ast.FunctionDef)
+                  and n.name == '_retouche_galerie'), None)
+    assert noeud, 'main.py ne range plus les retouches dans la galerie'
+    import datetime as _dt
+    tmp = tempfile.mkdtemp(prefix='nimm_retouche_galerie_')
+    fiches = []
+    enregistrees = []
+
+    def _fiche_ecrire(dossier, nom, fiche):
+        fiches.append((dossier, nom, dict(fiche)))
+        with open(os.path.join(dossier, nom + '.json'), 'w', encoding='utf-8') as f:
+            json.dump(fiche, f, ensure_ascii=False)
+
+    espace = {
+        'os': os, 'datetime': _dt.datetime, '_IMAGES_DIR': tmp,
+        '_fiche_ecrire': _fiche_ecrire,
+        'save_image': lambda nom, prompt='', thread_id='': (
+            enregistrees.append((nom, prompt)) or 7),
+    }
+    exec(compile(ast.get_source_segment(mn, noeud), 'main.py', 'exec'), espace)
+    ranger = espace['_retouche_galerie']
+
+    octets = b'PNG de test, octets quelconques'
+    fiche = ranger(octets, 'image/png', 'recadre au format carré',
+                   'Photo recadrée au format carré, un chat au centre.', 'local')
+    assert fiche.get('fichier', '').endswith('.png'), fiche
+    assert os.path.isfile(os.path.join(tmp, fiche['fichier'])), 'fichier absent du disque'
+    assert fiche.get('alt', '').startswith('Photo recadrée'), \
+        'l’alt doit être la description de l’image obtenue'
+    assert fiche.get('prompt') == 'recadre au format carré'
+    assert fiche.get('origine') == 'retouche'
+    assert fiche.get('modele') == 'local'
+    assert fiche.get('id') == 7 and enregistrees, 'la ligne en base manque'
+    assert fiche.get('url', '').startswith('/api/images/file/')
+    lue = open(os.path.join(tmp, fiche['fichier'] + '.json'), encoding='utf-8').read()
+    assert json.loads(lue).get('alt') == fiche['alt'], 'la fiche écrite est incohérente'
+
+    # (4) Une erreur d'écriture ne prive JAMAIS du résultat : dict vide, pas d'exception.
+    espace['_IMAGES_DIR'] = os.path.join(tmp, 'dossier_absent', 'encore_absent')
+    vide = ranger(octets, 'image/png', 'consigne', 'desc', 'local')
+    assert vide == {}, 'un échec de rangement ne doit pas lever'
+
+    # (5) L'interface DIT où l'image est allée — et le dit si ça a échoué.
+    assert 'Gardée dans la galerie : ' in js
+    assert 'Non gardée dans la galerie' in js
+    bloc = js[js.index('async function _retoucheAppliquer'):]
+    bloc = bloc[:bloc.index('function _retoucheDepartVider')]
+    assert '_galerieLoad()' in bloc, 'la grille ne montre pas la nouvelle image'
+    ok('retouche : chaque résultat est rangé dans la galerie, et l’échec est dit')
+
+
 def test_focus_suit_l_ouverture():
     """Ouvrir un panneau doit y emmener le focus. Au clic comme au clavier.
 
@@ -6910,6 +6994,7 @@ if __name__ == '__main__':
                test_outils_en_live_cables, test_live_anti_echo, test_live_visage,
                test_retouche_aiguillage, test_retouche_operations_locales,
                test_retouche_cablee_et_honnete,
+               test_retouche_garde_dans_la_galerie,
                test_focus_suit_l_ouverture,
                test_retouche_atteignable_depuis_la_galerie,
                test_cles_api_toutes_enregistrables,
