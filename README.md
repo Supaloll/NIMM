@@ -215,7 +215,7 @@ Elle est **chiffrée au repos** sur ta machine (jamais stockée en clair). C'est
 
 ## 🧯 Arrêter NIMM et dépannage (macOS / Linux)
 
-- **Arrêter NIMM** — ferme simplement l'onglet : le serveur s'arrête tout seul une quinzaine de secondes plus tard. C'est aussi pourquoi NIMM s'arrête si aucun navigateur ne reste ouvert sur sa page.
+- **Arrêter NIMM** — fermer l'onglet ne suffit pas : le serveur reste actif en arrière-plan. Au lancement, le terminal affiche son numéro de processus (`[NIMM] PID : 12345`) : `kill 12345` l'arrête. Sans ce numéro, `pkill -f "uvicorn main:app"` l'arrête aussi.
 - **Le navigateur ne s'ouvre pas** — ouvre toi-même l'adresse [http://127.0.0.1:8080](http://127.0.0.1:8080).
 - **NIMM ne démarre pas** — le détail de l'erreur est écrit dans le fichier `nimm.log`, dans le dossier NIMM.
 - **Le port 8080 est déjà pris** par un autre logiciel — lance NIMM sur un autre port : `NIMM_PORT=8090 bash LANCER_NIMM.sh`.
@@ -299,7 +299,7 @@ L'ensemble de l'interface est balisé avec les attributs ARIA appropriés :
 - **Une installation par personne** — chaque utilisateur installe sa propre copie
 - **Tes données restent chez toi** — seuls les messages sont envoyés au LLM choisi
 - **Clés API chiffrées au repos** — chiffrées (Fernet) dans la base locale, déchiffrées seulement à l'usage
-- NIMM s'arrête automatiquement quand tu fermes l'onglet navigateur
+- Fermer l'onglet navigateur **n'arrête pas** NIMM : le serveur reste actif en arrière-plan (voir « Arrêter NIMM et dépannage (macOS / Linux) »)
 
 ---
 
