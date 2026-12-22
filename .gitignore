@@ -393,3 +393,7 @@ tests/results/retenue_*.txt
 
 # Modes d'emploi archivés (PDF des appareils de la maison) — jamais publiés
 data/appareils/
+
+# Exports de souvenirs (faits de vie, destinés à être collés ailleurs) :
+# données personnelles, jamais versionnées ni poussées sur GitHub
+/data/exports/
