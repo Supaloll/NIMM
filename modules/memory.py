@@ -1179,6 +1179,10 @@ def _save_symmetric(record: dict, existing: list):
         'registre':        record.get('registre', 'neutre'),
     }
     if not _find_duplicate(sym, existing):
+        if est_oublie(sym):
+            print(f"[MEMORY] 🚫 Symétrique oubliée : {sym['sujet']} / "
+                  f"{sym['predicat']} = {sym['objet']}")
+            return
         save_memory(sym)
         existing.append(sym)
         print(f"[MEMORY] 🔁 Symétrique : {sym['sujet']} / {sym['predicat']} = {sym['objet']}")
@@ -1326,6 +1330,77 @@ def unlock_memory(key: str):
         print(f"[MEMORY] 🔓 Déverrouillé : {key}")
 
 
+# ══════════════════════════════════════════
+# OUBLI — un souvenir supprimé à la main ne revient pas
+# ══════════════════════════════════════════
+# Pourquoi (22/12/2026) : le worker mémoire relit les 80 derniers messages
+# d'un fil à chaque nouveau message. Un fait supprimé à la main — par exemple
+# une parenté inventée par une extraction — pouvait donc être réappris depuis
+# un vieux message, et le souvenir semblait « revenir » tout seul.
+# La liste d'oubli garde la trace des triplets supprimés (réglage
+# `memory_oublis`, même mécanique que `memory_locks`) et save_inline_memory
+# refuse de les recréer. Supprimer un lien met aussi sa réciproque en oubli :
+# pas de demi-couple qui repousse l'autre sens.
+
+def _cle_oubli(sujet: str, predicat: str, objet: str) -> str:
+    """Clé normalisée d'un triplet : 'sujet|predicat|objet' en minuscules."""
+    return '%s|%s|%s' % (_normalize(sujet or ''), _normalize(predicat or ''),
+                         _normalize(objet or ''))
+
+
+def get_oublis() -> set:
+    from core.database import get_setting
+    raw = get_setting('memory_oublis', '[]')
+    try:
+        return set(json.loads(raw))
+    except Exception:
+        return set()
+
+
+def _set_oublis(oublis: set):
+    from core.database import set_setting
+    set_setting('memory_oublis', json.dumps(sorted(oublis)))
+
+
+def est_oublie(record: dict) -> bool:
+    """True si ce triplet a été supprimé à la main et ne doit pas revenir."""
+    return _cle_oubli(record.get('sujet'), record.get('predicat'),
+                      record.get('objet')) in get_oublis()
+
+
+def oublier_triplet(sujet: str, predicat: str, objet: str) -> list:
+    """Inscrit un triplet supprimé à la main dans la liste d'oubli, avec sa
+    réciproque quand le prédicat est symétrique. Rend les clés ajoutées."""
+    sujet = (sujet or '').strip()
+    predicat = (predicat or '').strip()
+    objet = (objet or '').strip()
+    if not sujet or not predicat or not objet:
+        return []
+    oublis = get_oublis()
+    ajoutes = [_cle_oubli(sujet, predicat, objet)]
+    inverse = PREDICATS_INVERSES.get(predicat)
+    if inverse:
+        inverse = normalize_predicat(inverse) or inverse
+        ajoutes.append(_cle_oubli(objet, inverse, sujet))
+    nouveaux = [c for c in ajoutes if c not in oublis]
+    if nouveaux:
+        _set_oublis(oublis | set(nouveaux))
+        print(f"[MEMORY] 🚫 Oubli inscrit : {', '.join(nouveaux)}")
+    return nouveaux
+
+
+def lever_oubli(cle: str) -> bool:
+    """Retire une clé de la liste d'oubli (un fait peut redevenir vrai).
+    Rend True si elle y était."""
+    oublis = get_oublis()
+    if cle not in oublis:
+        return False
+    oublis.discard(cle)
+    _set_oublis(oublis)
+    print(f"[MEMORY] ♻️ Oubli levé : {cle}")
+    return True
+
+
 def save_inline_memory(record: dict, user_msg: str = '', existing: list = None):
     """
     Sauvegarde un souvenir issu du path inline (%%MEM%%).
@@ -1378,6 +1453,13 @@ def save_inline_memory(record: dict, user_msg: str = '', existing: list = None):
     record['categorie'] = domaine_de(record['predicat']) or _infer_categorie(record['predicat'])
     # Garantie registre — valeur par défaut si absent (anciens chemins, %%MEM%% legacy)
     record.setdefault('registre', 'neutre')
+    # Fait supprimé à la main : on refuse de le réapprendre (liste d'oubli).
+    # Sans ce garde-fou, le worker relisant les 80 derniers messages d'un fil
+    # pouvait recréer un souvenir effacé depuis une vieille conversation.
+    if est_oublie(record):
+        print(f"[MEMORY] 🚫 Oublié (supprimé à la main) : {record.get('sujet')} / "
+              f"{record['predicat']} = {record.get('objet')}")
+        return
     duplicate = _find_duplicate(record, existing)
 
     if duplicate:
@@ -1871,6 +1953,9 @@ def run_inference_engine(user_id: str = None):
                 'contexte':        '',
                 'registre':        'neutre',
             }
+            if est_oublie(rec):
+                print(f"[INFERENCE] 🚫 Oublié (supprimé à la main) : {sujet} / {predicat} → {objet}")
+                return
             save_memory(rec)
             idx.setdefault((_normalize(sujet), predicat), []).append(objet)
             existing.append(rec)

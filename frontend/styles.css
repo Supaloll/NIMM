@@ -1809,6 +1809,12 @@ body {
 
 .memory-row:hover .memory-row-actions { opacity: 1; }
 
+/* Sans souris (téléphone, tablette), il n'y a pas de survol : les boutons
+   🔒 ✏️ 🗑️ restaient invisibles, donc la suppression impossible. */
+@media (hover: none), (pointer: coarse) {
+    .memory-row-actions { opacity: 1; }
+}
+
 .memory-row-actions button {
     background: none;
     border: none;

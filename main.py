@@ -1143,6 +1143,15 @@ async def clean_memory():
 
 @app.delete("/api/memory/{key}")
 async def remove_memory(key: str):
+    """Supprime un souvenir. Le triplet entre dans la liste d'oubli : le worker
+    mémoire (qui relit les 80 derniers messages d'un fil) ne le réapprend plus
+    depuis une vieille conversation, et sa réciproque est oubliée avec lui."""
+    from modules.memory import oublier_triplet
+    for m in (get_all_memory() or []):
+        if m.get('key') == key:
+            oublier_triplet(m.get('sujet', ''), m.get('predicat', ''),
+                            m.get('objet', '') or m.get('valeur', ''))
+            break
     delete_memory(key)
     return {"status": "ok"}
 

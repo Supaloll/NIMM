@@ -8962,7 +8962,20 @@ async function deleteMemory(key) {
     if (!ok) return;
     const modalBox = document.querySelector('#memory-modal .modal-box');
     const scrollTop = modalBox ? modalBox.scrollTop : 0;
-    await fetch(`/api/memory/${key}`, { method: 'DELETE' });
+    let res;
+    try {
+        res = await fetch(`/api/memory/${key}`, { method: 'DELETE' });
+    } catch (e) {
+        _nimm_toast && _nimm_toast('Suppression impossible : NIMM ne répond pas.', 'error');
+        return;
+    }
+    if (!res.ok) {
+        // La ligne ne disparaît de l'écran QUE si le serveur a confirmé.
+        // Avant, un échec passait inaperçu : la ligne s'effaçait à l'écran
+        // puis revenait au rechargement, comme un souvenir qui « revient ».
+        _nimm_toast && _nimm_toast('Suppression refusée par NIMM — le souvenir est toujours là.', 'error');
+        return;
+    }
     _allMemory = _allMemory.filter(m => m.key !== key);
     renderMemory(_allMemory);
     if (modalBox) modalBox.scrollTop = scrollTop;
