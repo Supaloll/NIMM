@@ -217,6 +217,8 @@ def op_make_dir(path, allowed_dirs):
 
 def op_rename(path, new_name, allowed_dirs):
     p = os.path.abspath(os.path.expanduser((path or '').strip()))
+    if _est_secret_nimm(p):
+        return '[Erreur] Fichier protégé de NIMM : il ne peut être ni lu, ni déplacé, ni supprimé.'
     nn = (new_name or '').strip()
     if not nn or (os.sep in nn) or (os.altsep and os.altsep in nn):
         return _err("le nouveau nom doit être un simple nom, sans chemin ni séparateur.")
@@ -236,6 +238,8 @@ def op_rename(path, new_name, allowed_dirs):
 
 def op_move(source, destination_folder, allowed_dirs):
     src = os.path.abspath(os.path.expanduser((source or '').strip()))
+    if _est_secret_nimm(src):
+        return '[Erreur] Fichier protégé de NIMM : il ne peut être ni lu, ni déplacé, ni supprimé.'
     dst_dir = os.path.abspath(os.path.expanduser((destination_folder or '').strip()))
     if not os.path.exists(src):
         return f"[Erreur] Source introuvable : {src}"
@@ -256,6 +260,8 @@ def op_move(source, destination_folder, allowed_dirs):
 
 def op_delete(path, allowed_dirs):
     p = os.path.abspath(os.path.expanduser((path or '').strip()))
+    if _est_secret_nimm(p):
+        return '[Erreur] Fichier protégé de NIMM : il ne peut être ni lu, ni déplacé, ni supprimé.'
     if not _within(p, allowed_dirs):
         return _err(f"suppression hors des dossiers autorisés : {p}")
     if not os.path.exists(p):
@@ -317,6 +323,8 @@ def op_extract_text(path, allow_cloud=False, thread_id=None):
     if not allow_cloud and _consentement_cloud_memorise():
         allow_cloud = True
     p = os.path.abspath(os.path.expanduser((path or '').strip()))
+    if _est_secret_nimm(p):
+        return '[Erreur] Fichier protégé de NIMM : il ne peut être ni lu, ni déplacé, ni supprimé.'
     if not os.path.isfile(p):
         return f"[Erreur] Fichier introuvable : {p}"
     try:
@@ -465,6 +473,8 @@ async def op_summarize(path, allow_cloud=False, thread_id=None):
     if not allow_cloud and _consentement_cloud_memorise():
         allow_cloud = True
     p = os.path.abspath(os.path.expanduser((path or '').strip()))
+    if _est_secret_nimm(p):
+        return '[Erreur] Fichier protégé de NIMM : il ne peut être ni lu, ni déplacé, ni supprimé.'
     if not os.path.isfile(p):
         return f"[Erreur] Fichier introuvable : {p}"
     try:
@@ -528,6 +538,8 @@ async def op_expurgate_doc(path, consigne='', fmt='docx', allow_cloud=False, thr
     if not allow_cloud and _consentement_cloud_memorise():
         allow_cloud = True
     p = _os.path.abspath(_os.path.expanduser((path or '').strip()))
+    if _est_secret_nimm(p):
+        return '[Erreur] Fichier protégé de NIMM : il ne peut être ni lu, ni déplacé, ni supprimé.'
     if not _os.path.isfile(p):
         return f"[Erreur] Fichier introuvable : {p}"
     try:

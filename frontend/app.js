@@ -439,8 +439,44 @@ window.fetch = (url, opts = {}) => {
         if (_deviceToken) _h['X-Device-Token'] = _deviceToken;
         opts = { ...opts, headers: _h };
     }
-    return _nimmOrigFetch(url, opts);
+    const rep = _nimmOrigFetch(url, opts);
+    if (typeof url !== 'string' || !url.startsWith('/api') || url.endsWith('/unlock')) return rep;
+    // Profil à PIN sans preuve valable : demander le code une fois, puis rejouer.
+    return rep.then(async (r) => {
+        if (r.status !== 403 || !_currentUserId) return r;
+        const d = await r.clone().json().catch(() => null);
+        if (!d || d.detail !== 'session_locked' || d.user !== _currentUserId) return r;
+        const uid = _currentUserId;
+        // Demande partie avant une saisie déjà faite : rejouer, sans redemander.
+        const envoyes = opts.headers || {};
+        const depasse = (_unlockTokens[uid] && _unlockTokens[uid] !== envoyes['X-Unlock-Token'])
+            || (_deviceUser === uid && _deviceToken && _deviceToken !== envoyes['X-Device-Token']);
+        if (!depasse) {
+            if (!_unlockEnCours) { delete _unlockTokens[uid]; if (_deviceUser === uid) _deviceUser = ''; }
+            if (!(await _ensureUnlocked(uid))) return r;
+        }
+        const h = { ...(opts.headers || {}) };
+        if (_unlockTokens[uid]) h['X-Unlock-Token'] = _unlockTokens[uid];
+        if (_deviceToken) h['X-Device-Token'] = _deviceToken;
+        return _nimmOrigFetch(url, { ...opts, headers: h });
+    });
 };
+let _unlockEnCours = null;   // une seule fenêtre de PIN à la fois
+
+// Téléchargement qui transporte le profil et ses preuves (un simple lien ne le fait pas).
+async function _telechargerAvecProfil(url, nom) {
+    const r = await fetch(url);
+    if (!r.ok) { _nimm_toast && _nimm_toast('Téléchargement impossible.', 'error'); return; }
+    const entete = r.headers.get('content-disposition') || '';
+    const trouve = entete.match(/filename="?([^";]+)"?/);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = nom || (trouve ? trouve[1] : 'nimm-export');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 
 // ── Masque de la conversation, choisi près de la zone de saisie ──
 // Le masque vivait dans le panneau des réglages ; la question « avec qui je
@@ -456,7 +492,7 @@ async function _chargerMasquesInput() {
     try { masks = await fetch('/api/masks').then(r => r.json()); } catch (e) { masks = []; }
     const garde = sel.value;
     sel.innerHTML = (masks || [])
-            .map(m => '<option value="' + m.id + '">' + m.label + '</option>')
+            .map(m => '<option value="' + escapeHtml(m.id) + '">' + escapeHtml(m.label) + '</option>')
             .join('')
         + '<option value="__potards__">🎛️ Potards</option>';
     _masquesInputCharges = true;
@@ -474,7 +510,7 @@ function _majBadgeProfil() {
     if (!el) return;
     const emoji = localStorage.getItem('nimm-user-emoji') || '👤';
     const nom   = localStorage.getItem('nimm-user-name') || _currentUserId || 'Profil';
-    el.innerHTML = '<span aria-hidden="true">' + emoji + '</span>'
+    el.innerHTML = '<span aria-hidden="true">' + escapeHtml(emoji) + '</span>'
                  + '<span class="profil-badge-nom"></span>';
     el.querySelector('.profil-badge-nom').textContent = nom;
     el.title = 'Profil : ' + nom + ' — cliquer pour changer';
@@ -626,6 +662,12 @@ function _nomAppareil() {
 }
 
 async function _ensureUnlocked(userId) {
+    if (_unlockEnCours) return _unlockEnCours;
+    _unlockEnCours = _demanderPin(userId);
+    try { return await _unlockEnCours; } finally { _unlockEnCours = null; }
+}
+
+async function _demanderPin(userId) {
     if (!userId || _unlockTokens[userId]) return true;
     // Appareil de confiance : ce PC est déjà celui de ce profil, PIN inutile.
     if (_deviceToken && _deviceUser === userId) return true;
@@ -650,7 +692,10 @@ async function _ensureUnlocked(userId) {
                         // l'ancien jeton de cette machine est révoqué côté serveur.
                         body: JSON.stringify({ pin, memoriser: true, appareil: _nomAppareil() })
                     });
-                    if (!r.ok) return 'PIN incorrect.';
+                    if (!r.ok) {
+                        const err = await r.json().catch(() => ({}));
+                        return err.detail || 'PIN incorrect.';
+                    }
                     const d = await r.json();
                     _unlockTokens[userId] = d.token;
                     if (d.device_token) {
@@ -994,7 +1039,7 @@ async function showUserPicker(switchMode = false) {
     users.forEach(u => {
         const btn = document.createElement('button');
         btn.className = 'user-card';
-        btn.innerHTML = `<span class="user-card-emoji">${u.emoji || '👤'}</span><span class="user-card-name">${u.name}</span>`;
+        btn.innerHTML = `<span class="user-card-emoji">${escapeHtml(u.emoji || '👤')}</span><span class="user-card-name">${escapeHtml(u.name)}</span>`;
         btn.addEventListener('click', () => _selectUser(u, switchMode));
         grid.appendChild(btn);
     });
@@ -1027,10 +1072,33 @@ async function _selectUser(user, switchMode = false) {
     await init();
 }
 
+async function _reglerCodeReserve(case_) {
+    const r = await fetch('/api/settings/code-reserve', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reserve: case_.checked })
+    }).catch(() => null);
+    if (!r || !r.ok) {
+        case_.checked = !case_.checked;
+        _nimm_toast && _nimm_toast('Réglage non enregistré.', 'error');
+        return;
+    }
+    _nimm_toast && _nimm_toast(case_.checked
+        ? 'Exécution de code réservée au propriétaire.'
+        : 'Exécution de code ouverte à tous les profils.', 'ok');
+}
+
+// Le propriétaire réinitialise le PIN d'un autre sans connaître l'ancien.
+async function _reinitialisePermis(userId) {
+    if (userId === _currentUserId) return false;
+    const users = await fetch('/api/users').then(r => r.json()).catch(() => []);
+    const moi = users.find(u => u.id === _currentUserId);
+    return !!(moi && moi.admin && moi.has_pin);
+}
+
 // ── Tuile admin : verrou PIN + identité Tailscale par profil ──
 async function _setUserPin(userId, hasPin) {
     let currentPin = '';
-    if (hasPin) {
+    if (hasPin && !(await _reinitialisePermis(userId))) {
         currentPin = await new Promise(resolve => {
             _pinModal.open({
                 title: '🔒 Code PIN actuel',
@@ -1055,14 +1123,18 @@ async function _setUserPin(userId, hasPin) {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ pin: newPin, current_pin: currentPin })
         });
-        if (!r.ok) { _nimm_toast && _nimm_toast('Code PIN actuel incorrect.', 'error'); return; }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { _nimm_toast && _nimm_toast(d.detail || 'Code PIN actuel incorrect.', 'error'); return; }
+        if (d.token) _unlockTokens[userId] = d.token;
         _nimm_toast && _nimm_toast(newPin ? 'Code PIN défini.' : 'Code PIN supprimé.', 'ok');
         _loadUsersTab();
     } catch (e) { _nimm_toast && _nimm_toast('Opération impossible.', 'error'); }
 }
 
 async function _removeUserPin(userId) {
-    const currentPin = await new Promise(resolve => {
+    const sansAncien = await _reinitialisePermis(userId);
+    if (sansAncien && !confirm('Supprimer le code PIN de ce profil ?')) return;
+    const currentPin = sansAncien ? '' : await new Promise(resolve => {
         _pinModal.open({
             title: '🔓 Supprimer le code PIN',
             subtitle: 'Entrez votre PIN actuel pour confirmer la suppression',
@@ -1232,16 +1304,21 @@ async function _loadUsersTab() {
 
     const me = users.find(u => u.id === _currentUserId) || { id: _currentUserId, name: _currentUserId, admin: false };
 const isAdmin = me.admin;
+    const sansProprietaire = !users.some(u => u.admin);
+    const peutCreer = isAdmin || sansProprietaire;
+    const codeReserve = await fetch('/api/settings/code-reserve')
+        .then(r => r.json()).then(d => d.reserve !== false).catch(() => true);
 
     let html = `
     <div class="settings-section">
         <h4>👤 Profil actif</h4>
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-            <span style="font-size:2rem">${me.emoji || '👤'}</span>
-            <span style="font-weight:600">${me.name}</span>
+            <span style="font-size:2rem">${escapeHtml(me.emoji || '👤')}</span>
+            <span style="font-weight:600">${escapeHtml(me.name)}</span>
         </div>
         <button onclick="showUserPicker(true)" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg-input);cursor:pointer;font-size:0.85rem">🔄 Changer de profil</button>
-        <button onclick="_showNewProfileForm()" style="margin-left:8px;padding:6px 14px;border-radius:8px;border:none;background:var(--accent);color:#000;cursor:pointer;font-size:0.85rem;font-weight:600">+ Nouveau profil</button>
+        <button onclick="_setUserPin('${me.id}', ${me.has_pin ? 'true' : 'false'})" style="margin-left:8px;padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);cursor:pointer;font-size:0.85rem">${me.has_pin ? '🔒 Modifier mon code PIN' : '🔓 Définir mon code PIN'}</button>
+        ${peutCreer ? `<button onclick="_showNewProfileForm()" style="margin-left:8px;padding:6px 14px;border-radius:8px;border:none;background:var(--accent);color:#000;cursor:pointer;font-size:0.85rem;font-weight:600">+ Nouveau profil</button>` : ''}
     </div>
     <div id="new-profile-form" style="display:none;margin-top:12px;display:flex;flex-direction:none;gap:8px;align-items:center;flex-wrap:wrap">
         <input id="new-profile-name" type="text" placeholder="Prénom" maxlength="32"
@@ -1282,16 +1359,24 @@ const isAdmin = me.admin;
     if (isAdmin) {
         html += `
     <div class="settings-section">
+        <h4>🛡️ Droits des autres profils</h4>
+        <label for="code-reserve" style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" id="code-reserve" ${codeReserve ? 'checked' : ''} onchange="_reglerCodeReserve(this)">
+            Réserver l'exécution de code au propriétaire
+        </label>
+        ${me.has_pin ? '' : '<p role="note" style="font-size:0.82rem;margin-top:8px">Vous n\'avez pas de code PIN : sans lui, une autre personne peut se faire passer pour vous et ces protections ne tiennent pas.</p>'}
+    </div>
+    <div class="settings-section">
         <h4>👥 Gérer les profils</h4>
         <div id="users-list-inner" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">`;
         users.forEach(u => {
             html += `<div style="display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-input);flex-wrap:wrap">
-                <span style="font-size:1.4rem">${u.emoji || '👤'}</span>
-                <span style="flex:1;font-weight:${u.id === _currentUserId ? '700' : '400'}">${u.name}${u.id === _currentUserId ? ' (moi)' : ''}${u.ts_login ? ' 🔗' : ''}</span>
-                <button onclick="_setUserPin('${u.id}', ${u.has_pin ? 'true' : 'false'})" aria-label="${u.has_pin ? 'Modifier le code PIN de ' + u.name : 'Définir un code PIN pour ' + u.name}" style="padding:3px 10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:6px;cursor:pointer;font-size:0.8rem">${u.has_pin ? '🔒 Modifier PIN' : '🔓 Définir PIN'}</button>
-                ${u.has_pin ? `<button onclick="_removeUserPin('${u.id}')" aria-label="Supprimer le code PIN de ${u.name}" style="padding:3px 10px;border:1px solid #d05050;background:transparent;color:#d05050;border-radius:6px;cursor:pointer;font-size:0.8rem">🔓 Supprimer PIN</button>` : ''}
-                <button onclick="_setUserTs('${u.id}')" aria-label="Lier une identite Tailscale a ${u.name}" style="padding:3px 10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:6px;cursor:pointer;font-size:0.8rem">🔗 Tailscale</button>
-                ${u.id !== _currentUserId ? `<button onclick="_deleteUser('${u.id}')" aria-label="Supprimer le profil ${u.name}" style="padding:3px 10px;border:none;background:#e55;color:#fff;border-radius:6px;cursor:pointer;font-size:0.8rem">✕</button>` : ''}
+                <span style="font-size:1.4rem">${escapeHtml(u.emoji || '👤')}</span>
+                <span style="flex:1;font-weight:${u.id === _currentUserId ? '700' : '400'}">${escapeHtml(u.name)}${u.id === _currentUserId ? ' (moi)' : ''}${u.ts_login ? ' 🔗' : ''}</span>
+                <button onclick="_setUserPin('${u.id}', ${u.has_pin ? 'true' : 'false'})" aria-label="${u.has_pin ? 'Modifier le code PIN de ' + escapeHtml(u.name) : 'Définir un code PIN pour ' + escapeHtml(u.name)}" style="padding:3px 10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:6px;cursor:pointer;font-size:0.8rem">${u.has_pin ? '🔒 Modifier PIN' : '🔓 Définir PIN'}</button>
+                ${u.has_pin ? `<button onclick="_removeUserPin('${u.id}')" aria-label="Supprimer le code PIN de ${escapeHtml(u.name)}" style="padding:3px 10px;border:1px solid #d05050;background:transparent;color:#d05050;border-radius:6px;cursor:pointer;font-size:0.8rem">🔓 Supprimer PIN</button>` : ''}
+                <button onclick="_setUserTs('${u.id}')" aria-label="Lier une identite Tailscale a ${escapeHtml(u.name)}" style="padding:3px 10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:6px;cursor:pointer;font-size:0.8rem">🔗 Tailscale</button>
+                ${u.id !== _currentUserId ? `<button onclick="_deleteUser('${u.id}')" aria-label="Supprimer le profil ${escapeHtml(u.name)}" style="padding:3px 10px;border:none;background:#e55;color:#fff;border-radius:6px;cursor:pointer;font-size:0.8rem">✕</button>` : ''}
             </div>`;
         });
         html += `</div>
@@ -1485,10 +1570,10 @@ const isAdmin = me.admin;
                 const tools = (ag.tools || []).map(_toolLabel).join(', ') || 'aucun outil';
                 h += `<details style="border:1px solid var(--border);border-radius:8px;padding:8px 12px">
                     <summary style="cursor:pointer;font-size:0.85rem;display:flex;justify-content:space-between;align-items:center">
-                        <strong>🤖 ${ag.name}</strong>
+                        <strong>🤖 ${escapeHtml(ag.name)}</strong>
                         <span style="font-size:0.75rem;color:var(--text-muted)">${tools}</span>
                     </summary>
-                    ${ag.description ? `<div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px">${ag.description}</div>` : ''}
+                    ${ag.description ? `<div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px">${escapeHtml(ag.description)}</div>` : ''}
                     <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">
                         ID : <code>${ag.agent_id}</code> · Modèle : ${ag.model || '?'}
                     </div>
@@ -1497,7 +1582,7 @@ const isAdmin = me.admin;
                     </div>
                     <div style="display:flex;gap:6px;margin-top:8px">
                         <button onclick="_magUploadFile('${ag.agent_id}')" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Ajouter un document à cet agent">📎 Ajouter doc</button>
-                        <button onclick="_magDelete('${ag.agent_id}','${ag.name}',this)" style="padding:3px 8px;border-radius:6px;background:var(--danger,#e53935);color:#fff;border:none;cursor:pointer;font-size:0.75rem" aria-label="Supprimer cet agent">🗑 Supprimer</button>
+                        <button data-id="${escapeHtml(ag.agent_id)}" data-name="${escapeHtml(ag.name)}" onclick="_magDelete(this.dataset.id,this.dataset.name,this)" style="padding:3px 8px;border-radius:6px;background:var(--danger,#e53935);color:#fff;border:none;cursor:pointer;font-size:0.75rem" aria-label="Supprimer cet agent">🗑 Supprimer</button>
                     </div>
                 </details>`;
             }
@@ -1527,7 +1612,7 @@ const isAdmin = me.admin;
                 const keyInputId = `ext-key-${svc.id}`;
                 _extHtml += `<details style="border:1px solid var(--border);border-radius:6px;padding:6px 10px">
                     <summary style="cursor:pointer;font-size:0.85rem;display:flex;justify-content:space-between;align-items:center">
-                        <span><strong>${svc.label}</strong> ${svc.needs_key ? '' : '<em style="font-size:0.75rem">(sans clé)</em>'}</span>
+                        <span><strong>${escapeHtml(svc.label)}</strong> ${svc.needs_key ? '' : '<em style="font-size:0.75rem">(sans clé)</em>'}</span>
                         ${configuredBadge}
                     </summary>
                     <div style="margin-top:8px;font-size:0.8rem;color:var(--text-muted)">${svc.desc}</div>
@@ -1562,7 +1647,7 @@ async function _addUser() {
     const name  = document.getElementById('new-user-name')?.value.trim();
     const emoji = document.getElementById('new-user-emoji')?.value.trim() || '👤';
     if (!name) return;
-    const id = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_');
+    const id = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') || 'user';
     await fetch('/api/users', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, name, emoji })
@@ -2022,12 +2107,7 @@ function renderSidebar() {
         expItem.addEventListener('click', (e) => {
             e.stopPropagation();
             dropdown.classList.remove('open'); menuBtn.focus();
-            const a = document.createElement('a');
-            a.href = `/api/threads/${t.thread_id}/export`;
-            a.download = '';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
+            _telechargerAvecProfil(`/api/threads/${t.thread_id}/export`);
         });
 
         // Epingler
@@ -2276,7 +2356,7 @@ async function promptNewThreadModal() {
         fetch('/api/settings/ext-keys').then(r => r.json()).catch(() => ({services:[]})),
     ]);
     const sel = document.getElementById('new-thread-mask-select');
-    sel.innerHTML = masks.map(m => `<option value="${m.id}">${m.label}</option>`).join('');
+    sel.innerHTML = masks.map(m => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
     const _choixInput = _masqueChoisi();
     const activeMask = (_choixInput && _choixInput !== '__potards__')
         ? _choixInput
@@ -5788,7 +5868,7 @@ async function loadSettingsIntoUI() {
         const maskSel = document.getElementById('mask-select');
         if (maskSel && Array.isArray(masks) && masks.length > 0) {
             maskSel.innerHTML = masks
-                .map(m => `<option value="${m.id}">${m.label}</option>`)
+                .map(m => `<option value="${m.id}">${escapeHtml(m.label)}</option>`)
                 .join('');
         }
         if (maskSel && mask.mask_id) maskSel.value = mask.mask_id;
@@ -7061,6 +7141,9 @@ document.getElementById('presence-slider')?.addEventListener('input', (e) => {
 let _ghostMode = false;
 
 // ── Notification accessible (aria-live) ─────────────────────────────────────
+// Ancien nom encore utilisé par la gestion des profils et des appareils.
+function _nimm_toast(msg, type) { _notify(msg, type); }
+
 function _notify(msg, type) {
     type = type || 'info';
     let area = document.getElementById('_nimm-notify-area');
@@ -7365,16 +7448,16 @@ async function _vbLoadProfiles() {
             const isDefault = p.is_default;
             h += `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
                 <div>
-                    <strong style="font-size:0.85rem">🟠 ${p.name}</strong>
+                    <strong style="font-size:0.85rem">🟠 ${escapeHtml(p.name)}</strong>
                     ${isDefault ? '<span style="font-size:0.75rem;color:var(--success,#4caf50)"> ⭐ par défaut</span>' : ''}
                     <div style="font-size:0.75rem;color:var(--text-muted)">${(p.language||'fr').toUpperCase()} ${p.gender ? '· ' + p.gender : ''} · créé le ${(p.created_at||'').slice(0,10)}</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
                     <button onclick="_vbPreview('voxtral:${p.mistral_voice_id}', this)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Écouter un aperçu de cette voix">🔊 Aperçu</button>
-                    <button data-pid="${p.id}" data-name="${p.name}" onclick="_vbDelete(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem;color:var(--danger,#c00)" aria-label="Supprimer ce profil vocal">🗑️ Supprimer</button>
+                    <button data-pid="${p.id}" data-name="${escapeHtml(p.name)}" onclick="_vbDelete(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem;color:var(--danger,#c00)" aria-label="Supprimer ce profil vocal">🗑️ Supprimer</button>
                     ${!isDefault ? `<button onclick="_vbSetDefault('${p.id}')" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Définir comme voix par défaut">⭐ Défaut</button>` : ''}
-                    <button onclick="_vbExport('${p.id}','${p.name}')" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Exporter la voix">💾 Export</button>
-                    <button data-pid="${p.id}" data-name="${p.name}" onclick="_vbRecreate(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Recréer ce profil avec un nouvel audio">♻️ Recréer</button>
+                    <button data-pid="${p.id}" data-name="${escapeHtml(p.name)}" onclick="_vbExport(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Exporter la voix">💾 Export</button>
+                    <button data-pid="${p.id}" data-name="${escapeHtml(p.name)}" onclick="_vbRecreate(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Recréer ce profil avec un nouvel audio">♻️ Recréer</button>
                 </div>
             </div>`;
         }
@@ -7461,10 +7544,8 @@ function _vbRecreate(pid, name) {
 
 
 function _vbExport(pid, name) {
-    const a = document.createElement('a');
-    a.href = `/api/voice/export/${pid}`;
-    a.download = name.replace(/\s+/g,'_').toLowerCase() + '.nimmvoice';
-    a.click();
+    _telechargerAvecProfil(`/api/voice/export/${pid}`,
+        name.replace(/\s+/g,'_').toLowerCase() + '.nimmvoice');
 }
 
 async function _vbImportProfile(input) {
@@ -7820,17 +7901,17 @@ async function _galerieLoad() {
                          title="${_esc(img.prompt || '')}"
                          data-img-id="${img.id}">
                 </div>
-                <div style="padding:6px 8px;font-size:0.75rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${displayName}">${displayName}</div>
+                <div style="padding:6px 8px;font-size:0.75rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</div>
                 <div style="display:flex;gap:4px;padding:0 6px 6px;flex-wrap:wrap;">
-                    <button class="galerie-dl-btn" data-id="${img.id}" data-filename="${img.filename}"
+                    <button class="galerie-dl-btn" data-id="${img.id}" data-filename="${escapeHtml(img.filename)}"
                         style="flex:1;background:var(--bg-surface);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-size:0.75rem;cursor:pointer;color:var(--text-muted);"
-                        aria-label="Télécharger ${displayName}">⬇</button>
-                    <button class="galerie-rename-btn" data-id="${img.id}" data-filename="${img.filename}"
+                        aria-label="Télécharger ${escapeHtml(displayName)}">⬇</button>
+                    <button class="galerie-rename-btn" data-id="${img.id}" data-filename="${escapeHtml(img.filename)}"
                         style="flex:1;background:var(--bg-surface);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-size:0.75rem;cursor:pointer;color:var(--text-muted);"
-                        aria-label="Renommer ${displayName}">✏️</button>
-                    <button class="galerie-del-btn" data-id="${img.id}" data-filename="${img.filename}"
+                        aria-label="Renommer ${escapeHtml(displayName)}">✏️</button>
+                    <button class="galerie-del-btn" data-id="${img.id}" data-filename="${escapeHtml(img.filename)}"
                         style="flex:1;background:var(--bg-surface);border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-size:0.75rem;cursor:pointer;color:var(--text-muted);"
-                        aria-label="Supprimer ${displayName}">🗑️</button>
+                        aria-label="Supprimer ${escapeHtml(displayName)}">🗑️</button>
                 </div>`;
             // Clic sur l'image — ouvre en plein écran dans un nouvel onglet
             card.querySelector('img').addEventListener('click', () => {
@@ -8140,7 +8221,7 @@ function renderBiblioEntry(entry) {
     div.innerHTML = `
         <div class="biblio-header" style="padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
             <div style="flex:1;">
-                <div class="biblio-titre" style="font-weight:600;font-size:0.95rem;margin-bottom:4px;">${catsHtml ? catsHtml + ' ' : ''}${entry.titre}</div>
+                <div class="biblio-titre" style="font-weight:600;font-size:0.95rem;margin-bottom:4px;">${catsHtml ? catsHtml + ' ' : ''}${escapeHtml(entry.titre)}</div>
                 <div style="color:var(--text-muted);font-size:0.78rem;margin-bottom:6px;">📅 ${dateStr}</div>
                 <div class="biblio-tags" style="display:flex;flex-wrap:wrap;gap:4px;">${tagsHtml}</div>
             </div>
@@ -10813,7 +10894,7 @@ function _renderCoanimmBondList(bonds) {
         const isSelected = _coanimmSelectedBond?.id === b.id;
         li.style.cssText = `padding:7px 10px;cursor:pointer;font-size:0.82rem;border-bottom:1px solid var(--border);
             ${isSelected ? 'background:var(--accent,#6ea8fe);color:#fff;' : ''}`;
-        li.innerHTML = `<strong>${b.label}</strong>${b.description ? '<br><span style="font-size:0.78rem;opacity:0.8;">' + b.description + '</span>' : ''}`;
+        li.innerHTML = `<strong>${escapeHtml(b.label)}</strong>${b.description ? '<br><span style="font-size:0.78rem;opacity:0.8;">' + escapeHtml(b.description) + '</span>' : ''}`;
         li.addEventListener('click', () => {
             if (_coanimmSelectedBond?.id === b.id) {
                 _coanimmSelectedBond = null;
@@ -13799,7 +13880,7 @@ init();
                           ? ('relevé le ' + s.dernier_run.slice(0, 10)
                              + (s.nb_trouves ? ', ' + s.nb_trouves + ' nouveauté(s)' : ''))
                           : 'jamais relevé';
-                      return '<option value="' + s.id + '">' + s.libelle
+                      return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.libelle)
                            + ' — ' + s.periode + ', ' + etat
                            + (s.du ? ' (à relever)' : '') + '</option>';
                   }).join('')
@@ -16775,14 +16856,14 @@ function _liveReglagesRemplir(o) {
     const moteurs = o.moteurs || [];
     if (moteurs.length) {
         selMoteur.innerHTML = moteurs.map(m =>
-            `<option value="${m.nom}"${m.ouvert ? '' : ' disabled'}>` +
+            `<option value="${escapeHtml(m.nom)}"${m.ouvert ? '' : ' disabled'}>` +
             `${m.libelle}${m.ouvert ? '' : ' — indisponible'}</option>`).join('');
     }
     selMoteur.value = o.moteur_defaut || 'chaine';
 
     if (selVoix && (o.voix || []).length) {
         selVoix.innerHTML = o.voix.map(v =>
-            `<option value="${v.nom}">${v.libelle}</option>`).join('');
+            `<option value="${escapeHtml(v.nom)}">${escapeHtml(v.libelle)}</option>`).join('');
         selVoix.value = o.voix_enregistree || o.voix_defaut || selVoix.value;
     }
     if (aide) {

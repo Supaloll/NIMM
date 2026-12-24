@@ -384,6 +384,19 @@ def _build_prologue(thread_id: str, workdir: str) -> str:
     except Exception:
         _disabled = set()
     header = "import urllib.request as _nimm_ur, json as _nimm_json\n"
+    # Les helpers rappellent NIMM : ils s'identifient avec un jeton éphémère.
+    _moi = db.get_current_user()
+    if _moi:
+        _entetes = {'X-User-ID': _moi, 'X-Script-Token': db.jeton_script(_moi)}
+        header += (
+            "class _NimmIdentite(_nimm_ur.BaseHandler):\n"
+            "    def http_request(self, req):\n"
+            "        if req.full_url.startswith('http://localhost:8080/api/'):\n"
+            "            for k, v in %r.items():\n"
+            "                req.add_unredirected_header(k, v)\n"
+            "        return req\n"
+            "_nimm_ur.install_opener(_nimm_ur.build_opener(_NimmIdentite()))\n"
+        ) % _entetes
     img = (
         "def nimm_generate_image(prompt, _tid='%s'):\n"
         "    _data = _nimm_json.dumps({\"prompt\": prompt, \"thread_id\": _tid}).encode()\n"
@@ -1074,6 +1087,10 @@ def _execute(code: str, args: list, workdir: str, thread_id: str = None, granted
                                 + ". Autorise-la dans « Capacités autorisées en exécution »."),
                     'missing_capabilities': sorted(_missing),
                     'stdout': '', 'stderr': '', 'returncode': 1}
+
+    if not db.code_autorise():
+        return {'status': 'error', 'message': db.MESSAGE_CODE_RESERVE,
+                'stdout': '', 'stderr': db.MESSAGE_CODE_RESERVE, 'returncode': 1}
 
     # Prologue = garde-fou d'écriture (confinement aux dossiers autorisés) +
     # helpers CoaNIMM (nimm_generate_image…).

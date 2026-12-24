@@ -15,8 +15,30 @@ from contextvars import ContextVar
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
 _user_ctx: ContextVar[str] = ContextVar('nimm_user', default='')
 
+# Preuves d'identité jointes à la requête HTTP en cours. None = travail interne
+# (démarrage, tâche planifiée) : aucun verrou à appliquer.
+_preuves_ctx: ContextVar = ContextVar('nimm_preuves', default=None)
+
+
+class ProfilVerrouille(Exception):
+    """Accès à un profil protégé par PIN sans preuve d'identité."""
+
+    def __init__(self, user_id: str):
+        super().__init__(user_id)
+        self.user_id = user_id
+
+
+def set_preuves(preuves):
+    _preuves_ctx.set(preuves)
+
+
 def set_user_context(user_id: str):
-    """Définit l'utilisateur actif pour ce contexte asyncio."""
+    """Définit l'utilisateur actif pour ce contexte asyncio.
+
+    Point de passage unique : un profil à PIN ne devient actif, pendant une
+    requête, que si elle prouve son identité."""
+    if not profil_ouvert(user_id):
+        raise ProfilVerrouille(user_id)
     _user_ctx.set(user_id)
 
 def get_current_user() -> str:
@@ -39,7 +61,8 @@ def is_current_user_admin() -> bool:
         return True
     uid = get_current_user()
     if not uid:
-        return len(users) == 1
+        return len(users) == 1 and not (_preuves_ctx.get() is not None
+                                        and users[0].get('pin_hash'))
     for u in users:
         if u.get('id') == uid:
             return bool(u.get('admin'))
@@ -93,7 +116,7 @@ def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = Fals
     pour éviter que le frontend saute l'écran d'onboarding."""
     # L'identifiant compose un nom de fichier : ni chemin ni caractère réservé.
     if (not (user_id or '').strip() or '..' in user_id
-            or any(c in '\\/:*?"<>|' or ord(c) < 32 for c in user_id)):
+            or any(c in '\\/:*?"<>|\'' or ord(c) < 32 for c in user_id)):
         raise ValueError("Identifiant de profil non valide.")
     users = _load_users()
     if any(u['id'] == user_id for u in users):
@@ -277,9 +300,107 @@ def verify_user_pin(user_id: str, pin: str) -> bool:
 
 
 def unlock_token(user_id: str) -> str:
-    """Jeton opaque prouvant que le PIN de user_id a été fourni (HMAC du secret)."""
-    return _hmac.new(_unlock_secret(), (user_id or '').encode('utf-8'),
-                     _hashlib.sha256).hexdigest()
+    """Jeton opaque prouvant que le PIN de user_id a été fourni (HMAC du secret).
+    Il dépend du PIN actuel : en changer invalide les anciens jetons."""
+    message = f"{user_id or ''}|{_empreinte_pin(user_id)}".encode('utf-8')
+    return _hmac.new(_unlock_secret(), message, _hashlib.sha256).hexdigest()
+
+
+# ── Verrou de profil et droits du propriétaire ──
+
+# Jetons remis aux scripts CoaNIMM pour rappeler NIMM : mémoire seule, courts.
+_jetons_scripts = {}
+_DUREE_JETON_SCRIPT = 900
+
+
+def jeton_script(user_id: str) -> str:
+    maintenant = time.time()
+    for jeton, (_, fin) in list(_jetons_scripts.items()):
+        if fin < maintenant:
+            _jetons_scripts.pop(jeton, None)
+    jeton = _secrets.token_urlsafe(32)
+    _jetons_scripts[jeton] = (user_id, maintenant + _DUREE_JETON_SCRIPT)
+    return jeton
+
+
+def profil_ouvert(user_id: str) -> bool:
+    """La requête en cours peut-elle agir au nom de ce profil ?"""
+    preuves = _preuves_ctx.get()
+    if preuves is None or not user_id or not user_has_pin(user_id):
+        return True
+    ts = preuves.get('ts') or ''
+    if ts and find_user_by_ts_login(ts) == user_id:
+        return True
+    if check_unlock_token(user_id, preuves.get('unlock') or ''):
+        return True
+    script = _jetons_scripts.get(preuves.get('script') or '')
+    if script and script[0] == user_id and script[1] >= time.time():
+        return True
+    appareil = verifier_jeton_appareil(preuves.get('appareil') or '', maj_last_seen=False)
+    return bool(appareil and appareil.get('user') == user_id)
+
+
+def proprietaire_defini() -> bool:
+    return any(u.get('admin') for u in _load_users())
+
+
+def est_proprietaire(user_id: str) -> bool:
+    """Ce profil est-il le propriétaire, identité prouvée ? Sans propriétaire
+    désigné (installation personnelle), aucune restriction."""
+    users = _load_users()
+    if not any(u.get('admin') for u in users):
+        return True
+    if not user_id:
+        return len(users) == 1 and not users[0].get('pin_hash')
+    return any(u.get('id') == user_id and u.get('admin') for u in users) \
+        and profil_ouvert(user_id)
+
+
+_ACCES_FILE = os.path.join(DATA_DIR, 'nimm_global_acces.json')
+
+
+def code_reserve_au_proprietaire() -> bool:
+    try:
+        with open(_ACCES_FILE, 'r', encoding='utf-8') as f:
+            return bool(json.load(f).get('code_reserve', True))
+    except FileNotFoundError:
+        return True
+    except Exception:
+        return True
+
+
+def regler_code_reserve(reserve: bool) -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    _ecrire_atomique(_ACCES_FILE, json.dumps({'code_reserve': bool(reserve)}).encode('utf-8'))
+
+
+def code_autorise() -> bool:
+    """Le profil en cours peut-il faire exécuter du code sur cette machine ?"""
+    if _preuves_ctx.get() is None or not code_reserve_au_proprietaire():
+        return True
+    return not proprietaire_defini() or is_current_user_admin()
+
+
+MESSAGE_CODE_RESERVE = ("L'exécution de code est réservée au propriétaire de NIMM. "
+                        "Il peut l'ouvrir aux autres profils dans les réglages, onglet des profils.")
+
+# Essais de PIN : cinq erreurs, puis cinq minutes d'attente (par profil).
+_essais_pin = {}
+
+
+def attente_pin(user_id: str) -> int:
+    """Secondes à patienter avant un nouvel essai (0 = essai permis)."""
+    _, fin = _essais_pin.get(user_id, (0, 0))
+    return max(0, int(fin - time.time()))
+
+
+def noter_essai_pin(user_id: str, reussi: bool) -> None:
+    if reussi:
+        _essais_pin.pop(user_id, None)
+        return
+    erreurs = _essais_pin.get(user_id, (0, 0))[0] + 1
+    fin = time.time() + 300 if erreurs >= 5 else 0
+    _essais_pin[user_id] = (0 if fin else erreurs, fin)
 
 
 def check_unlock_token(user_id: str, token: str) -> bool:

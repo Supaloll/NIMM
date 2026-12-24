@@ -31,7 +31,7 @@ from core.database import (
     update_memory_value, save_memory,
     get_cost_summary, reset_wallet, update_wallet_rates, update_wallet_solde,
     check_auto_resets,
-    set_user_context, get_current_user,
+    set_user_context, get_current_user, ProfilVerrouille,
     get_all_users, create_user, delete_user, update_user,
     save_image, get_images, rename_image, delete_image,
     update_last_assistant_image,
@@ -237,8 +237,55 @@ async def _user_ctx_middleware(request, call_next):
     """Pose le contexte utilisateur pour toutes les routes depuis le header X-User-ID."""
     user_id = request.headers.get('x-user-id', '') or ''
     if user_id:
-        set_user_context(user_id)
+        try:
+            set_user_context(user_id)
+        except ProfilVerrouille:
+            # Routes d'entrée : elles servent justement à choisir et déverrouiller.
+            if not _route_sans_verrou(request.method, request.url.path):
+                return _reponse_verrou(user_id)
     return await call_next(request)
+
+
+def _route_sans_verrou(methode: str, chemin: str) -> bool:
+    if not chemin.startswith('/api/'):
+        return True
+    if methode == 'GET':
+        return chemin in ('/api/users', '/api/settings/server-mode') \
+            or chemin.startswith('/api/session/')
+    return methode == 'POST' and chemin.startswith('/api/users/') and chemin.endswith('/unlock')
+
+
+def _reponse_verrou(user_id: str):
+    return JSONResponse({'detail': 'session_locked', 'user': user_id}, status_code=403)
+
+
+@app.exception_handler(ProfilVerrouille)
+async def _sur_profil_verrouille(request, exc):
+    return _reponse_verrou(exc.user_id)
+
+
+def _reserve_au_proprietaire(methode: str, chemin: str, moi: str, corps) -> bool:
+    """Cette requête touche-t-elle aux profils ou à l'installation sans en
+    avoir le droit ?"""
+    import core.database as _db
+    if _db.est_proprietaire(moi):
+        return False
+    if methode == 'POST' and chemin in ('/api/users', '/api/update'):
+        return True
+    if methode == 'POST' and chemin == '/api/onboarding':
+        nom = corps.get('name') if isinstance(corps, dict) else ''
+        connus = {u.get('id') for u in get_all_users()}
+        return _slugify(str(nom or '').strip()) not in connus
+    if not chemin.startswith('/api/users/'):
+        return False
+    cible, _, action = chemin[len('/api/users/'):].partition('/')
+    if methode == 'DELETE' or action == 'ts-login':
+        return True
+    if action == 'set-pin':
+        return cible != moi
+    if methode == 'PATCH' and not action:
+        return cible != moi or not isinstance(corps, dict) or corps.get('admin') is not None
+    return False
 
 def _sec_host_allowed(host: str) -> bool:
     """Host/Origine autorisé : local, nom tailnet (.ts.net), ou NIMM_ALLOWED_HOSTS."""
@@ -279,6 +326,27 @@ def _is_local_host(host: str) -> bool:
         h = h.split(':')[0]
     return h in ('127.0.0.1', 'localhost', '::1')
 
+_CLES_CHEMIN = ('path', 'paths', 'files', 'source', 'folder_path', 'destination_folder')
+
+def _nomme_un_secret(valeur, sous_cle_chemin=False) -> bool:
+    """Vrai si un champ « chemin » d'une demande désigne un fichier secret."""
+    if isinstance(valeur, dict):
+        return any(_nomme_un_secret(v, sous_cle_chemin or k in _CLES_CHEMIN)
+                   for k, v in valeur.items())
+    if isinstance(valeur, list):
+        return any(_nomme_un_secret(v, sous_cle_chemin) for v in valeur)
+    if not (sous_cle_chemin and isinstance(valeur, str) and 0 < len(valeur) < 1000):
+        return False
+    from modules.coanimm_safety import is_nimm_secret
+    for texte in (valeur.strip(), valeur.strip().strip('"')):
+        try:
+            chemin = os.path.abspath(os.path.expanduser(texte))
+            if os.path.exists(chemin) and is_nimm_secret(chemin):
+                return True
+        except (ValueError, OSError):
+            pass
+    return False
+
 @app.middleware("http")
 async def _security_middleware(request, call_next):
     """Anti DNS-rebinding / CSRF + capture de l'identité Tailscale.
@@ -290,6 +358,33 @@ async def _security_middleware(request, call_next):
         if origin:
             if not _sec_origin_allowed(origin):
                 return JSONResponse({'detail': 'Origine non autorisée.'}, status_code=403)
+    # Preuves d'identité : le verrou des profils à PIN s'appuie sur elles.
+    # L'en-tête Tailscale ne compte que s'il vient du relais local.
+    import core.database as _dbsec
+    _client = request.client.host if request.client else ''
+    _dbsec.set_preuves({
+        'unlock': request.headers.get('x-unlock-token', ''),
+        'appareil': request.headers.get('x-device-token', ''),
+        'script': request.headers.get('x-script-token', ''),
+        'ts': (request.headers.get('tailscale-user-login') or '')
+              if _client in ('127.0.0.1', '::1', 'testclient') else '',
+    })
+    # Aucune route ne lit ni ne traite un fichier secret désigné par son chemin.
+    if (request.method in ('POST', 'PUT', 'PATCH')
+            and request.url.path.startswith('/api/')
+            and 'json' in request.headers.get('content-type', '')):
+        try:
+            _corps = json.loads(await request.body() or b'null')
+        except ValueError:
+            _corps = None
+        if _nomme_un_secret(_corps):
+            return JSONResponse({'detail': 'Fichier protégé de NIMM.'}, status_code=403)
+    else:
+        _corps = None
+    if (request.method in ('POST', 'PATCH', 'DELETE')
+            and _reserve_au_proprietaire(request.method, request.url.path,
+                                         request.headers.get('x-user-id', '') or '', _corps)):
+        return JSONResponse({'detail': 'Réservé au propriétaire de NIMM.'}, status_code=403)
     # Identité fournie par `tailscale serve`
     ts_user = request.headers.get('tailscale-user-login') or ''
     try:
@@ -1710,6 +1805,8 @@ async def coanimm_run_code_stream(req: CoanimmRunCodeDirectRequest):
     _allowed = _db.list_coanimm_paths()
     guard = build_guard_prologue(_allowed, allow_network=(bool(getattr(req, "allow_risky", False)) or ("reseau" in _effective_caps)))
     full_code = guard + "\n" + ((prologue + "\n" + req.code) if prologue else req.code)
+    if not _db.code_autorise():
+        raise HTTPException(403, _db.MESSAGE_CODE_RESERVE)
     before = set(os.listdir(workdir)) if os.path.isdir(workdir) else set()
 
     fd, script_path = tempfile.mkstemp(suffix=".py", dir=workdir)
@@ -5067,7 +5164,8 @@ async def set_onboarding(req: OnboardingRequest):
     # Créer le profil dans users.json s'il n'existe pas encore
     users = _load_users()
     if not any(u['id'] == user_id for u in users):
-        users.append({'id': user_id, 'name': name, 'emoji': '👤', 'admin': True})
+        users.append({'id': user_id, 'name': name, 'emoji': '👤',
+                      'admin': not any(u.get('admin') for u in users)})
         _save_users(users)
         print(f"[ONBOARDING] Profil créé : {user_id} ({name})")
 
@@ -5267,6 +5365,7 @@ async def voice_create(name: str = Form(...), language: str = Form("fr"),
     voice_dir = os.path.join("data", "voice_samples")
     os.makedirs(voice_dir, exist_ok=True)
     ext = (file.filename or "sample.mp3").rsplit(".", 1)[-1].lower()
+    ext = "".join(c for c in ext if c.isalnum())[:8] or "mp3"
     sample_path = os.path.join(voice_dir, f"sample_{int(time.time())}.{ext}")
     with open(sample_path, "wb") as fp:
         fp.write(audio_bytes)
@@ -6719,7 +6818,7 @@ async def stt_transcribe(
     # Sauvegarder le blob dans un fichier temporaire
     suffix = '.webm'
     if file.filename and '.' in file.filename:
-        suffix = '.' + file.filename.rsplit('.', 1)[-1]
+        suffix = '.' + (''.join(c for c in file.filename.rsplit('.', 1)[-1] if c.isalnum())[:8] or 'webm')
 
     tmp_path = None
     try:
@@ -7452,6 +7551,36 @@ async def list_users():
         })
     return out
 
+def _verifier_pin(user_id: str, pin: str, code: int, message: str) -> None:
+    import core.database as _db
+    attente = _db.attente_pin(user_id)
+    if attente:
+        raise HTTPException(429, f"Trop d'essais. Réessayez dans {attente // 60 + 1} minute(s).")
+    juste = _db.verify_user_pin(user_id, pin)
+    _db.noter_essai_pin(user_id, juste)
+    if not juste:
+        raise HTTPException(code, message)
+
+
+class CodeReserve(BaseModel):
+    reserve: bool
+
+
+@app.get("/api/settings/code-reserve")
+async def lire_code_reserve():
+    import core.database as _db
+    return {"reserve": _db.code_reserve_au_proprietaire()}
+
+
+@app.post("/api/settings/code-reserve")
+async def ecrire_code_reserve(req: CodeReserve):
+    import core.database as _db
+    if not _db.est_proprietaire(_db.get_current_user()):
+        raise HTTPException(403, "Réservé au propriétaire de NIMM.")
+    _db.regler_code_reserve(req.reserve)
+    return {"reserve": req.reserve}
+
+
 class PinSet(BaseModel):
     pin: str = ''
     current_pin: Optional[str] = None
@@ -7460,10 +7589,17 @@ class PinSet(BaseModel):
 async def set_pin(user_id: str, req: PinSet):
     import core.database as _db
     # Si un PIN existe déjà, exiger l'actuel pour le changer ou le retirer.
-    if _db.user_has_pin(user_id) and not _db.verify_user_pin(user_id, req.current_pin or ''):
-        raise HTTPException(403, "PIN actuel incorrect.")
+    # Seule exception : le propriétaire réinitialise le PIN oublié d'un autre.
+    moi = _db.get_current_user()
+    reinitialise = bool(moi and moi != user_id and _db.proprietaire_defini()
+                        and _db.est_proprietaire(moi) and _db.user_has_pin(moi))
+    if not reinitialise and _db.user_has_pin(user_id):
+        _verifier_pin(user_id, req.current_pin or '', 403, "PIN actuel incorrect.")
     _db.set_user_pin(user_id, req.pin or '')
-    return {"status": "ok", "has_pin": _db.user_has_pin(user_id)}
+    out = {"status": "ok", "has_pin": _db.user_has_pin(user_id)}
+    if moi == user_id and out["has_pin"]:
+        out["token"] = _db.unlock_token(user_id)
+    return out
 
 class PinUnlock(BaseModel):
     pin: str
@@ -7473,8 +7609,8 @@ class PinUnlock(BaseModel):
 @app.post("/api/users/{user_id}/unlock")
 async def unlock_session(user_id: str, req: PinUnlock, request: Request):
     import core.database as _db
-    if _db.user_has_pin(user_id) and not _db.verify_user_pin(user_id, req.pin or ''):
-        raise HTTPException(401, "PIN incorrect.")
+    if _db.user_has_pin(user_id):
+        _verifier_pin(user_id, req.pin or '', 401, "PIN incorrect.")
     out = {"status": "ok", "token": _db.unlock_token(user_id)}
     # Appareil de confiance : le jeton ne repart qu'ici, jamais relu ensuite.
     if req.memoriser:
@@ -8085,7 +8221,7 @@ async def images_list():
 @app.get("/api/images/file/{filename}")
 async def images_file(filename: str):
     """Sert un fichier image depuis le dossier data/images/."""
-    filepath = os.path.join(_IMAGES_DIR, filename)
+    filepath = os.path.join(_IMAGES_DIR, _media_nom_sur(filename))
     if not os.path.isfile(filepath):
         raise HTTPException(404, "Image introuvable")
     return FileResponse(filepath)
@@ -8157,6 +8293,8 @@ async def coach_plan(req: CoachPlanRequest):
 @app.patch("/api/images/{img_id}")
 async def images_rename(img_id: int, req: ImageRenameRequest):
     """Renomme une image (nom DB uniquement)."""
+    if _media_nom_sur(req.filename) != req.filename:
+        raise HTTPException(400, "Nom de fichier invalide.")
     ok = rename_image(img_id, req.filename)
     if not ok:
         raise HTTPException(404, "Image introuvable")
@@ -8169,7 +8307,8 @@ async def images_delete(img_id: int):
     filename = delete_image(img_id)
     if not filename:
         raise HTTPException(404, "Image introuvable")
-    filepath = os.path.join(_IMAGES_DIR, filename)
+    # Un nom resté en base avec un chemin ne sort pas du dossier des images.
+    filepath = os.path.join(_IMAGES_DIR, os.path.basename(filename.replace('\\', '/')))
     if os.path.isfile(filepath):
         os.remove(filepath)
     return {"status": "ok"}

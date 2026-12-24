@@ -105,6 +105,33 @@ def test_cles_lues_pendant_une_ecriture():
     print('OK  clés lisibles pendant une écriture')
 
 
+def test_routes_et_outils_refusent_les_secrets():
+    from fastapi.testclient import TestClient
+    import main
+    import modules.coanimm_ops as O
+    client = TestClient(main.app, base_url='http://localhost:8080')
+    with tempfile.TemporaryDirectory() as tmp:
+        cible = os.path.join(tmp, 'nimm_global.json')
+        open(cible, 'w').write('SECRET')
+        ancien = S._NIMM_DATA_DIR
+        S._NIMM_DATA_DIR = os.path.realpath(tmp)
+        try:
+            for route, corps in (('read_table', {'path': cible}),
+                                 ('extract_text', {'path': ' "%s" ' % cible}),
+                                 ('merge_pdf', {'paths': [cible]})):
+                r = client.post('/api/coanimm/' + route, json=corps)
+                assert r.status_code == 403 and 'SECRET' not in r.text, (route, r.text)
+            for sortie in (O.op_extract_text(cible), O.op_delete(cible, [tmp]),
+                           O.op_rename(cible, 'x', [tmp]), O.op_move(cible, tmp, [tmp])):
+                assert 'protégé' in sortie, sortie
+            assert os.path.exists(cible)
+        finally:
+            S._NIMM_DATA_DIR = ancien
+    r = client.patch('/api/images/1', json={'filename': '../nimm_global.json'})
+    assert r.status_code == 400, r.status_code
+    print('OK  routes et outils : secrets refusés, images confinées')
+
+
 def test_identifiants_de_profil():
     for mauvais in ('', '../x', 'a/b', 'a\\b', 'c:d'):
         try:
