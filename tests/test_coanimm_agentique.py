@@ -6939,6 +6939,67 @@ def test_consentement_documents_cloud():
     ok('consentement documents cloud : memorise une fois, annonce une fois, revocable')
 
 
+def test_sirene_et_annuaire():
+    """Sirene envoyait la clé dans « Authorization » (ancien portail) et lisait
+    plusieurs champs au mauvais niveau. Réponses simulées : aucun réseau, aucune clé."""
+    import asyncio, httpx
+    from modules import services_externes as se
+
+    # La requête par nom
+    assert se.requete_nom_sirene('Danone') == 'denominationUniteLegale:Danone* OR nomUniteLegale:Danone*'
+    q = se.requete_nom_sirene('Jean  Dupont "x')
+    assert 'denominationUniteLegale:"Jean Dupont x"' in q and q.count('"') % 2 == 0
+
+    vus = []
+    def repondre(requete):
+        vus.append(requete)
+        chemin = requete.url.path
+        if 'annuaire' in requete.url.host:
+            return httpx.Response(200, json={'results': [{
+                'nom': 'Mairie - Exemple',
+                'adresse': '[{"type_adresse":"Adresse","numero_voie":"1 place Test","code_postal":"00000","nom_commune":"Exemple"}]',
+                'telephone': '[{"valeur":"01 00 00 00 00"}]',
+                'plage_ouverture': '[{"nom_jour_debut":"Lundi","nom_jour_fin":"Vendredi","valeur_heure_debut_1":"09:00:00","valeur_heure_fin_1":"17:00:00"}]',
+            }]})
+        if chemin.endswith('/siren/123456789'):
+            return httpx.Response(200, json={'uniteLegale': {'siren': '123456789', 'periodesUniteLegale': [
+                {'dateFin': None, 'denominationUniteLegale': 'ASSOCIATION TEST', 'activitePrincipaleUniteLegale': '94.99Z'}]}})
+        return httpx.Response(200, json={'etablissements': [{'siret': '12345678900011',
+            'uniteLegale': {'denominationUniteLegale': 'ASSOCIATION TEST'},
+            'adresseEtablissement': {'codePostalEtablissement': '00000', 'libelleCommuneEtablissement': 'EXEMPLE'}}]})
+
+    vrai = httpx.AsyncClient
+    class Faux(vrai):
+        def __init__(self, *a, **k):
+            k['transport'] = httpx.MockTransport(repondre)
+            super().__init__(*a, **k)
+    httpx.AsyncClient = Faux
+    try:
+        r = asyncio.run(se.chercher_sirene('123456789', 'cle-factice'))
+        assert 'ASSOCIATION TEST' in r and '94.99Z' in r, r
+        assert vus[-1].headers['X-INSEE-Api-Key-Integration'] == 'cle-factice'
+        assert 'authorization' not in vus[-1].headers
+        r = asyncio.run(se.chercher_sirene('association test', 'cle-factice'))
+        assert '00000 EXEMPLE' in r, r
+        r = asyncio.run(se.chercher_annuaire('mairie Exemple'))
+        for attendu in ('1 place Test', '01 00 00 00 00', 'Lundi à Vendredi 09:00 à 17:00'):
+            assert attendu in r, r
+        n = len(vus)
+        assert 'non configurée' in asyncio.run(se.chercher_sirene('Danone', ''))
+        assert len(vus) == n
+    finally:
+        httpx.AsyncClient = vrai
+
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for fichier in ('main.py', 'core/hub.py'):
+        source = open(os.path.join(racine, fichier), encoding='utf-8').read()
+        assert 'api-sirene' not in source, fichier + " : un seul appel Sirene, dans le module"
+    hub = open(os.path.join(racine, 'core/hub.py'), encoding='utf-8').read()
+    assert '"name": "search_annuaire"' in hub and "name == 'search_annuaire'" in hub
+    PASSED.append('sirene_et_annuaire')
+    print('OK — Sirene (en-tête du nouveau portail) et annuaire du service public')
+
+
 if __name__ == '__main__':
     for fn in [test_succes_direct, test_echec_puis_reparation, test_critique_puis_correction,
                test_capacite_manquante, test_arret_sur_erreur, test_wrapper_non_stream,
@@ -7023,6 +7084,7 @@ if __name__ == '__main__':
                test_db_jamais_lu_sans_import,
                test_consentement_documents_cloud,
                test_live_chaine_parle_sans_fuite,
-               test_stt_faster_whisper_avec_repli]:
+               test_stt_faster_whisper_avec_repli,
+               test_sirene_et_annuaire]:
         fn()
     print(f"\nTOUS LES TESTS PASSENT ({len(PASSED)} scénarios).")

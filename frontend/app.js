@@ -1517,7 +1517,7 @@ const isAdmin = me.admin;
                     </summary>
                     <div style="margin-top:8px;font-size:0.8rem;color:var(--text-muted)">${svc.desc}</div>
                     ${svc.needs_key ? `<div style="display:flex;gap:6px;margin-top:8px;align-items:center">
-                        <label for="${keyInputId}" style="font-size:0.8rem;white-space:nowrap">${svc.key_label} :</label>
+                        <label for="${keyInputId}" style="font-size:0.8rem;white-space:nowrap">${svc.key_label} pour ${svc.label}\u00a0:</label>
                         <input id="${keyInputId}" type="password" autocomplete="off" placeholder="${configured ? '••••••••' : 'Saisir la clé'}"
                             style="flex:1;padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-secondary);font-size:0.8rem" />
                         <button onclick="_saveExtKey('${svc.id}')" style="padding:4px 10px;border-radius:6px;background:var(--accent);color:#fff;border:none;cursor:pointer;font-size:0.8rem" aria-label="Enregistrer la clé pour ${svc.label}">💾</button>
@@ -16053,6 +16053,7 @@ const LIVE_NOMS_OUTILS = {
     search_wikidata:     'Wikidata',
     search_sirene:       'le registre des entreprises',
     search_datagouv:     'les données publiques',
+    search_annuaire:     'l’annuaire du service public',
     describe_image:      'une image',
     interroger_appareils: 'tes modes d’emploi',
 };

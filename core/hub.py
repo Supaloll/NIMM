@@ -1506,6 +1506,8 @@ def build_system_prompt(mask: dict, memory_context: str, carnet_notes: list = No
         '                               (type, pays, dates, profession…). Complémentaire de Wikipedia.\n'
         '• search_sirene(query) → recherche INSEE Sirene (SIRET, SIREN, nom d\'entreprise/asso).\n'
         '                               Nécessite clé API INSEE dans Paramètres > Services externes.\n'
+        '• search_annuaire(query) → annuaire officiel du service public : mairie, préfecture,\n'
+        '                               CAF, MDPH… avec adresse, téléphone, horaires et site.\n'
         '• search_datagouv(query) → jeux de données open data français (data.gouv.fr).\n'
         '                               Retourne titre, organisation, description et URL.\n'
         '• describe_image(url, prompt) → décrit une image depuis une URL.\n'
@@ -2485,6 +2487,27 @@ NIMM_TOOLS = [
                     "query": {
                         "type": "string",
                         "description": "SIRET, SIREN ou nom d\'entreprise/association."
+                    }
+                },
+                "required": ["query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_annuaire",
+            "description": (
+                "Cherche un service public dans l'annuaire officiel de service-public.gouv.fr "
+                "(mairie, préfecture, CAF, MDPH, tribunal, ministère…). Retourne adresse, "
+                "téléphone, courriel, site et horaires. Sans clé."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Type d'organisme et commune, par exemple « mairie Montreuil »."
                     }
                 },
                 "required": ["query"]
@@ -4567,60 +4590,13 @@ async def _execute_tool(name: str, args: dict, thread_id: str = None) -> str:
             return f"[Erreur Wikidata\u00a0: {e}]"
 
     if name == 'search_sirene':
-        _si_query = args.get('query', query).strip()
-        try:
-            from core.database import get_setting as _gset
-            import json as _jsn, httpx as _hx3
-            _bearer = None
-            try:
-                from core.database import get_external_key as _gek_si
-                _bearer = _gek_si('sirene')
-            except Exception:
-                pass
-            if not _bearer:
-                return "[Clé INSEE Sirene non configurée — renseigner dans Paramètres > Services externes]"
-            _headers_si = {"Authorization": f"Bearer {_bearer}", "Accept": "application/json"}
-            _clean = _si_query.replace(" ", "").replace("\u00a0", "")
-            async with _hx3.AsyncClient(timeout=10.0, headers=_headers_si) as _c3:
-                if _clean.isdigit() and len(_clean) == 14:
-                    _r = await _c3.get(f"https://api.insee.fr/api-sirene/3.11/siret/{_clean}")
-                    if _r.status_code == 404: return f"SIRET {_clean} introuvable."
-                    if _r.status_code != 200: return f"Erreur INSEE\u00a0: {_r.status_code}"
-                    _d = _r.json().get("etablissement", {})
-                    _ul = _d.get("uniteLegale") or {}
-                    _nom = _ul.get("denominationUniteLegale") or _ul.get("nomUniteLegale", "?")
-                    _adr_d = _d.get("adresseEtablissement") or {}
-                    _adr = " ".join(filter(None, [
-                        _adr_d.get("numeroVoieEtablissement",""), _adr_d.get("typeVoieEtablissement",""),
-                        _adr_d.get("libelleVoieEtablissement",""), _adr_d.get("codePostalEtablissement",""),
-                        _adr_d.get("libelleCommuneEtablissement",""),
-                    ]))
-                    return f"**{_nom}**\nSIRET\u00a0: {_clean}\nAdresse\u00a0: {_adr}\nNAF\u00a0: {_ul.get('activitePrincipaleUniteLegale','')}"
-                elif _clean.isdigit() and len(_clean) == 9:
-                    _r = await _c3.get(f"https://api.insee.fr/api-sirene/3.11/siren/{_clean}")
-                    if _r.status_code != 200: return f"SIREN {_clean} introuvable (code {_r.status_code})."
-                    _d = _r.json().get("uniteLegale", {})
-                    _nom = _d.get("denominationUniteLegale") or _d.get("nomUniteLegale","?")
-                    return f"**{_nom}**\nSIREN\u00a0: {_clean}\nNAF\u00a0: {_d.get('activitePrincipaleUniteLegale','')}\nEffectifs\u00a0: {_d.get('trancheEffectifsUniteLegale','')}"
-                else:
-                    _r = await _c3.get("https://api.insee.fr/api-sirene/3.11/siret", params={
-                        "q": f"denominationUniteLegale:{_si_query}* OR nomUniteLegale:{_si_query}*",
-                        "nombre": "5",
-                        "champs": "siret,denominationUniteLegale,nomUniteLegale,activitePrincipaleUniteLegale,codePostalEtablissement,libelleCommuneEtablissement"})
-                    if _r.status_code != 200: return f"Erreur recherche Sirene\u00a0: {_r.status_code}"
-                    _etabs = _r.json().get("etablissements", [])
-                    if not _etabs: return f"Aucune entreprise trouv\u00e9e pour \u00ab\u00a0{_si_query}\u00a0\u00bb."
-                    _lines_si = [f"R\u00e9sultats Sirene pour \u00ab\u00a0{_si_query}\u00a0\u00bb\u00a0:"]
-                    for _e in _etabs[:5]:
-                        _ul2 = _e.get("uniteLegale") or {}
-                        _nom2 = _ul2.get("denominationUniteLegale") or _ul2.get("nomUniteLegale","?")
-                        _lines_si.append(
-                            f"\u2022 {_nom2} \u2014 SIRET {_e.get('siret','')} "
-                            f"\u2014 {_e.get('codePostalEtablissement','')} {_e.get('libelleCommuneEtablissement','')} "
-                            f"\u2014 NAF {_ul2.get('activitePrincipaleUniteLegale','')}")
-                    return "\n".join(_lines_si)
-        except Exception as e:
-            return f"[Erreur Sirene\u00a0: {e}]"
+        from core.database import get_external_key
+        from modules.services_externes import chercher_sirene
+        return await chercher_sirene(args.get('query', query), get_external_key('sirene'))
+
+    if name == 'search_annuaire':
+        from modules.services_externes import chercher_annuaire
+        return await chercher_annuaire(args.get('query', query))
 
     if name == 'search_datagouv':
         _dg_query = args.get('query', query).strip()

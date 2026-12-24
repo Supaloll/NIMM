@@ -192,6 +192,8 @@ GENERATE_SYSTEM_PROMPT = (
     "voice : id de voix (appeler nimm_list_voices() pour les options y compris voix Voxtral personnalisées) ; "
     "vide = voix par défaut. "
     "Retourne le chemin du fichier .daisy.\n"
+    "nimm_annuaire(query) : annuaire officiel du service public (adresse, téléphone, "
+    "horaires, site). Exemple : nimm_annuaire('mairie Montreuil').\n"
     "nimm_veille(requete='', url='', nb=8, depuis_jours=None) : recherche par le SENS "
     "(Exa). Donne une requête OU une adresse : avec une adresse, on cherche ce qui "
     "RESSEMBLE à cette page. Complète search_web, qui cherche des mots.\n"
@@ -918,6 +920,15 @@ def _build_prologue(thread_id: str, workdir: str) -> str:
     parts.append(qr if "qr_code" not in _disabled else _stub("nimm_qr_code", "generer un QR code"))
     parts.append(wp if "wikipedia" not in _disabled else _stub("nimm_wikipedia", "rechercher sur Wikipedia"))
     parts.append(wd if "wikidata" not in _disabled else _stub("nimm_wikidata", "interroger Wikidata"))
+    an = (
+        "def nimm_annuaire(query, _tid='%s'):\n"
+        "    _data = _nimm_json.dumps({\"query\": query, \"thread_id\": _tid}).encode()\n"
+        "    _req = _nimm_ur.Request(\n"
+        "        \"http://localhost:8080/api/coanimm/annuaire\",\n"
+        "        data=_data, headers={\"Content-Type\": \"application/json\"})\n"
+        "    with _nimm_ur.urlopen(_req, timeout=15) as _r:\n"
+        "        return _nimm_json.loads(_r.read()).get(\"result\", \"\")\n"
+    ) % tid
     sr = (
         "def nimm_sirene(query, _tid='%s'):\n"
         "    _data = _nimm_json.dumps({\"query\": query, \"thread_id\": _tid}).encode()\n"
@@ -946,6 +957,7 @@ def _build_prologue(thread_id: str, workdir: str) -> str:
         "        return _nimm_json.loads(_r.read()).get(\"result\", \"\")\n"
     ) % tid
     parts.append(sr if "sirene" not in _disabled else _stub("nimm_sirene", "rechercher une entreprise INSEE"))
+    parts.append(an if "annuaire" not in _disabled else _stub("nimm_annuaire", "chercher un service public"))
     parts.append(dg if "datagouv" not in _disabled else _stub("nimm_datagouv", "rechercher sur data.gouv.fr"))
     parts.append(mt if "meteo" not in _disabled else _stub("nimm_meteo", "obtenir la meteo"))
 

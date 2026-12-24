@@ -3147,6 +3147,7 @@ _COANIMM_TOOLS = [
     {"tool": "wikipedia", "label": "Rechercher sur Wikipedia / Wikimédia", "category": "Recherche & web"},
     {"tool": "wikidata", "label": "Interroger Wikidata (données structurées)", "category": "Recherche & web"},
     {"tool": "sirene", "label": "Annuaire entreprises (INSEE Sirene)", "category": "Recherche & web"},
+    {"tool": "annuaire", "label": "Annuaire du service public", "category": "Recherche & web"},
     {"tool": "datagouv", "label": "Recherche data.gouv.fr", "category": "Recherche & web"},
     {"tool": "meteo", "label": "Météo (Open-Meteo, sans clé)", "category": "Recherche & web"},
     {"tool": "mistral_agent", "label": "Invoquer un agent Mistral (Vibe)", "category": "Agents"},
@@ -7567,9 +7568,10 @@ async def set_server_mode(req: SettingValue):
 
 _EXT_SERVICES = [
     # Services français (données publiques)
-    {"id": "sirene",       "label": "INSEE Sirene 3.11",        "category": "France",    "needs_key": True,  "key_label": "Bearer token INSEE",     "url": "https://api.insee.fr/",                 "desc": "Annuaire entreprises SIRET/SIREN/nom"},
+    {"id": "sirene",       "label": "INSEE Sirene 3.11",        "category": "France",    "needs_key": True,  "key_label": "Clé d'intégration INSEE", "url": "https://portail-api.insee.fr/",          "desc": "Annuaire entreprises SIRET/SIREN/nom"},
     {"id": "legifrance",   "label": "Légifrance (DILA)",        "category": "France",    "needs_key": True,  "key_label": "Clé PISTE (client_key)",  "url": "https://piste.gouv.fr/",                "desc": "Textes de loi, codes, jurisprudence"},
     {"id": "meteo_france", "label": "Météo-France Publique",    "category": "France",    "needs_key": True,  "key_label": "Clé API Météo-France",    "url": "https://portail-api.meteofrance.fr/",   "desc": "Observations et prévisions officielles"},
+    {"id": "annuaire",     "label": "Annuaire du service public", "category": "France", "needs_key": False, "key_label": "",                   "url": "https://api-lannuaire.service-public.gouv.fr/", "desc": "Mairies, préfectures, organismes : adresses et horaires"},
     {"id": "datagouv",     "label": "data.gouv.fr",             "category": "France",    "needs_key": False, "key_label": "",                        "url": "https://www.data.gouv.fr/api/1/",       "desc": "Open data officiel français"},
     # Données scientifiques / académiques
     {"id": "pubmed",       "label": "PubMed / NCBI",            "category": "Science",   "needs_key": False, "key_label": "Clé NCBI (optionnelle)",  "url": "https://eutils.ncbi.nlm.nih.gov/",      "desc": "Articles médicaux et scientifiques"},
@@ -7625,64 +7627,22 @@ async def coanimm_sirene(req: CoanimmSireneReq):
     import core.database as _db
     if "sirene" in _db.list_coanimm_disabled_tools():
         return {"result": "[Outil Sirene désactivé]"}
-    query = (req.query or "").strip()
-    if not query:
-        return {"result": "[Requête vide]"}
-    bearer = get_external_key("sirene")
-    if not bearer:
-        return {"result": "[Clé INSEE Sirene non configurée — renseigner dans Paramètres > Services externes]"}
-    try:
-        headers = {"Authorization": f"Bearer {bearer}", "Accept": "application/json"}
-        # Détecter si c'est un SIRET (14 chiffres), SIREN (9 chiffres) ou nom
-        clean = query.replace(" ", "").replace("\u00a0", "")
-        if clean.isdigit() and len(clean) == 14:
-            url = f"https://api.insee.fr/api-sirene/3.11/siret/{clean}"
-            async with _httpx.AsyncClient(timeout=10.0, headers=headers) as client:
-                r = await client.get(url)
-            if r.status_code == 404: return {"result": f"SIRET {clean} introuvable."}
-            if r.status_code != 200: return {"result": f"Erreur INSEE : {r.status_code}"}
-            d = r.json().get("etablissement", {})
-            nom = (d.get("uniteLegale") or {}).get("denominationUniteLegale") or (d.get("uniteLegale") or {}).get("nomUniteLegale", "?")
-            adr = " ".join(filter(None, [
-                (d.get("adresseEtablissement") or {}).get("numeroVoieEtablissement", ""),
-                (d.get("adresseEtablissement") or {}).get("typeVoieEtablissement", ""),
-                (d.get("adresseEtablissement") or {}).get("libelleVoieEtablissement", ""),
-                (d.get("adresseEtablissement") or {}).get("codePostalEtablissement", ""),
-                (d.get("adresseEtablissement") or {}).get("libelleCommuneEtablissement", ""),
-            ]))
-            act = (d.get("uniteLegale") or {}).get("activitePrincipaleUniteLegale", "")
-            return {"result": f"**{nom}**\nSIRET : {clean}\nAdresse : {adr}\nActivité (NAF) : {act}"}
-        elif clean.isdigit() and len(clean) == 9:
-            url = f"https://api.insee.fr/api-sirene/3.11/siren/{clean}"
-            async with _httpx.AsyncClient(timeout=10.0, headers=headers) as client:
-                r = await client.get(url)
-            if r.status_code != 200: return {"result": f"SIREN {clean} introuvable (code {r.status_code})."}
-            d = r.json().get("uniteLegale", {})
-            nom = d.get("denominationUniteLegale") or d.get("nomUniteLegale", "?")
-            act = d.get("activitePrincipaleUniteLegale", "")
-            eff = d.get("trancheEffectifsUniteLegale", "")
-            return {"result": f"**{nom}**\nSIREN : {clean}\nActivité (NAF) : {act}\nTranche effectifs : {eff}"}
-        else:
-            url = "https://api.insee.fr/api-sirene/3.11/siret"
-            params = {"q": f"denominationUniteLegale:{query}* OR nomUniteLegale:{query}*",
-                      "nombre": "5", "champs": "siret,denominationUniteLegale,nomUniteLegale,activitePrincipaleUniteLegale,codePostalEtablissement,libelleCommuneEtablissement"}
-            async with _httpx.AsyncClient(timeout=10.0, headers=headers) as client:
-                r = await client.get(url, params=params)
-            if r.status_code != 200: return {"result": f"Erreur recherche Sirene : {r.status_code}"}
-            etabs = r.json().get("etablissements", [])
-            if not etabs: return {"result": f"Aucune entreprise trouvée pour \u00ab\u00a0{query}\u00a0\u00bb."}
-            lines_out = [f"Résultats Sirene pour \u00ab\u00a0{query}\u00a0\u00bb :"]
-            for e in etabs[:5]:
-                ul = e.get("uniteLegale") or {}
-                nom = ul.get("denominationUniteLegale") or ul.get("nomUniteLegale", "?")
-                siret = e.get("siret", "")
-                cp = e.get("codePostalEtablissement", "")
-                ville = e.get("libelleCommuneEtablissement", "")
-                naf = ul.get("activitePrincipaleUniteLegale", "")
-                lines_out.append(f"\u2022 {nom} — SIRET {siret} — {cp} {ville} — NAF {naf}")
-            return {"result": "\n".join(lines_out)}
-    except Exception as e:
-        return {"result": f"[Erreur Sirene : {e}]"}
+    from modules.services_externes import chercher_sirene
+    return {"result": await chercher_sirene(req.query, get_external_key("sirene"))}
+
+
+class CoanimmAnnuaireReq(BaseModel):
+    query: str = ""
+    thread_id: Optional[str] = None
+
+@app.post("/api/coanimm/annuaire")
+async def coanimm_annuaire(req: CoanimmAnnuaireReq):
+    """Cherche un organisme dans l'annuaire du service public."""
+    import core.database as _db
+    if "annuaire" in _db.list_coanimm_disabled_tools():
+        return {"result": "[Outil annuaire désactivé]"}
+    from modules.services_externes import chercher_annuaire
+    return {"result": await chercher_annuaire(req.query)}
 
 
 class CoanimmDatagouvReq(BaseModel):
