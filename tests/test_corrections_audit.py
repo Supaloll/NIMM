@@ -20,6 +20,9 @@ def test_secrets_fermes():
         assert S.is_nimm_secret(os.path.join(data, nom)), nom
     assert S.is_nimm_secret(os.path.join(RACINE, '.env'))
     assert not S.is_nimm_secret(os.path.join(data, 'mood_prompts.json'))
+    # Les fichiers de travail d'un script, sous data/, restent utilisables
+    for nom in ('users.json', '.env'):
+        assert not S.is_nimm_secret(os.path.join(data, 'coanimm', nom)), nom
     # Le gabarit injecté dans les scripts applique la même règle
     code = S._GUARD_TEMPLATE
     debut = code.index('def _nimm_secret(path):')
@@ -31,6 +34,25 @@ def test_secrets_fermes():
                    os.path.join(data, 'appareils.json'), os.path.join(data, 'mood_prompts.json')):
         assert espace['_nimm_secret'](chemin) == S.is_nimm_secret(chemin), chemin
     print('OK  fichiers secrets fermés (outil et scripts)')
+
+
+def test_script_ne_contourne_pas_par_une_autre_ouverture():
+    import subprocess
+    with tempfile.TemporaryDirectory() as tmp:
+        cible = os.path.join(tmp, 'nimm_global.json')
+        open(cible, 'w').write('SECRET')
+        ancien = S._NIMM_DATA_DIR
+        S._NIMM_DATA_DIR = os.path.realpath(tmp)
+        try:
+            garde = S.build_guard_prologue([])
+        finally:
+            S._NIMM_DATA_DIR = ancien
+        for code in ('import _io; print(_io.open(%r).read())' % cible,
+                     'import io; print(io.FileIO(%r).read())' % cible):
+            r = subprocess.run([sys.executable, '-c', garde + code],
+                               capture_output=True, text=True, timeout=30)
+            assert r.returncode != 0 and 'SECRET' not in r.stdout, r.stdout
+    print('OK  autres façons d\'ouvrir un fichier : bloquées aussi')
 
 
 def test_cles_globales_chiffrees():
@@ -54,6 +76,35 @@ def test_cles_globales_chiffrees():
     print('OK  clés globales chiffrées, anciennes clés reprises')
 
 
+def test_cles_lues_pendant_une_ecriture():
+    import threading
+    ancien = (db._API_KEYS_GLOBAL_FILE, db._API_KEYS_KEYFILE)
+    with tempfile.TemporaryDirectory() as tmp:
+        db._API_KEYS_GLOBAL_FILE = os.path.join(tmp, 'nimm_global.json')
+        db._API_KEYS_KEYFILE = os.path.join(tmp, '.nimm_api_keyfile')
+        try:
+            db.enregistrer_cles_globales({'mistral': 'stable'})
+            fautes = []
+
+            def lire():
+                for _ in range(300):
+                    if db._cles_globales().get('mistral') != 'stable':
+                        fautes.append(1)
+
+            def ecrire():
+                for i in range(300):
+                    db.enregistrer_cles_globales({'gemini': 'g%d' % i})
+
+            fils = [threading.Thread(target=f) for f in (lire, lire, ecrire)]
+            [f.start() for f in fils]
+            [f.join() for f in fils]
+            assert not fautes, len(fautes)
+            assert sorted(os.listdir(tmp)) == ['.nimm_api_keyfile', 'nimm_global.json']
+        finally:
+            db._API_KEYS_GLOBAL_FILE, db._API_KEYS_KEYFILE = ancien
+    print('OK  clés lisibles pendant une écriture')
+
+
 def test_identifiants_de_profil():
     for mauvais in ('', '../x', 'a/b', 'a\\b', 'c:d'):
         try:
@@ -75,6 +126,14 @@ def test_conversation_vocale_origine():
             raise AssertionError('connexion étrangère acceptée')
     except WebSocketDisconnect as e:
         assert e.code == 1008, e.code
+    try:
+        with client.websocket_connect('/api/live/ws', headers={
+                'host': 'localhost:8080', 'origin': 'null'}):
+            raise AssertionError('origine null acceptée')
+    except WebSocketDisconnect as e:
+        assert e.code == 1008, e.code
+    r = client.post('/api/users', json={}, headers={'origin': 'null'})
+    assert r.status_code == 403, r.status_code
     # La page de NIMM, locale ou Tailscale, reste acceptée
     for hote, origine in (('localhost:8080', 'http://localhost:8080'),
                           ('pc.exemple.ts.net', 'https://pc.exemple.ts.net')):

@@ -7,6 +7,8 @@ import sqlite3
 import os
 import json
 import uuid
+import threading
+import time
 from datetime import datetime
 from contextvars import ContextVar
 
@@ -2365,30 +2367,30 @@ def set_setting(key: str, value: str):
 _API_KEYS_KEYFILE = os.path.join(DATA_DIR, '.nimm_api_keyfile')
 
 
+_VERROU_GLOBAL = threading.RLock()
+_VERROU_CLE = threading.RLock()
+
+
 def _api_keys_fernet():
     """Clé Fernet serveur (générée une fois), stockée dans data/.nimm_api_keyfile (0600).
     Même patron que _unlock_secret()."""
     from cryptography.fernet import Fernet
-    try:
-        if os.path.exists(_API_KEYS_KEYFILE):
-            with open(_API_KEYS_KEYFILE, 'rb') as f:
-                data = f.read().strip()
-            if data:
-                return Fernet(data)
-    except Exception:
-        pass
-    key = Fernet.generate_key()
-    try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(_API_KEYS_KEYFILE, 'wb') as f:
-            f.write(key)
+    with _VERROU_CLE:
         try:
-            os.chmod(_API_KEYS_KEYFILE, 0o600)
+            if os.path.exists(_API_KEYS_KEYFILE):
+                with open(_API_KEYS_KEYFILE, 'rb') as f:
+                    data = f.read().strip()
+                if data:
+                    return Fernet(data)
         except Exception:
             pass
-    except Exception:
-        pass
-    return Fernet(key)
+        key = Fernet.generate_key()
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            _ecrire_atomique(_API_KEYS_KEYFILE, key, 0o600)
+        except Exception:
+            pass
+        return Fernet(key)
 
 
 def get_api_keys() -> dict:
@@ -2465,10 +2467,31 @@ def _lire_global() -> dict:
     return {}
 
 
+def _ecrire_atomique(chemin: str, contenu: bytes, mode: int = 0o666) -> None:
+    """Remplace un fichier d'un seul coup : un lecteur voit l'ancien contenu ou
+    le nouveau, jamais un fichier à moitié écrit."""
+    temporaire = f'{chemin}.{os.getpid()}.{threading.get_ident()}.tmp'
+    try:
+        fd = os.open(temporaire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(contenu)
+        for essai in range(50):
+            try:
+                os.replace(temporaire, chemin)
+                return
+            except PermissionError:  # Windows : fichier en cours de lecture
+                if essai == 49:
+                    raise
+                time.sleep(0.02)
+    finally:
+        if os.path.exists(temporaire):
+            os.remove(temporaire)
+
+
 def _ecrire_global(data: dict) -> None:
     """Écrit `data/nimm_global.json` sans toucher aux autres sections."""
-    with open(_API_KEYS_GLOBAL_FILE, 'w', encoding='utf-8') as f:
-        f.write(json.dumps(data, ensure_ascii=False, indent=2))
+    _ecrire_atomique(_API_KEYS_GLOBAL_FILE,
+                     json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8'))
 
 
 _PREFIXE_CHIFFRE = 'enc:v1:'
@@ -2495,6 +2518,11 @@ def _dechiffrer_valeur(valeur) -> str:
 
 def enregistrer_cles_globales(nouvelles: dict) -> None:
     """Ajoute ou remplace des clés globales, toutes écrites chiffrées."""
+    with _VERROU_GLOBAL:
+        _enregistrer_cles_globales(nouvelles)
+
+
+def _enregistrer_cles_globales(nouvelles: dict) -> None:
     data = {}
     if os.path.exists(_API_KEYS_GLOBAL_FILE):
         with open(_API_KEYS_GLOBAL_FILE, 'r', encoding='utf-8') as f:
@@ -2545,7 +2573,7 @@ def get_politique_routing() -> dict:
     return politique if isinstance(politique, dict) else {}
 
 
-def set_politique_routing(routing: dict) -> dict:
+def _fusionner_routing(routing: dict) -> dict:
     """Enregistre la politique de routage (fusion, rien d'autre n'est écrasé).
 
     Une valeur None est ignorée ; une chaîne vide RETIRE la tâche de la
@@ -2563,6 +2591,12 @@ def set_politique_routing(routing: dict) -> dict:
     data['routing'] = actuelle
     _ecrire_global(data)
     return actuelle
+
+
+def set_politique_routing(routing: dict) -> dict:
+    """Enregistre la politique de routage, sans croiser une autre écriture."""
+    with _VERROU_GLOBAL:
+        return _fusionner_routing(routing)
 
 
 def source_api_key(provider: str) -> str:

@@ -256,6 +256,13 @@ def _sec_host_allowed(host: str) -> bool:
     extra = [x.strip().lower() for x in _os_main.environ.get('NIMM_ALLOWED_HOSTS', '').split(',') if x.strip()]
     return h in extra
 
+def _sec_origin_allowed(origin: str) -> bool:
+    """Origine annoncée par un navigateur. « null » (page isolée ou fichier
+    local) n'a pas de nom de machine : refusée."""
+    from urllib.parse import urlparse
+    netloc = urlparse(origin).netloc
+    return bool(netloc) and _sec_host_allowed(netloc)
+
 def _is_local_host(host: str) -> bool:
     """True si la requête vient de la machine locale (localhost / 127.0.0.1 / ::1).
 
@@ -281,8 +288,7 @@ async def _security_middleware(request, call_next):
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         origin = request.headers.get('origin')
         if origin:
-            from urllib.parse import urlparse as _up
-            if not _sec_host_allowed(_up(origin).netloc):
+            if not _sec_origin_allowed(origin):
                 return JSONResponse({'detail': 'Origine non autorisée.'}, status_code=403)
     # Identité fournie par `tailscale serve`
     ts_user = request.headers.get('tailscale-user-login') or ''
@@ -6898,10 +6904,9 @@ async def live_ws(ws: WebSocket):
     from modules import live as _live
 
     # Le middleware HTTP ne voit pas les WebSocket : même contrôle ici.
-    from urllib.parse import urlparse as _up
     origine = ws.headers.get('origin')
     if (not _sec_host_allowed(ws.headers.get('host', ''))
-            or (origine and not _sec_host_allowed(_up(origine).netloc))):
+            or (origine and not _sec_origin_allowed(origine))):
         await ws.close(code=1008)
         return
 

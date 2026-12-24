@@ -253,9 +253,14 @@ def is_nimm_secret(path) -> bool:
         return True
     if not rp.startswith(_data + os.sep):
         return False
-    return (_b.startswith('.nimm_') or _b.startswith('.env')
-            or _b.startswith(('users.json', 'appareils.json', 'nimm_global'))
-            or (_b.startswith('nimm_') and '.db' in _b))
+    # Partout sous data/ : cle de chiffrement, cles globales, bases
+    if (_b.startswith(('.nimm_', 'nimm_global'))
+            or (_b.startswith('nimm_') and '.db' in _b)):
+        return True
+    # A la racine de data/ seulement : un script peut avoir son propre
+    # users.json ou .env dans son dossier de travail, sous data/.
+    return (os.path.dirname(rp) == _data
+            and (_b.startswith('.env') or _b.startswith(('users.json', 'appareils.json'))))
 
 
 _NET_BLOCK_SNIPPET = (
@@ -314,9 +319,10 @@ def _nimm_secret(path):
         return True
     if not rp.startswith(_NIMM_DATA + _nimm_os.sep):
         return False
-    return (_b.startswith('.nimm_') or _b.startswith('.env')
-            or _b.startswith(('users.json', 'appareils.json', 'nimm_global'))
-            or (_b.startswith('nimm_') and '.db' in _b))
+    if _b.startswith(('.nimm_', 'nimm_global')) or (_b.startswith('nimm_') and '.db' in _b):
+        return True
+    return (_nimm_os.path.dirname(rp) == _NIMM_DATA
+            and (_b.startswith('.env') or _b.startswith(('users.json', 'appareils.json'))))
 def _nimm_deny_secret(path):
     raise PermissionError(
         "CoaNIMM a bloque l'acces a un fichier protege de NIMM (cles, profils ou bases) : "
@@ -333,6 +339,15 @@ def _nimm_open(file, mode='r', *a, **k):
                 _nimm_deny(file, "une ecriture de fichier")
     return _nimm_open0(file, mode, *a, **k)
 _nimm_b.open = _nimm_open
+# Filet sous les remplacements ci-dessus : _io.open et io.FileIO passent a cote,
+# mais declenchent tous l'evenement d'audit « open » de Python.
+import sys as _nimm_sys
+def _nimm_audit(event, args):
+    if event == 'open' and args and isinstance(args[0], (str, bytes)):
+        _p = args[0]
+        if _nimm_secret(_p.decode('utf-8', 'replace') if isinstance(_p, bytes) else _p):
+            _nimm_deny_secret(_p)
+_nimm_sys.addaudithook(_nimm_audit)
 # io.open (utilisé par pathlib.Path.open / write_text / write_bytes)
 import io as _nimm_io
 _nimm_io.open = _nimm_open
