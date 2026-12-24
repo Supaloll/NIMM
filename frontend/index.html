@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -20,19 +20,18 @@
 <title>NIMM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Inter:wght@400;500;600&family=DM+Sans:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Nunito:wght@400;500&family=Outfit:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500&family=Special+Elite&family=VT323&family=Playfair+Display:wght@400;500&family=Lora:wght@400;500&family=Merriweather:wght@300;400&family=Dancing+Script:wght@400;600&family=Permanent+Marker&family=Pacifico&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/styles.css?v=20261224-deepl-europeana-voix">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.7/purify.min.js"></script>
+<link rel="stylesheet" href="/static/styles.css?v=20261224-corrections-audit">
+    <script src="/static/vendor/marked.min.js?v=9.1.6"></script>
+    <script src="/static/vendor/purify.min.js?v=3.5.2"></script>
 </head>
 <body>
 <!-- Zone notifications accessibles -->
 <div id="_nimm-notify-area" aria-live="assertive" aria-atomic="true" style="position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%);z-index:9999;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none"></div>
 
 <div id="app">
-    <h1 class="sr-only">NIMM</h1>
 
     <!-- BARRE SUPÉRIEURE -->
-    <header id="top-bar"><h2 class="sr-only">Barre d'outils</h2>
+    <header id="top-bar"><h1 class="sr-only">NIMM</h1><h2 class="sr-only">Barre d'outils</h2>
         <button id="toggle-history" title="Fils" aria-label="Fils" aria-keyshortcuts="Alt+Shift+F">
             <!-- width/height obligatoires : un SVG sans dimensions explicites peut
                  se réduire à rien dans un conteneur flex sur Safari (iPhone). -->
@@ -2752,7 +2751,7 @@ Analyse les sentiments de : ..."
     </div>
 </div>
 
-<script src="/static/app.js?v=20261224-deepl-europeana-voix"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
+<script src="/static/app.js?v=20261224-corrections-audit"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
 <div id="coanimm-status-announce" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" tabindex="-1"></div>
 </body>
 </html>

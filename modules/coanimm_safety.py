@@ -227,7 +227,7 @@ _NIMM_DATA_DIR = os.path.realpath(os.path.join(
 
 
 def is_nimm_secret(path) -> bool:
-    """Vrai si `path` est un fichier DIRECT de data/ qui doit rester inaccessible.
+    """Vrai si `path` est un fichier de data/ qui doit rester inaccessible.
 
     Même règle que `_nimm_secret` écrite dans le gabarit injecté plus bas : le
     sous-processus ne peut pas appeler cette fonction, la règle y est donc
@@ -246,10 +246,15 @@ def is_nimm_secret(path) -> bool:
     except Exception:
         return False
     rp = os.path.normcase(rp)
-    if os.path.dirname(rp) != os.path.normcase(_NIMM_DATA_DIR):
+    _data = os.path.normcase(_NIMM_DATA_DIR)
+    _b = os.path.basename(rp).lower()
+    # Le .env de NIMM, a la racine du programme
+    if os.path.dirname(rp) == os.path.dirname(_data) and _b.startswith('.env'):
+        return True
+    if not rp.startswith(_data + os.sep):
         return False
-    _b = os.path.basename(rp)
-    return (_b.startswith('.nimm_') or _b == 'users.json'
+    return (_b.startswith('.nimm_') or _b.startswith('.env')
+            or _b.startswith(('users.json', 'appareils.json', 'nimm_global'))
             or (_b.startswith('nimm_') and '.db' in _b))
 
 
@@ -304,10 +309,14 @@ def _nimm_secret(path):
     if not rp:
         return False
     rp = _nimm_os.path.normcase(rp)
-    if _nimm_os.path.dirname(rp) != _NIMM_DATA:
+    _b = _nimm_os.path.basename(rp).lower()
+    if _nimm_os.path.dirname(rp) == _nimm_os.path.dirname(_NIMM_DATA) and _b.startswith('.env'):
+        return True
+    if not rp.startswith(_NIMM_DATA + _nimm_os.sep):
         return False
-    _b = _nimm_os.path.basename(rp)
-    return _b.startswith('.nimm_') or _b == 'users.json' or (_b.startswith('nimm_') and '.db' in _b)
+    return (_b.startswith('.nimm_') or _b.startswith('.env')
+            or _b.startswith(('users.json', 'appareils.json', 'nimm_global'))
+            or (_b.startswith('nimm_') and '.db' in _b))
 def _nimm_deny_secret(path):
     raise PermissionError(
         "CoaNIMM a bloque l'acces a un fichier protege de NIMM (cles, profils ou bases) : "

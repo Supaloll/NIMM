@@ -4619,24 +4619,12 @@ async def save_global_keys(req: ApiKeysSetting):
     if not _db.is_current_user_admin():
         raise HTTPException(403, detail=(
             "Seul le profil administrateur peut modifier les clés globales."))
-    import os as _os
-    _gpath = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'data', 'nimm_global.json')
-    existing = {}
-    if _os.path.exists(_gpath):
-        try:
-            with open(_gpath, 'r', encoding='utf-8') as _f:
-                existing = json.loads(_f.read())
-        except Exception as _e:
-            # Fichier présent mais illisible : on refuse d'écrire, pour ne pas
-            # écraser un contenu existant (potentiellement récupérable).
-            print(f"[GLOBAL-KEYS] Lecture impossible avant écriture ({_gpath}) : {_e}")
-            raise HTTPException(500, detail="Fichier de clés globales illisible — écriture annulée pour éviter une perte de données.")
-    current_keys = existing.get('api_keys', {})
-    updates = req.dict(exclude_none=True)
-    current_keys.update({k: v for k, v in updates.items() if v})
-    existing['api_keys'] = current_keys
-    with open(_gpath, 'w', encoding='utf-8') as _f:
-        _f.write(json.dumps(existing, ensure_ascii=False, indent=2))
+    try:
+        _db.enregistrer_cles_globales(req.dict(exclude_none=True))
+    except Exception as _e:
+        # Fichier illisible ou chiffrement indisponible : on n'écrit rien.
+        print(f"[GLOBAL-KEYS] Écriture annulée : {_e}")
+        raise HTTPException(500, detail="Clés globales non enregistrées : fichier illisible ou chiffrement indisponible.")
     return {"status": "ok"}
 
 
@@ -5214,7 +5202,8 @@ async def tts_voices():
         if _users: set_user_context(_users[0]['id'])
     try:
         from modules.tts import list_voices
-        return {"voices": list_voices()}
+        import asyncio as _aio_v
+        return {"voices": await _aio_v.to_thread(list_voices)}
     except Exception as e:
         return {"voices": [], "error": str(e)}
 
@@ -5227,7 +5216,8 @@ async def coanimm_list_voices():
         if _users: set_user_context(_users[0]['id'])
     try:
         from modules.tts import list_voices
-        voices = list_voices()
+        import asyncio as _aio_v
+        voices = await _aio_v.to_thread(list_voices)
         return {"voices": [{"id": v["id"], "label": v["label"], "engine": v.get("engine","")} for v in voices]}
     except Exception as e:
         return {"voices": [], "error": str(e)}
@@ -5236,6 +5226,17 @@ async def coanimm_list_voices():
 # ══════════════════════════════════════════
 # VOICE BANKING — Voxtral TTS (Mistral)
 # ══════════════════════════════════════════
+
+async def _lire_url(req, timeout):
+    """Appel réseau urllib fait à part, pour ne pas figer le serveur."""
+    import asyncio, urllib.request
+
+    def _lire():
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+
+    return await asyncio.to_thread(_lire)
+
 
 class VoiceCreateReq(BaseModel):
     name: str
@@ -5279,8 +5280,7 @@ async def voice_create(name: str = Form(...), language: str = Form("fr"),
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read())
+        data = json.loads(await _lire_url(req, 30))
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
         raise HTTPException(502, f"Erreur Mistral API : {e.code} — {detail}")
@@ -5340,8 +5340,7 @@ async def voice_list_mistral():
         headers={"Authorization": f"Bearer {api_key}"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return {"mistral_voices": json.loads(resp.read())}
+        return {"mistral_voices": json.loads(await _lire_url(req, 15))}
     except Exception as e:
         return {"error": str(e)}
 
@@ -5371,16 +5370,15 @@ async def voice_test_tts(pid: str):
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            import base64 as _b64
-            data = json.loads(resp.read())
-            audio_b64 = data.get("audio_data", "")
-            return {
-                "ok": True,
-                "voice_id": vid,
-                "audio_bytes": len(_b64.b64decode(audio_b64)) if audio_b64 else 0,
-                "keys_in_response": list(data.keys()),
-            }
+        import base64 as _b64
+        data = json.loads(await _lire_url(req, 30))
+        audio_b64 = data.get("audio_data", "")
+        return {
+            "ok": True,
+            "voice_id": vid,
+            "audio_bytes": len(_b64.b64decode(audio_b64)) if audio_b64 else 0,
+            "keys_in_response": list(data.keys()),
+        }
     except urllib.error.HTTPError as e:
         body = ""
         try: body = e.read().decode("utf-8", errors="replace")
@@ -5413,7 +5411,7 @@ async def voice_delete_profile(pid: str):
                 method="DELETE",
                 headers={"Authorization": f"Bearer {api_key}"},
             )
-            urllib.request.urlopen(req, timeout=10)
+            await _lire_url(req, 10)
         except Exception as e:
             print(f"[VOICE] Suppression Mistral échouée : {e}")
     delete_voice_profile(pid)
@@ -5502,10 +5500,9 @@ async def voice_import(file: UploadFile = File(...), recreate: str = Form("0")):
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                mdata = json.loads(resp.read())
-                mistral_voice_id = mdata.get("id", "")
-                recreated = True
+            mdata = json.loads(await _lire_url(req, 30))
+            mistral_voice_id = mdata.get("id", "")
+            recreated = True
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")
             raise HTTPException(502, f"Erreur Mistral API : {e.code} - {detail}")
@@ -6899,6 +6896,14 @@ async def live_ws(ws: WebSocket):
     import asyncio as _aio_live
     import json as _jl
     from modules import live as _live
+
+    # Le middleware HTTP ne voit pas les WebSocket : même contrôle ici.
+    from urllib.parse import urlparse as _up
+    origine = ws.headers.get('origin')
+    if (not _sec_host_allowed(ws.headers.get('host', ''))
+            or (origine and not _sec_host_allowed(_up(origine).netloc))):
+        await ws.close(code=1008)
+        return
 
     await ws.accept()
     conn = None

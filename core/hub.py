@@ -931,7 +931,7 @@ _(Pour chaque reponse, je corrigerai automatiquement ma memoire.)_"""
             return {'count': 0, 'message': ''}
         # Extraire le nombre d'anomalies depuis le message (best-effort)
         import re as _re
-        nums = _re.findall(r'(\d+)', result[:80])
+        nums = _re.findall(r'\b(\d+)\b', result[:80])
         count = int(nums[0]) if nums else 1
         return {'count': count, 'message': result}
     except Exception as e:

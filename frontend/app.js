@@ -2351,7 +2351,7 @@ async function promptNewThreadModal() {
         if (!ttsSel) return;
         const list = voices.voices || voices;
         ttsSel.innerHTML = '<option value="">↩ Voix par défaut</option>' +
-            list.map(v => `<option value="${v.id}"${v.id===currentVoice?' selected':''}>${v.label}</option>`).join('');
+            list.map(v => `<option value="${escapeHtml(v.id)}"${v.id===currentVoice?' selected':''}>${escapeHtml(v.label)}</option>`).join('');
         _syncModalVoice();
     }).catch(() => { if (ttsSel) ttsSel.innerHTML = '<option value="">↩ Voix par défaut</option>'; });
     if (visionSel) visionSel.value = visionVal0;
@@ -2513,7 +2513,7 @@ async function promptThreadParamsModal() {
         if (!ttsSel) return;
         const list = voices.voices || voices;
         ttsSel.innerHTML = '<option value="">→ Voix par défaut</option>' +
-            list.map(v => `<option value="${v.id}"${v.id===currentVoice?' selected':''}>${v.label}</option>`).join('');
+            list.map(v => `<option value="${escapeHtml(v.id)}"${v.id===currentVoice?' selected':''}>${escapeHtml(v.label)}</option>`).join('');
         _applyParamsVoice();
     }).catch(() => _applyParamsVoice());
 

@@ -89,6 +89,10 @@ def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = Fals
     """Crée un nouveau profil et initialise sa DB.
     N'appelle PAS set_setting('user_name', ...) — c'est l'onboarding qui le fait,
     pour éviter que le frontend saute l'écran d'onboarding."""
+    # L'identifiant compose un nom de fichier : ni chemin ni caractère réservé.
+    if (not (user_id or '').strip() or '..' in user_id
+            or any(c in '\\/:*?"<>|' or ord(c) < 32 for c in user_id)):
+        raise ValueError("Identifiant de profil non valide.")
     users = _load_users()
     if any(u['id'] == user_id for u in users):
         raise ValueError(f"Profil '{user_id}' déjà existant.")
@@ -2467,10 +2471,56 @@ def _ecrire_global(data: dict) -> None:
         f.write(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+_PREFIXE_CHIFFRE = 'enc:v1:'
+
+
+def _chiffrer_valeur(valeur: str) -> str:
+    """Chiffre une clé. Lève une erreur plutôt que de produire une valeur
+    en clair ou un jeton que la clé sur disque ne saurait pas relire."""
+    jeton = _api_keys_fernet().encrypt(valeur.encode('utf-8'))
+    _api_keys_fernet().decrypt(jeton)  # relu avec la clé réellement enregistrée
+    return _PREFIXE_CHIFFRE + jeton.decode('utf-8')
+
+
+def _dechiffrer_valeur(valeur) -> str:
+    if not isinstance(valeur, str) or not valeur.startswith(_PREFIXE_CHIFFRE):
+        return valeur or ''
+    try:
+        jeton = valeur[len(_PREFIXE_CHIFFRE):].encode('utf-8')
+        return _api_keys_fernet().decrypt(jeton).decode('utf-8')
+    except Exception:
+        print('[CLES] Une clé globale est illisible : ressaisis-la dans les réglages.')
+        return ''
+
+
+def enregistrer_cles_globales(nouvelles: dict) -> None:
+    """Ajoute ou remplace des clés globales, toutes écrites chiffrées."""
+    data = {}
+    if os.path.exists(_API_KEYS_GLOBAL_FILE):
+        with open(_API_KEYS_GLOBAL_FILE, 'r', encoding='utf-8') as f:
+            data = json.loads(f.read())  # illisible : on n'écrase rien
+    cles = dict(data.get('api_keys') or {})
+    cles.update({k: v for k, v in (nouvelles or {}).items() if v})
+    for nom, valeur in cles.items():
+        if isinstance(valeur, str) and valeur and not valeur.startswith(_PREFIXE_CHIFFRE):
+            cles[nom] = _chiffrer_valeur(valeur)
+    data['api_keys'] = cles
+    _ecrire_global(data)
+
+
 def _cles_globales() -> dict:
-    """Clés partagées de `data/nimm_global.json` (section `api_keys`)."""
+    """Clés partagées de `data/nimm_global.json` (section `api_keys`), en clair.
+    Une clé encore écrite en clair dans le fichier est chiffrée au passage."""
     cles = _lire_global().get('api_keys') or {}
-    return cles if isinstance(cles, dict) else {}
+    if not isinstance(cles, dict):
+        return {}
+    if any(isinstance(v, str) and v and not v.startswith(_PREFIXE_CHIFFRE)
+           for v in cles.values()):
+        try:
+            enregistrer_cles_globales({})
+        except Exception as e:
+            print('[CLES] Chiffrement des clés globales impossible : ' + str(e))
+    return {k: _dechiffrer_valeur(v) for k, v in cles.items()}
 
 
 def get_cles_globales_fournies() -> list:
@@ -3387,9 +3437,12 @@ def set_external_key(service_id: str, key: str, label: str = '') -> None:
         conn.close()
         return
     try:
-        key_enc = _api_keys_fernet().encrypt(key.encode('utf-8')).decode('utf-8')
-    except Exception:
-        key_enc = key
+        jeton = _api_keys_fernet().encrypt(key.encode('utf-8'))
+        _api_keys_fernet().decrypt(jeton)
+        key_enc = jeton.decode('utf-8')
+    except Exception as e:
+        conn.close()
+        raise RuntimeError('Chiffrement impossible, clé non enregistrée : ' + str(e))
     conn.execute(
         '''INSERT INTO external_api_keys (service_id, key_enc, label, updated_at)
            VALUES (?, ?, ?, datetime('now'))
