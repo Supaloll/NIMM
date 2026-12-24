@@ -1508,6 +1508,11 @@ def build_system_prompt(mask: dict, memory_context: str, carnet_notes: list = No
         '                               Nécessite clé API INSEE dans Paramètres > Services externes.\n'
         '• search_annuaire(query) → annuaire officiel du service public : mairie, préfecture,\n'
         '                               CAF, MDPH… avec adresse, téléphone, horaires et site.\n'
+        '• search_europeana(query) → patrimoine culturel européen numérisé (Europeana).\n'
+        '                               Nécessite une clé dans Paramètres > Services externes.\n'
+        '• translate_deepl(text, target_lang) → traduction par DeepL, UNIQUEMENT si l\'utilisateur\n'
+        '                               nomme DeepL : le texte part chez un tiers. Ne jamais y envoyer\n'
+        '                               de document confidentiel sans son accord ; répéter l\'avertissement rendu.\n'
         '• search_datagouv(query) → jeux de données open data français (data.gouv.fr).\n'
         '                               Retourne titre, organisation, description et URL.\n'
         '• describe_image(url, prompt) → décrit une image depuis une URL.\n'
@@ -2511,6 +2516,52 @@ NIMM_TOOLS = [
                     }
                 },
                 "required": ["query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_europeana",
+            "description": (
+                "Cherche des œuvres, documents, images et enregistrements du patrimoine européen numérisé (Europeana). Nécessite une clé."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Mots recherchés."
+                    }
+                },
+                "required": ["query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "translate_deepl",
+            "description": (
+                "Traduit avec DeepL. À utiliser uniquement quand l'utilisateur demande DeepL : le texte est transmis à ce tiers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "Texte à traduire, intégral."
+                    },
+                    "target_lang": {
+                        "type": "string",
+                        "description": "Langue cible : nom français ou code (EN-GB, PT-PT, DE…)."
+                    },
+                    "source_lang": {
+                        "type": "string",
+                        "description": "Langue d'origine, facultative."
+                    }
+                },
+                "required": ["text", "target_lang"]
             }
         }
     },
@@ -4496,7 +4547,11 @@ async def _execute_tool(name: str, args: dict, thread_id: str = None) -> str:
             safe = _re.sub(r'[^\w\-]', '_', filename)[:60]
             ext = SUPPORTED_FORMATS.get(fmt.lower(), '.txt')
             filepath = _os_write.path.join(workdir, safe + ext)
-            real_path = _write_file(content, fmt, filepath, title, lang, voice)
+            # Dans un fil à part : la synthèse (mp3, daisy_audio) lance sa propre
+            # boucle. to_thread conserve le contexte utilisateur (clés).
+            import asyncio as _aio_write
+            real_path = await _aio_write.to_thread(
+                _write_file, content, fmt, filepath, title, lang, voice)
             basename = _os_write.path.basename(real_path)
             url = f"/api/coanimm/files/{basename}?thread_id={thread_id}"
             nb_chars = len(content)
@@ -4597,6 +4652,17 @@ async def _execute_tool(name: str, args: dict, thread_id: str = None) -> str:
     if name == 'search_annuaire':
         from modules.services_externes import chercher_annuaire
         return await chercher_annuaire(args.get('query', query))
+
+    if name == 'search_europeana':
+        from core.database import get_external_key
+        from modules.services_externes import chercher_europeana
+        return await chercher_europeana(args.get('query', query), get_external_key('europeana'))
+
+    if name == 'translate_deepl':
+        from core.database import get_external_key
+        from modules.services_externes import traduire_deepl
+        return await traduire_deepl(args.get('text', ''), args.get('target_lang', ''),
+                                    get_external_key('deepl'), args.get('source_lang', ''))
 
     if name == 'search_datagouv':
         _dg_query = args.get('query', query).strip()

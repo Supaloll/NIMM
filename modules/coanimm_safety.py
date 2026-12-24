@@ -138,7 +138,7 @@ _CAP_HELPER_CALLS = {
     'nimm_audio_overview': 'recherche',
     'nimm_generate_image': 'image', 'nimm_coloring_page': 'image',
     'nimm_wikipedia': 'recherche', 'nimm_wikidata': 'recherche',
-    'nimm_sirene': 'recherche', 'nimm_annuaire': 'recherche', 'nimm_datagouv': 'recherche', 'nimm_meteo': 'recherche',
+    'nimm_sirene': 'recherche', 'nimm_annuaire': 'recherche', 'nimm_europeana': 'recherche', 'nimm_deepl': 'recherche', 'nimm_datagouv': 'recherche', 'nimm_meteo': 'recherche',
     'nimm_mistral_agent': 'recherche', 'nimm_mistral_list_agents': 'recherche',
     # nimm_qr_code : bénin (local uniquement, pas de réseau externe)
 }

@@ -512,9 +512,12 @@ async def _write_daisy_audio_async(content: str, dirpath: str,
 
         # Générer audio via edge-tts
         full_text = f"{sec_title}. " + " ".join(paras)
-        communicate = edge_tts.Communicate(full_text, voice)
         mp3_path = os.path.join(dirpath, mp3_name)
-        await communicate.save(mp3_path)
+        if voice.startswith('elevenlabs:'):
+            Path(mp3_path).write_bytes(_mp3_elevenlabs(full_text, voice))
+        else:
+            communicate = edge_tts.Communicate(full_text, voice.removeprefix('edge:'))
+            await communicate.save(mp3_path)
 
         # Durée approx (edge-tts → MP3, ~150 mots/min, 1 mot ≈ 5 chars)
         dur_s = max(2, len(full_text) // 12)
@@ -603,11 +606,22 @@ async def _write_daisy_audio_async(content: str, dirpath: str,
 
 # ── MP3 ───────────────────────────────────────────────────────────────────────
 
+def _mp3_elevenlabs(texte: str, voice: str) -> bytes:
+    from modules.tts import synthesize_elevenlabs
+    audio = synthesize_elevenlabs(texte, voice[11:])
+    if not audio:
+        raise RuntimeError('ElevenLabs : aucun texte à lire.')
+    return audio
+
 async def _write_mp3_async(content: str, filepath: str,
                             title: str = 'Document', lang: str = 'fr',
                             voice: str = ''):
-    """Génère un fichier MP3 via edge-tts."""
+    """Génère un fichier MP3 via edge-tts, ou ElevenLabs si la voix le demande."""
+    if voice.startswith('elevenlabs:'):
+        Path(filepath).write_bytes(_mp3_elevenlabs(content, voice))
+        return
     import edge_tts
+    voice = voice.removeprefix('edge:')
     if not voice:
         voice_map = {
             'fr': 'fr-FR-DeniseNeural',

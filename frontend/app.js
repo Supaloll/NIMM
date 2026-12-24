@@ -308,13 +308,28 @@ function _resolveVoice() {
     return 'ff_siwis';
 }
 
+let _derniereErreurVoix = '';
+
+// Voix à quota (ElevenLabs) : dire pourquoi la lecture reste muette, une seule
+// fois par motif et non à chaque phrase.
+async function _signalerEchecVoix(r, voice) {
+    if (!voice.startsWith('elevenlabs:')) return;
+    const data = await r.json().catch(() => ({}));
+    const motif = String(data.detail || 'ElevenLabs : la synthèse a échoué.').replace(/^Erreur TTS : /, '');
+    if (motif === _derniereErreurVoix) return;
+    _derniereErreurVoix = motif;
+    _notify(motif, 'error');
+}
+
 async function _fetchAudio(sentence) {
+    const voice = _resolveVoice();
     const r = await fetch('/api/tts/speak', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ text: sentence, voice: _resolveVoice() })
+        body:    JSON.stringify({ text: sentence, voice })
     });
-    if (!r.ok) return null;
+    if (!r.ok) { _signalerEchecVoix(r, voice); return null; }
+    _derniereErreurVoix = '';
     const blob = await r.blob();
     return URL.createObjectURL(blob);
 }
@@ -4901,7 +4916,10 @@ async function doExport(format) {
         const r = await fetch('/api/export', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items, format }),
+            // Voix ElevenLabs choisie : l'export MP3 l'utilise aussi.
+            body: JSON.stringify({ items, format,
+                voice: (localStorage.getItem('nimm-voice') || '').startsWith('elevenlabs:')
+                    ? localStorage.getItem('nimm-voice') : '' }),
         });
         if (!r.ok) throw new Error(await r.text());
         const blob = await r.blob();
@@ -5530,7 +5548,7 @@ document.getElementById('preview-voice-btn')?.addEventListener('click', async ()
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify({ text: "Bonjour, je suis NIMM. Je parle, j'écoute, et j'ai une mémoire d'éléphant — ce qui est plutôt rare pour un logiciel.", voice })
         });
-        if (!r.ok) throw new Error();
+        if (!r.ok) { _derniereErreurVoix = ''; _signalerEchecVoix(r, voice); throw new Error(); }
         const blob  = await r.blob();
         const url   = URL.createObjectURL(blob);
         const audio = new Audio(url);
@@ -16054,6 +16072,8 @@ const LIVE_NOMS_OUTILS = {
     search_sirene:       'le registre des entreprises',
     search_datagouv:     'les données publiques',
     search_annuaire:     'l’annuaire du service public',
+    search_europeana:    'Europeana',
+    translate_deepl:     'la traduction DeepL',
     describe_image:      'une image',
     interroger_appareils: 'tes modes d’emploi',
 };

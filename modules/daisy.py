@@ -67,6 +67,36 @@ def _pcm_to_mp3(pcm_bytes: bytes, sample_rate: int = 24000,
     return enc.encode(pcm_bytes) + enc.flush()
 
 
+def _duree_mp3(data: bytes) -> float:
+    """Durée en secondes, en additionnant les trames MPEG audio couche III.
+
+    Le débit varie selon le moteur (Edge, ElevenLabs, Mistral) : le déduire de
+    la taille du fichier décalait la synchronisation texte et son.
+    """
+    debits = {3: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+              2: (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)}
+    debits[0] = debits[2]
+    freqs = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+    i, duree, n = 0, 0.0, len(data)
+    while i + 4 <= n:
+        if data[i:i + 3] == b'ID3' and i + 10 <= n:
+            t = data[i + 6:i + 10]
+            i += 10 + ((t[0] << 21) | (t[1] << 14) | (t[2] << 7) | t[3])
+            continue
+        b1, b2 = data[i + 1], data[i + 2]
+        version, couche = (b1 >> 3) & 3, (b1 >> 1) & 3
+        debit, freq = b2 >> 4, (b2 >> 2) & 3
+        if (data[i] != 0xFF or b1 & 0xE0 != 0xE0 or version == 1 or couche != 1
+                or debit in (0, 15) or freq == 3):
+            i += 1
+            continue
+        hz = freqs[version][freq]
+        echantillons = 1152 if version == 3 else 576
+        duree += echantillons / hz
+        i += (echantillons // 8) * debits[version][debit] * 1000 // hz + ((b2 >> 1) & 1)
+    return duree
+
+
 def _synthesize_section(text: str, voice: str, style: str, api_key: str = "") -> tuple[bytes, float]:
     """Synthétise un texte → (mp3_bytes, durée_secondes).
 
@@ -87,12 +117,15 @@ def _synthesize_section(text: str, voice: str, style: str, api_key: str = "") ->
             duration = len(pcm) / (24000 * 2)   # 24 kHz, 16-bit mono
             mp3 = _pcm_to_mp3(pcm, sample_rate=24000)
         else:
-            # Audio déjà encodé (edge TTS → mp3) : durée estimée à 128kbps
+            # Audio déjà encodé en MP3
             mp3 = audio_bytes
-            duration = len(mp3) * 8 / (64 * 1000)
+            duration = _duree_mp3(mp3) or len(mp3) * 8 / (64 * 1000)
 
         return mp3, duration
     except Exception as e:
+        # Voix payante à quota : mieux vaut l'erreur qu'un livre sans son.
+        if voice.startswith('elevenlabs:'):
+            raise RuntimeError(str(e))
         print(f"[DAISY] Synthèse échouée : {e}")
         return b'', 0.0
 

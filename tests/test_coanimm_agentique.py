@@ -6939,6 +6939,101 @@ def test_consentement_documents_cloud():
     ok('consentement documents cloud : memorise une fois, annonce une fois, revocable')
 
 
+def test_deepl_et_europeana():
+    """Réponses simulées : aucun réseau, aucune clé réelle."""
+    import asyncio, httpx, json
+    from modules import services_externes as se
+
+    assert se.code_langue_deepl('Portugais') == 'PT-PT'
+    assert se.code_langue_deepl('anglais américain') == 'EN-US'
+    assert se.code_langue_deepl('de') == 'DE'
+    assert se.code_langue_deepl('klingon') == ''
+
+    vus = []
+    def repondre(requete):
+        vus.append(requete)
+        if 'deepl' in requete.url.host:
+            return httpx.Response(200, json={'translations': [{'text': 'Good morning'}]})
+        return httpx.Response(200, json={'totalResults': 1, 'items': [{
+            'title': ['Carte ancienne'], 'year': ['1850'], 'type': 'IMAGE',
+            'dataProvider': ['Musée Test'], 'guid': 'https://www.europeana.eu/item/1?utm=x'}]})
+
+    vrai = httpx.AsyncClient
+    class Faux(vrai):
+        def __init__(self, *a, **k):
+            k['transport'] = httpx.MockTransport(repondre)
+            super().__init__(*a, **k)
+    httpx.AsyncClient = Faux
+    try:
+        r = asyncio.run(se.traduire_deepl('Bonjour', 'anglais', 'factice:fx'))
+        assert 'Good morning' in r and se.AVIS_DEEPL_GRATUIT in r, r
+        assert vus[-1].url.host == 'api-free.deepl.com'
+        assert vus[-1].headers['Authorization'] == 'DeepL-Auth-Key factice:fx'
+        assert json.loads(vus[-1].content) == {'text': ['Bonjour'], 'target_lang': 'EN-GB'}
+        r = asyncio.run(se.traduire_deepl('Bonjour', 'anglais', 'factice-pro'))
+        assert vus[-1].url.host == 'api.deepl.com' and se.AVIS_DEEPL_GRATUIT not in r
+
+        r = asyncio.run(se.chercher_europeana('carte "Paris"', 'factice'))
+        assert 'Carte ancienne' in r and 'Musée Test' in r and 'utm' not in r, r
+        assert vus[-1].headers['X-Api-Key'] == 'factice'
+        assert 'factice' not in str(vus[-1].url)
+        assert vus[-1].url.params['query'] == 'carte AND Paris'
+
+        n = len(vus)
+        assert 'aucune clé' in asyncio.run(se.traduire_deepl('Bonjour', 'anglais', ''))
+        assert 'aucune clé' in asyncio.run(se.chercher_europeana('carte', ''))
+        assert len(vus) == n, "sans clé, rien ne doit partir"
+    finally:
+        httpx.AsyncClient = vrai
+    PASSED.append('deepl_et_europeana')
+
+
+def test_voix_elevenlabs():
+    """Synthèse, découpage, erreurs lisibles, durée MP3 : tout est simulé."""
+    import io, json, urllib.request, urllib.error
+    from modules import tts, daisy
+
+    blocs = tts._decouper_elevenlabs('Une phrase assez courte. ' * 50 + 'x' * 90, limite=80)
+    assert all(len(b) <= 80 for b in blocs) and len(blocs) > 10
+    assert ''.join(blocs).replace(' ', '') == ('Unephraseassezcourte.' * 50 + 'x' * 90)
+
+    # 100 trames MPEG-1 couche III, 128 kbit/s, 44,1 kHz, précédées d'un bloc ID3
+    trame = bytes([0xFF, 0xFB, 0x90, 0x00]) + bytes(413)
+    mp3 = b'ID3' + bytes([4, 0, 0, 0, 0, 0, 5]) + bytes(5) + trame * 100
+    assert abs(daisy._duree_mp3(mp3) - 100 * 1152 / 44100) < 0.001
+
+    vus = []
+    class Reponse(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    def repondre(req, timeout=0):
+        vus.append(req)
+        return Reponse(mp3)
+    def refuser(req, timeout=0):
+        raise urllib.error.HTTPError(req.full_url, 401, 'x', {},
+                                     io.BytesIO(b'{"detail":{"status":"quota_exceeded"}}'))
+    vrai = urllib.request.urlopen
+    try:
+        urllib.request.urlopen = repondre
+        audio, media = tts.synthesize('Bonjour à tous.', 'elevenlabs:abc123', api_key='factice')
+        assert audio == mp3 and media == 'audio/mpeg'
+        assert vus[-1].get_header('Xi-api-key') == 'factice'
+        assert '/v1/text-to-speech/abc123' in vus[-1].full_url
+        assert json.loads(vus[-1].data)['model_id'] == 'eleven_multilingual_v2'
+
+        urllib.request.urlopen = refuser
+        for appel in (lambda: tts.synthesize('Bonjour.', 'elevenlabs:abc', api_key='factice'),
+                      lambda: daisy._synthesize_section('Bonjour.', 'elevenlabs:abc', '', 'factice')):
+            try:
+                appel()
+                assert False, 'une erreur de quota doit remonter'
+            except RuntimeError as e:
+                assert 'quota' in str(e)
+    finally:
+        urllib.request.urlopen = vrai
+    PASSED.append('voix_elevenlabs')
+
+
 def test_sirene_et_annuaire():
     """Sirene envoyait la clé dans « Authorization » (ancien portail) et lisait
     plusieurs champs au mauvais niveau. Réponses simulées : aucun réseau, aucune clé."""
@@ -7085,6 +7180,8 @@ if __name__ == '__main__':
                test_consentement_documents_cloud,
                test_live_chaine_parle_sans_fuite,
                test_stt_faster_whisper_avec_repli,
-               test_sirene_et_annuaire]:
+               test_sirene_et_annuaire,
+               test_deepl_et_europeana,
+               test_voix_elevenlabs]:
         fn()
     print(f"\nTOUS LES TESTS PASSENT ({len(PASSED)} scénarios).")

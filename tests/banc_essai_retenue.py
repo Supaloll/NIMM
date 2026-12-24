@@ -86,7 +86,7 @@ OUTILS_CONSULTATION = {
     'get_exchange_rate', 'geocode_address', 'extract_url_content',
     'read_video_transcript', 'interroger_appareils',
     'lookup_book', 'get_country_info', 'search_commune', 'search_wikipedia',
-    'search_wikidata', 'search_sirene', 'search_annuaire', 'search_datagouv', 'describe_image',
+    'search_wikidata', 'search_sirene', 'search_annuaire', 'search_europeana', 'translate_deepl', 'search_datagouv', 'describe_image',
     'list_files', 'read_file', 'extract_document_text', 'summarize_document',
     'list_ricochets',
     # Le coach : composer une séance et afficher sa carte ne fait qu'OUVRIR un

@@ -3,6 +3,7 @@
 # Services externes interrogés à la demande :
 #   - INSEE Sirene 3.11 (clé d'intégration du portail portail-api.insee.fr)
 #   - Annuaire de l'administration, service-public.gouv.fr (sans clé)
+#   - DeepL (traduction) et Europeana (patrimoine), avec clé
 # La clé est reçue en argument : le module ne lit ni la base ni les réglages.
 # Toute fonction rend un texte lisible, jamais une exception.
 # ============================================
@@ -242,3 +243,137 @@ async def chercher_annuaire(saisie: str) -> str:
         return formater_annuaire(resultats, saisie)
     except Exception as e:
         return f"[Erreur annuaire du service public\u00a0: {e}]"
+
+
+# ══════════════════════════════════════════
+# DEEPL
+# ══════════════════════════════════════════
+
+# Au-delà, DeepL refuse la requête (128 Kio, enveloppe comprise).
+_DEEPL_MAX_OCTETS = 100_000
+
+_DEEPL_LANGUES = {
+    'francais': 'FR', 'anglais': 'EN-GB', 'anglais britannique': 'EN-GB',
+    'anglais americain': 'EN-US', 'allemand': 'DE', 'espagnol': 'ES',
+    'italien': 'IT', 'portugais': 'PT-PT', 'portugais europeen': 'PT-PT',
+    'portugais bresilien': 'PT-BR', 'portugais du bresil': 'PT-BR',
+    'neerlandais': 'NL', 'polonais': 'PL', 'russe': 'RU', 'japonais': 'JA',
+    'chinois': 'ZH', 'arabe': 'AR', 'grec': 'EL', 'suedois': 'SV',
+    'danois': 'DA', 'roumain': 'RO', 'turc': 'TR', 'ukrainien': 'UK',
+    'en': 'EN-GB', 'pt': 'PT-PT',
+}
+
+AVIS_DEEPL_GRATUIT = (
+    "Avertissement : avec une clé gratuite, DeepL peut conserver le texte transmis "
+    "et s'en servir pour entraîner ses modèles. Ses conditions excluent les "
+    "données confidentielles ou personnelles.")
+
+
+def code_langue_deepl(saisie: str) -> str:
+    brut = " ".join((saisie or '').strip().lower().split())
+    sans_accent = brut.translate(str.maketrans('éèêëçïîôûù', 'eeeeciiouu'))
+    if sans_accent in _DEEPL_LANGUES:
+        return _DEEPL_LANGUES[sans_accent]
+    if re.fullmatch(r'[a-z]{2}(-[a-z]{2,4})?', brut):
+        return brut.upper()
+    return ''
+
+
+async def traduire_deepl(texte: str, langue: str, cle: str, source: str = '') -> str:
+    texte = (texte or '').strip()
+    cle = (cle or '').strip()
+    if not cle:
+        return ("[DeepL\u00a0: aucune clé. L'ajouter dans Paramètres, Services externes, "
+                "DeepL.]")
+    if not texte:
+        return "[Texte vide]"
+    cible = code_langue_deepl(langue)
+    if not cible:
+        return f"[DeepL\u00a0: langue cible non reconnue «\u00a0{langue}\u00a0».]"
+    if len(texte.encode('utf-8')) > _DEEPL_MAX_OCTETS:
+        return "[DeepL\u00a0: texte trop long, à découper en parties plus courtes.]"
+    gratuit = cle.endswith(':fx')
+    hote = "https://api-free.deepl.com" if gratuit else "https://api.deepl.com"
+    corps = {"text": [texte], "target_lang": cible}
+    origine = code_langue_deepl(source)
+    if origine:
+        corps["source_lang"] = origine.split('-')[0]
+    try:
+        async with httpx.AsyncClient(timeout=30.0, headers={"User-Agent": "NIMM/1.0"}) as client:
+            r = await client.post(f"{hote}/v2/translate", json=corps,
+                                  headers={"Authorization": f"DeepL-Auth-Key {cle}"})
+        if r.status_code == 403:
+            return "[DeepL\u00a0: clé refusée.]"
+        if r.status_code == 456:
+            return "[DeepL\u00a0: quota de caractères épuisé.]"
+        if r.status_code == 429:
+            return "[DeepL\u00a0: trop de requêtes, réessayer dans un instant.]"
+        if r.status_code != 200:
+            return f"[Erreur DeepL\u00a0: code {r.status_code}]"
+        traductions = r.json().get("translations") or []
+        if not traductions:
+            return "[DeepL\u00a0: réponse sans traduction.]"
+        resultat = f"Traduction DeepL ({cible})\u00a0:\n\n{traductions[0].get('text', '')}"
+        if gratuit:
+            resultat += "\n\n" + AVIS_DEEPL_GRATUIT
+        return resultat
+    except Exception as e:
+        return f"[Erreur DeepL\u00a0: {e}]"
+
+
+# ══════════════════════════════════════════
+# EUROPEANA
+# ══════════════════════════════════════════
+
+_EUROPEANA = "https://api.europeana.eu/record/v2/search.json"
+_EUROPEANA_TYPES = {"TEXT": "texte", "IMAGE": "image", "SOUND": "son",
+                    "VIDEO": "vidéo", "3D": "objet 3D"}
+
+
+def _premier(valeur) -> str:
+    if isinstance(valeur, list):
+        valeur = valeur[0] if valeur else ''
+    return str(valeur or '').strip()
+
+
+def formater_europeana(notices: list, total: int, saisie: str) -> str:
+    blocs = [f"Europeana, {total} résultat(s) pour «\u00a0{saisie}\u00a0», "
+             f"les {len(notices[:5])} premiers\u00a0:"]
+    for n in notices[:5]:
+        lignes = [_premier(n.get("title")) or "Notice sans titre"]
+        for libelle, texte in (
+                ("Auteur", _premier(n.get("dcCreator"))),
+                ("Année", _premier(n.get("year"))),
+                ("Type", _EUROPEANA_TYPES.get(n.get("type"), n.get("type") or "")),
+                ("Conservé par", _premier(n.get("dataProvider"))),
+                ("Droits", _premier(n.get("rights"))),
+                ("Notice", str(n.get("guid") or "").split("?")[0])):
+            if texte:
+                lignes.append(f"{libelle}\u00a0: {texte}")
+        blocs.append("\n".join(lignes))
+    return "\n\n".join(blocs)
+
+
+async def chercher_europeana(saisie: str, cle: str) -> str:
+    saisie = (saisie or '').strip()
+    if not (cle or '').strip():
+        return ("[Europeana\u00a0: aucune clé. L'ajouter dans Paramètres, Services externes, "
+                "Europeana.]")
+    mots = re.sub(r'[+\-&|!(){}\[\]^"~*?:\\/]', ' ', saisie).split()
+    if not mots:
+        return "[Requête vide]"
+    try:
+        async with httpx.AsyncClient(timeout=_DELAI, headers={"User-Agent": "NIMM/1.0"}) as client:
+            r = await client.get(_EUROPEANA, params={"query": " AND ".join(mots), "rows": "5"},
+                                 headers={"X-Api-Key": cle.strip()})
+        if r.status_code in (401, 403):
+            return "[Europeana\u00a0: clé refusée.]"
+        if r.status_code != 200:
+            return f"[Erreur Europeana\u00a0: code {r.status_code}]"
+        donnees = r.json()
+        notices = donnees.get("items") or []
+        if not notices:
+            return f"Aucun résultat Europeana pour «\u00a0{saisie}\u00a0»."
+        return formater_europeana(notices, donnees.get("totalResults", len(notices)), saisie)
+    except Exception as e:
+        return f"[Erreur Europeana\u00a0: {e}]"

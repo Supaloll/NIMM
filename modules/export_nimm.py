@@ -243,7 +243,14 @@ def _to_pdf(items: list, ts: str):
 
 # ─── MP3 ──────────────────────────────────────────────────────────────────────
 
-async def _to_mp3(items: list, ts: str):
+async def _to_mp3(items: list, ts: str, voice: str = ''):
+    if voice.startswith('elevenlabs:'):
+        import asyncio
+        from modules.tts import synthesize_elevenlabs
+        audio = await asyncio.to_thread(synthesize_elevenlabs, _full_text(items), voice[11:])
+        if not audio:
+            raise RuntimeError('ElevenLabs : aucun texte à lire.')
+        return audio, f"export_nimm_{ts}.mp3", "audio/mpeg"
     try:
         import edge_tts
     except ImportError:
@@ -266,7 +273,7 @@ async def _to_mp3(items: list, ts: str):
 
 # ─── Point d'entrée ───────────────────────────────────────────────────────────
 
-async def export_messages(items: list, fmt: str) -> tuple:
+async def export_messages(items: list, fmt: str, voice: str = "") -> tuple:
     """
     items : list de {role: 'user'|'assistant', content: str}
     fmt   : 'txt' | 'docx' | 'pdf' | 'rtf' | 'odt' | 'epub' | 'mp3'
@@ -291,6 +298,6 @@ async def export_messages(items: list, fmt: str) -> tuple:
     elif fmt == "epub":
         return _to_epub(items, ts)
     elif fmt == "mp3":
-        return await _to_mp3(items, ts)
+        return await _to_mp3(items, ts, voice)
     else:
         raise ValueError(f"Format non supporté : {fmt}")

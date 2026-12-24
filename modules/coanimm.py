@@ -194,6 +194,9 @@ GENERATE_SYSTEM_PROMPT = (
     "Retourne le chemin du fichier .daisy.\n"
     "nimm_annuaire(query) : annuaire officiel du service public (adresse, téléphone, "
     "horaires, site). Exemple : nimm_annuaire('mairie Montreuil').\n"
+    "nimm_europeana(query) : patrimoine culturel européen numérisé (clé requise).\n"
+    "nimm_deepl(text, target_lang) : traduction par DeepL, seulement si l'utilisateur "
+    "demande DeepL (le texte part chez un tiers).\n"
     "nimm_veille(requete='', url='', nb=8, depuis_jours=None) : recherche par le SENS "
     "(Exa). Donne une requête OU une adresse : avec une adresse, on cherche ce qui "
     "RESSEMBLE à cette page. Complète search_web, qui cherche des mots.\n"
@@ -929,6 +932,24 @@ def _build_prologue(thread_id: str, workdir: str) -> str:
         "    with _nimm_ur.urlopen(_req, timeout=15) as _r:\n"
         "        return _nimm_json.loads(_r.read()).get(\"result\", \"\")\n"
     ) % tid
+    eu = (
+        "def nimm_europeana(query, _tid='%s'):\n"
+        "    _data = _nimm_json.dumps({\"query\": query, \"thread_id\": _tid}).encode()\n"
+        "    _req = _nimm_ur.Request(\n"
+        "        \"http://localhost:8080/api/coanimm/europeana\",\n"
+        "        data=_data, headers={\"Content-Type\": \"application/json\"})\n"
+        "    with _nimm_ur.urlopen(_req, timeout=40) as _r:\n"
+        "        return _nimm_json.loads(_r.read()).get(\"result\", \"\")\n"
+    ) % tid
+    dl = (
+        "def nimm_deepl(text, target_lang, source_lang='', _tid='%s'):\n"
+        "    _data = _nimm_json.dumps({\"text\": text, \"target_lang\": target_lang, \"source_lang\": source_lang, \"thread_id\": _tid}).encode()\n"
+        "    _req = _nimm_ur.Request(\n"
+        "        \"http://localhost:8080/api/coanimm/deepl\",\n"
+        "        data=_data, headers={\"Content-Type\": \"application/json\"})\n"
+        "    with _nimm_ur.urlopen(_req, timeout=40) as _r:\n"
+        "        return _nimm_json.loads(_r.read()).get(\"result\", \"\")\n"
+    ) % tid
     sr = (
         "def nimm_sirene(query, _tid='%s'):\n"
         "    _data = _nimm_json.dumps({\"query\": query, \"thread_id\": _tid}).encode()\n"
@@ -958,6 +979,8 @@ def _build_prologue(thread_id: str, workdir: str) -> str:
     ) % tid
     parts.append(sr if "sirene" not in _disabled else _stub("nimm_sirene", "rechercher une entreprise INSEE"))
     parts.append(an if "annuaire" not in _disabled else _stub("nimm_annuaire", "chercher un service public"))
+    parts.append(eu if "europeana" not in _disabled else _stub("nimm_europeana", "chercher dans Europeana"))
+    parts.append(dl if "deepl" not in _disabled else _stub("nimm_deepl", "traduire avec DeepL"))
     parts.append(dg if "datagouv" not in _disabled else _stub("nimm_datagouv", "rechercher sur data.gouv.fr"))
     parts.append(mt if "meteo" not in _disabled else _stub("nimm_meteo", "obtenir la meteo"))
 

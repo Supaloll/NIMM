@@ -727,6 +727,7 @@ async def summary_route(thread_id: str):
 class ExportRequest(BaseModel):
     items: list   # [{role, content}]
     format: str   # txt | docx | pdf | rtf | odt | epub | mp3
+    voice: str = ""   # mp3 seulement : voix « elevenlabs:<id> » choisie
 
 @app.post("/api/export")
 async def export_route(req: ExportRequest):
@@ -734,7 +735,7 @@ async def export_route(req: ExportRequest):
     from modules.export_nimm import export_messages
     from fastapi.responses import Response
     try:
-        data, filename, mime = await export_messages(req.items, req.format)
+        data, filename, mime = await export_messages(req.items, req.format, req.voice)
         return Response(
             content=data,
             media_type=mime,
@@ -3148,6 +3149,8 @@ _COANIMM_TOOLS = [
     {"tool": "wikidata", "label": "Interroger Wikidata (données structurées)", "category": "Recherche & web"},
     {"tool": "sirene", "label": "Annuaire entreprises (INSEE Sirene)", "category": "Recherche & web"},
     {"tool": "annuaire", "label": "Annuaire du service public", "category": "Recherche & web"},
+    {"tool": "europeana", "label": "Europeana (patrimoine numérisé)", "category": "Recherche & web"},
+    {"tool": "deepl", "label": "Traduire avec DeepL", "category": "Texte & langue"},
     {"tool": "datagouv", "label": "Recherche data.gouv.fr", "category": "Recherche & web"},
     {"tool": "meteo", "label": "Météo (Open-Meteo, sans clé)", "category": "Recherche & web"},
     {"tool": "mistral_agent", "label": "Invoquer un agent Mistral (Vibe)", "category": "Agents"},
@@ -3524,6 +3527,8 @@ async def coanimm_make_daisy(req: CoanimmMakeDaisyReq):
             _voxtral_key = (get_api_keys_effectives().get("mistral") or "").strip()
         except Exception:
             pass
+    if voice.startswith("elevenlabs:"):
+        _voxtral_key = get_external_key("elevenlabs")
     try:
         from modules.daisy import build_daisy
         from modules.coanimm import _workspace_dir
@@ -3599,7 +3604,8 @@ async def coanimm_speak(req: CoanimmSpeakReq):
         from modules.coanimm import _workspace_dir
         voice = (req.voice or "").strip() or DEFAULT_VOICE
         data, media = await _aio.get_event_loop().run_in_executor(
-            None, _ft.partial(synthesize, text[:8000], voice))
+            None, _ft.partial(synthesize, text[:8000], voice, api_key=(
+                get_external_key("elevenlabs") if voice.startswith("elevenlabs:") else "")))
     except Exception as e:
         return {"status": "error", "message": f"Erreur synthèse vocale : {e}"}
     if not data:
@@ -5163,7 +5169,9 @@ async def tts_speak(req: TTSRequest):
         # utilisateur, et non à l'intérieur de synthesize() (cf. bug voix Gemini
         # muettes malgré une clé configurée — ARCHITECTURE.md).
         _synth_key = ''
-        if voice.startswith('voxtral:'):
+        if voice.startswith('elevenlabs:'):
+            _synth_key = get_external_key('elevenlabs')
+        elif voice.startswith('voxtral:'):
             try:
                 from core.database import get_api_keys_effectives
                 _synth_key = (get_api_keys_effectives().get('mistral') or '').strip()
@@ -7581,7 +7589,8 @@ _EXT_SERVICES = [
     # Outils web / géo / actualités
     {"id": "opencage",     "label": "OpenCage Geocoding",       "category": "Géo",       "needs_key": True,  "key_label": "API Key",                 "url": "https://opencagedata.com/",             "desc": "Géocodage : adresses ↔ coordonnées GPS"},
     {"id": "newsapi",      "label": "NewsAPI",                  "category": "Actualités","needs_key": True,  "key_label": "API Key",                 "url": "https://newsapi.org/",                  "desc": "Actualités mondiales (100 req/jour gratuit)"},
-    {"id": "deepl",        "label": "DeepL",                    "category": "Langue",    "needs_key": True,  "key_label": "Auth Key",                "url": "https://www.deepl.com/pro-api",         "desc": "Traduction professionnelle (500 000 car/mois gratuit)"},
+    {"id": "deepl",        "label": "DeepL",                    "category": "Langue",    "needs_key": True,  "key_label": "Auth Key",                "url": "https://www.deepl.com/pro-api",         "desc": "Traduction. Avec une clé gratuite, DeepL peut réutiliser les textes : rien de confidentiel"},
+    {"id": "elevenlabs",   "label": "ElevenLabs",               "category": "Voix",      "needs_key": True,  "key_label": "Clé API",                 "url": "https://elevenlabs.io/app/settings/api-keys", "desc": "Voix pour les lectures et exports audio ; le texte lu est transmis à ElevenLabs"},
     {"id": "wolfram",      "label": "Wolfram Alpha",            "category": "Science",   "needs_key": True,  "key_label": "App ID",                  "url": "https://products.wolframalpha.com/api/","desc": "Calculs, science, données factuelles"},
 ]
 
@@ -7643,6 +7652,37 @@ async def coanimm_annuaire(req: CoanimmAnnuaireReq):
         return {"result": "[Outil annuaire désactivé]"}
     from modules.services_externes import chercher_annuaire
     return {"result": await chercher_annuaire(req.query)}
+
+
+class CoanimmEuropeanaReq(BaseModel):
+    query: str = ""
+    thread_id: Optional[str] = None
+
+@app.post("/api/coanimm/europeana")
+async def coanimm_europeana(req: CoanimmEuropeanaReq):
+    """Cherche dans le patrimoine numérisé d'Europeana."""
+    import core.database as _db
+    if "europeana" in _db.list_coanimm_disabled_tools():
+        return {"result": "[Outil Europeana désactivé]"}
+    from modules.services_externes import chercher_europeana
+    return {"result": await chercher_europeana(req.query, get_external_key("europeana"))}
+
+
+class CoanimmDeeplReq(BaseModel):
+    text: str = ""
+    target_lang: str = ""
+    source_lang: str = ""
+    thread_id: Optional[str] = None
+
+@app.post("/api/coanimm/deepl")
+async def coanimm_deepl(req: CoanimmDeeplReq):
+    """Traduit un texte avec DeepL."""
+    import core.database as _db
+    if "deepl" in _db.list_coanimm_disabled_tools():
+        return {"result": "[Outil DeepL désactivé]"}
+    from modules.services_externes import traduire_deepl
+    return {"result": await traduire_deepl(req.text, req.target_lang,
+                                           get_external_key("deepl"), req.source_lang)}
 
 
 class CoanimmDatagouvReq(BaseModel):

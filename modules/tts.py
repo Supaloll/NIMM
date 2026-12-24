@@ -873,6 +873,8 @@ def synthesize(text: str, voice: str = DEFAULT_VOICE, style: str = '', api_key: 
         return synthesize_edge(text, voice[5:]), 'audio/mpeg'
     if voice.startswith('gemini:'):
         return synthesize_gemini(text, voice[7:], style=style, api_key=api_key), 'audio/wav'
+    if voice.startswith('elevenlabs:'):
+        return synthesize_elevenlabs(text, voice[11:], api_key=api_key), 'audio/mpeg'
     if voice.startswith('voxtral:'):
         return synthesize_voxtral(text, voice[8:], api_key=api_key), 'audio/mpeg'
     if voice.startswith('mistral:'):
@@ -946,6 +948,15 @@ def list_voices() -> list:
             })
     except Exception:
         pass
+
+    # -- ElevenLabs (seulement si une clé est enregistrée)
+    for _ev in list_elevenlabs_voices():
+        result.append({
+            'id':     'elevenlabs:' + _ev['voice_id'],
+            'label':  '🟢 ElevenLabs — ' + _ev['name'] + ' (en ligne, consomme le quota)',
+            'lang':   '🌐',
+            'engine': 'elevenlabs',
+        })
 
     # -- Mistral Audio Speech (voix preset)
     try:
@@ -1095,3 +1106,101 @@ def synthesize_mistral_speech(
         if not audio_b64:
             raise RuntimeError(f'Mistral Audio Speech : pas de audio_data : {rdata}')
         return _b64.b64decode(audio_b64)
+
+
+# ══════════════════════════════════════════
+# ELEVENLABS
+# Le texte lu part chez ElevenLabs et compte dans le quota de caractères.
+# La clé est celle des Services externes ; elle se lit dans le contexte de la
+# requête (les routes la passent à synthesize avant le fil d'exécution).
+# ══════════════════════════════════════════
+
+_ELEVEN = 'https://api.elevenlabs.io'
+_ELEVEN_BLOC = 4000   # caractères par appel
+
+
+def cle_elevenlabs() -> str:
+    try:
+        from core.database import get_external_key
+        return (get_external_key('elevenlabs') or '').strip()
+    except Exception:
+        return ''
+
+
+def list_elevenlabs_voices(api_key: str = '') -> list:
+    """Voix du compte (voix par défaut comprises). [] sans clé ou hors ligne."""
+    import json, urllib.request
+    api_key = api_key or cle_elevenlabs()
+    if not api_key:
+        return []
+    try:
+        req = urllib.request.Request(f'{_ELEVEN}/v2/voices?page_size=100',
+                                     headers={'xi-api-key': api_key})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            voix = json.loads(resp.read()).get('voices', [])
+        return [{'voice_id': v['voice_id'], 'name': v.get('name') or v['voice_id']}
+                for v in voix if v.get('voice_id')]
+    except Exception as e:
+        print(f'[TTS] Liste des voix ElevenLabs indisponible : {e}')
+        return []
+
+
+def _decouper_elevenlabs(text: str, limite: int = _ELEVEN_BLOC) -> list:
+    """Découpe en blocs d'au plus `limite` caractères, de préférence entre deux phrases."""
+    blocs, courant = [], ''
+    for phrase in re.split(r'(?<=[.!?…])\s+', text):
+        while len(phrase) > limite:
+            coupe = phrase.rfind(' ', 0, limite)
+            coupe = coupe if coupe > 0 else limite
+            if courant:
+                blocs.append(courant)
+                courant = ''
+            blocs.append(phrase[:coupe])
+            phrase = phrase[coupe:].strip()
+        if courant and len(courant) + 1 + len(phrase) > limite:
+            blocs.append(courant)
+            courant = ''
+        courant = f'{courant} {phrase}'.strip()
+    if courant:
+        blocs.append(courant)
+    return blocs
+
+
+def _erreur_elevenlabs(code: int, corps: str) -> str:
+    if 'quota_exceeded' in corps:
+        return 'ElevenLabs : quota de caractères épuisé pour ce mois.'
+    if 'free_users_not_allowed' in corps or 'paid_plan_required' in corps or code == 402:
+        return ("ElevenLabs : cette voix demande un abonnement payant. "
+                "Choisir une voix par défaut.")
+    if code == 401:
+        return 'ElevenLabs : clé refusée.'
+    if code == 429:
+        return 'ElevenLabs : trop de requêtes, réessayer dans un instant.'
+    return f'ElevenLabs : erreur {code}.'
+
+
+def synthesize_elevenlabs(text: str, voice_id: str, api_key: str = '') -> Optional[bytes]:
+    """Retourne des bytes MP3. Lève RuntimeError avec un message lisible."""
+    import json, urllib.request, urllib.error
+    api_key = api_key or cle_elevenlabs()
+    if not api_key:
+        raise RuntimeError('ElevenLabs : aucune clé (Paramètres, Services externes).')
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', voice_id or ''):
+        raise RuntimeError('ElevenLabs : voix non valide.')
+    text = _clean_text(text)
+    if not text:
+        return None
+    morceaux = []
+    for bloc in _decouper_elevenlabs(text):
+        req = urllib.request.Request(
+            f'{_ELEVEN}/v1/text-to-speech/{voice_id}?output_format=mp3_44100_128',
+            data=json.dumps({'text': bloc, 'model_id': 'eleven_multilingual_v2'}).encode('utf-8'),
+            headers={'xi-api-key': api_key, 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                morceaux.append(resp.read())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(_erreur_elevenlabs(e.code, e.read().decode('utf-8', 'replace')))
+        except urllib.error.URLError as e:
+            raise RuntimeError(f'ElevenLabs injoignable : {e.reason}')
+    return b''.join(morceaux)
