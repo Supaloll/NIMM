@@ -2576,15 +2576,28 @@ _API_KEYS_GLOBAL_FILE = os.path.join(DATA_DIR, 'nimm_global.json')
 
 
 def _lire_global() -> dict:
-    """Contenu de `data/nimm_global.json` (dict vide si absent ou illisible)."""
-    try:
-        if os.path.exists(_API_KEYS_GLOBAL_FILE):
-            with open(_API_KEYS_GLOBAL_FILE, 'r', encoding='utf-8') as f:
-                data = json.loads(f.read())
-            if isinstance(data, dict):
-                return data
-    except Exception as e:
-        print('[CLES] Lecture de nimm_global.json impossible : ' + str(e))
+    """Contenu de `data/nimm_global.json` (dict vide si absent ou illisible).
+
+    Windows n'ouvre pas un fichier en cours de remplacement (`os.replace`) :
+    une lecture pile à ce moment-là tombe sur PermissionError et rendait un
+    dict vide. On réessaie, comme `_ecrire_atomique` le fait à l'écriture.
+    """
+    for essai in range(50):
+        try:
+            if os.path.exists(_API_KEYS_GLOBAL_FILE):
+                with open(_API_KEYS_GLOBAL_FILE, 'r', encoding='utf-8') as f:
+                    data = json.loads(f.read())
+                if isinstance(data, dict):
+                    return data
+            return {}
+        except PermissionError:  # Windows : fichier en cours de remplacement
+            if essai == 49:
+                print('[CLES] Lecture de nimm_global.json impossible : fichier occupe')
+                return {}
+            time.sleep(0.02)
+        except Exception as e:
+            print('[CLES] Lecture de nimm_global.json impossible : ' + str(e))
+            return {}
     return {}
 
 
