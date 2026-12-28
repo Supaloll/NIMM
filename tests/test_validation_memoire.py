@@ -27,7 +27,7 @@ BON = ('{"registre":"neutre","sujet":"Paul","predicat":"metier",'
        '"objet":"comptable"}')
 
 
-def _extraire(reponse):
+def _extraire(reponse, accepter_partiel=False):
     enregistres = []
 
     async def _faux_llm(**kwargs):
@@ -38,7 +38,8 @@ def _extraire(reponse):
          patch.object(mem, 'save_inline_memory',
                       lambda item, existing=None: enregistres.append(item)):
         resultat = asyncio.run(hub.extract_memories_from_window(
-            [{'role': 'user', 'content': 'Je suis comptable.'}], SETTINGS))
+            [{'role': 'user', 'content': 'Je suis comptable.'}], SETTINGS,
+            accepter_partiel=accepter_partiel))
     return resultat, enregistres
 
 
@@ -61,8 +62,10 @@ def test_entree_fautive_isolee():
                  '"predicat":null', '"registre":["neutre","figure"]'):
         mauvais = BON[:-1] + ',' + faux + '}'   # la dernière clé l'emporte
         resultat, enregistres = _extraire(f'[{mauvais},{BON},"texte"]')
-        assert resultat == hub.LOT_PARTIEL and len(enregistres) == 1, (faux, resultat)
-    print("OK  entrée mal formée écartée, les autres conservées, lot à réessayer")
+        assert resultat == hub.LOT_PARTIEL and not enregistres, (faux, resultat)
+        resultat, enregistres = _extraire(f'[{mauvais},{BON},"texte"]', True)
+        assert resultat == 1 and len(enregistres) == 1, (faux, resultat)
+    print("OK  lot partiel : rien n'est écrit avant le dernier essai")
 
 
 def test_registre():

@@ -5014,8 +5014,8 @@ def _parse_llm_json(raw: str) -> Optional[list]:
 
 # Les cinq registres que les gabarits demandent au modèle.
 REGISTRES_CONNUS = {'neutre', 'emotionnel', 'figure', 'intention', 'hypothese'}
-# Valeur de retour de la passe mémoire : des entrées enregistrées, d'autres
-# inexploitables. Le lot est réessayé un nombre limité de fois.
+# Valeur de retour de la passe mémoire : une partie des entrées est inexploitable,
+# rien n'est encore écrit. Le lot est réessayé un nombre limité de fois.
 LOT_PARTIEL = -2
 _ESSAIS_MAX_LOT_PARTIEL = 3
 
@@ -5136,7 +5136,8 @@ def _load_memoire_prompt_template(provider: str, model: str = None) -> str:
     return _MEMOIRE_PROMPT_FALLBACK
 
 
-async def extract_memories_from_window(messages: list, settings: dict) -> int:
+async def extract_memories_from_window(messages: list, settings: dict,
+                                       accepter_partiel: bool = False) -> int:
     """
     Passe mémoire v2 sur une fenêtre de messages.
     Extrait les faits mémorisables avec détection de registre (5 valeurs).
@@ -5144,8 +5145,11 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
     Le curseur utilisateur (large/normal/strict) filtre les registres autorisés.
     Retourne le nombre de souvenirs traités (nouveaux + renforcés), -1 en cas
     d'échec technique ou LOT_PARTIEL si une partie des entrées est inexploitable.
-    Dans les deux cas négatifs, l'appelant ne doit PAS marquer les messages comme
-    traités, sinon les faits sont perdus sans trace.
+    Dans les deux cas négatifs, rien n'est écrit par ce contrôle et l'appelant ne
+    doit PAS marquer les messages comme traités, sinon les faits sont perdus.
+    accepter_partiel=True (dernier essai) enregistre les entrées valides et
+    abandonne les autres. L'écriture différée évite qu'un réessai renforce
+    artificiellement des souvenirs déjà enregistrés.
     """
     if not messages:
         return 0
@@ -5204,6 +5208,11 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
                   f"mal formée(s) écartée(s) sur {len(items)}.")
         if not valides:
             return -1
+        if len(valides) < len(items):
+            if not accepter_partiel:
+                return LOT_PARTIEL
+            print("[HUB] Passe mémoire : dernier essai, seules les entrées "
+                  "valides sont enregistrées.")
 
         from modules.memory import save_inline_memory
         from core.database import get_all_memory as _get_all_mem
@@ -5240,7 +5249,7 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
 
         if stored:
             print(f"[HUB] 🧠 Mémoire v2 → {stored}/{len(items)} souvenir(s) stocké(s) (mode={mode})")
-        return LOT_PARTIEL if len(valides) < len(items) else stored
+        return stored
 
     except Exception as e:
         # -1 = échec technique, à distinguer de 0 = « rien à retenir ».
@@ -5259,7 +5268,9 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
     from core.database import get_unprocessed_message_ids, mark_messages_processed
     unprocessed_ids = get_unprocessed_message_ids(thread_id)
     messages = get_messages(thread_id, limit=200)
-    count = await extract_memories_from_window(messages, settings)
+    # Dernière occasion (fermeture ou suppression du fil) : un lot partiel est
+    # accepté tout de suite, il n'y aura peut-être pas de réessai.
+    count = await extract_memories_from_window(messages, settings, accepter_partiel=True)
     if count < 0:
         # Échec technique : on ne marque RIEN comme traité — le worker
         # réexaminera ces messages au cycle suivant.
@@ -5275,7 +5286,8 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
 # WORKER MÉMOIRE — extraction asynchrone
 # ══════════════════════════════════════════
 
-# Fils en échec d'extraction : (utilisateur, fil) -> (messages, essais, prochain essai).
+# Fils en échec d'extraction :
+# (utilisateur, fil) -> (messages, essais, prochain essai, lots partiels).
 # Les messages ne sont jamais marqués traités : seuls les essais s'espacent.
 _echecs_extraction: dict = {}
 _DELAI_REESSAI_S     = 300        # premier délai, doublé à chaque nouvel échec
@@ -5313,24 +5325,22 @@ async def _worker_process_user(user_id: str) -> int:
             continue
         cle, lot = (user_id, thread_id), tuple(unprocessed_ids)
         echec = _echecs_extraction.get(cle)
+        # Les lots partiels ont leur propre compteur, conservé quand un nouveau
+        # message arrive : sinon un fil actif n'atteindrait jamais le dernier essai.
+        partiels = echec[3] if echec else 0
         if echec and echec[0] != lot:
             echec = None          # nouveau message : on réessaie tout de suite
         if echec and time.monotonic() < echec[2]:
             continue
-        count = await extract_memories_from_window(messages, settings)
-        essais = (echec[1] if echec else 0) + 1
-        if count == LOT_PARTIEL:
-            total_stored += 1     # des entrées valides ont pu être écrites
-            if essais >= _ESSAIS_MAX_LOT_PARTIEL:
-                print(f"[WORKER] [{user_id}] Fil {thread_id[:8]}… : entrées toujours "
-                      f"mal formées après {essais} essais — lot clos, "
-                      f"les entrées fautives sont abandonnées.")
-                _echecs_extraction.pop(cle, None)
-                mark_messages_processed(unprocessed_ids)
-                continue
+        count = await extract_memories_from_window(
+            messages, settings,
+            accepter_partiel=partiels >= _ESSAIS_MAX_LOT_PARTIEL - 1)
         if count < 0:
+            essais = (echec[1] if echec else 0) + 1
+            if count == LOT_PARTIEL:
+                partiels += 1
             delai = min(_DELAI_REESSAI_S * 2 ** min(essais - 1, 10), _DELAI_REESSAI_MAX_S)
-            _echecs_extraction[cle] = (lot, essais, time.monotonic() + delai)
+            _echecs_extraction[cle] = (lot, essais, time.monotonic() + delai, partiels)
             # Échec technique : NE PAS marquer traités. C'est l'erreur qui a
             # rendu muette la panne d'août 2026 (prompt inadapté → 0 extrait,
             # messages consommés quand même → faits perdus sans trace).

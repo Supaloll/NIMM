@@ -30,7 +30,7 @@ MESSAGES = [
 
 def _patches(extraction, marques):
     """Patches communs : base, settings, bruit de fond du worker."""
-    async def _fake_extract(messages, settings):
+    async def _fake_extract(messages, settings, **options):
         return extraction
 
     def _fake_mark(ids):
@@ -91,7 +91,7 @@ def test_succes_avec_souvenirs_consomme():
 def test_memorize_thread_echec_ne_consomme_pas():
     marques = []
 
-    async def _fake_extract(messages, settings):
+    async def _fake_extract(messages, settings, **options):
         return -1
 
     with patch.object(hub, 'get_messages', lambda tid, limit=200: MESSAGES), \
@@ -109,7 +109,7 @@ def test_reessais_espaces():
     hub._echecs_extraction.clear()
     appels, marques = [], []
 
-    async def _fake_extract(messages, settings):
+    async def _fake_extract(messages, settings, **options):
         appels.append(1)
         return -1
 
@@ -131,23 +131,65 @@ def test_reessais_espaces():
     print("OK  réessais espacés, relance au nouveau message")
 
 
-def test_lot_partiel_borne():
+def _faux_partiel(appels):
+    async def _extract(messages, settings, accepter_partiel=False):
+        appels.append(accepter_partiel)
+        return 1 if accepter_partiel else hub.LOT_PARTIEL
+    return _extract
+
+
+def _echeance_passee():
+    """Avance les échéances pour ne pas attendre le délai réel."""
+    for cle, (lot, n, _, partiels) in list(hub._echecs_extraction.items()):
+        hub._echecs_extraction[cle] = (lot, n, 0, partiels)
+
+
+def _derouler(extractions, lots=None):
+    """Enchaîne les cycles du worker avec l'extraction donnée."""
     hub._echecs_extraction.clear()
     marques = []
-    ctx = _patches(hub.LOT_PARTIEL, marques)
+    ctx = _patches(0, marques)
+    ctx.append(patch.object(hub, 'extract_memories_from_window', extractions))
+    if lots:
+        ctx.append(patch.object(db, 'get_unprocessed_message_ids',
+                                lambda tid: lots.pop(0)))
     for c in ctx:
         c.start()
     try:
-        for essai in (1, 2, 3):
+        for _ in range(3):
             asyncio.run(hub._worker_process_user('test'))
-            assert marques == ([] if essai < 3 else [11, 12]), (essai, marques)
-            # on avance l'échéance pour ne pas attendre le délai réel
-            for cle, (lot, n, _) in list(hub._echecs_extraction.items()):
-                hub._echecs_extraction[cle] = (lot, n, 0)
+            _echeance_passee()
     finally:
         for c in reversed(ctx):
             c.stop()
-    print("OK  lot partiel -> conservé deux fois, clos au troisième essai")
+    return marques
+
+
+def test_lot_partiel_borne():
+    appels = []
+    assert _derouler(_faux_partiel(appels)) == [11, 12]
+    assert appels == [False, False, True], appels
+    print("OK  lot partiel -> accepté au troisième essai partiel")
+
+
+def test_nouveau_message_garde_le_compte():
+    appels = []
+    marques = _derouler(_faux_partiel(appels), lots=[[11], [11, 12], [11, 12, 13]])
+    assert appels == [False, False, True] and marques == [11, 12, 13], (appels, marques)
+    print("OK  un nouveau message ne remet pas le compte partiel à zéro")
+
+
+def test_echecs_techniques_non_comptes():
+    appels, suite = [], [-1, -1, hub.LOT_PARTIEL]
+
+    async def _extract(messages, settings, accepter_partiel=False):
+        appels.append(accepter_partiel)
+        return suite.pop(0)
+
+    assert _derouler(_extract) == []
+    assert appels == [False, False, False]
+    assert [e[3] for e in hub._echecs_extraction.values()] == [1]
+    print("OK  les pannes techniques ne consomment pas les essais partiels")
 
 
 def main():
@@ -158,6 +200,8 @@ def main():
     test_memorize_thread_echec_ne_consomme_pas()
     test_reessais_espaces()
     test_lot_partiel_borne()
+    test_nouveau_message_garde_le_compte()
+    test_echecs_techniques_non_comptes()
     print("\nTous les tests passent.\n")
 
 
