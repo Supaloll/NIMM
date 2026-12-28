@@ -61,8 +61,18 @@ def test_entree_fautive_isolee():
                  '"predicat":null', '"registre":["neutre","figure"]'):
         mauvais = BON[:-1] + ',' + faux + '}'   # la dernière clé l'emporte
         resultat, enregistres = _extraire(f'[{mauvais},{BON},"texte"]')
-        assert resultat == 1 and len(enregistres) == 1, (faux, resultat)
-    print("OK  entrée mal formée écartée, les autres conservées")
+        assert resultat == hub.LOT_PARTIEL and len(enregistres) == 1, (faux, resultat)
+    print("OK  entrée mal formée écartée, les autres conservées, lot à réessayer")
+
+
+def test_registre():
+    for registre in ('inconnu', 'calme'):
+        assert _extraire(f'[{BON[:-1]},"registre":"{registre}"}}]') == (-1, [])
+    # registre valide mais écarté par le curseur : succès sans souvenir
+    assert _extraire(f'[{BON[:-1]},"registre":"hypothese"}}]') == (0, [])
+    resultat, _ = _extraire(f'[{BON[:-1]},"registre":"Neutre"}}]')
+    assert resultat == 1
+    print("OK  registre inconnu -> échec ; les cinq valeurs admises")
 
 
 def test_formes_rattrapables():
@@ -97,6 +107,7 @@ def main():
     test_reponses_illisibles()
     test_tableau_vide()
     test_entree_fautive_isolee()
+    test_registre()
     test_formes_rattrapables()
     test_lot_entierement_fautif()
     test_gabarit_perime_ignore()

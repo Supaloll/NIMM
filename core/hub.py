@@ -5012,6 +5012,14 @@ def _parse_llm_json(raw: str) -> Optional[list]:
         return None
 
 
+# Les cinq registres que les gabarits demandent au modèle.
+REGISTRES_CONNUS = {'neutre', 'emotionnel', 'figure', 'intention', 'hypothese'}
+# Valeur de retour de la passe mémoire : des entrées enregistrées, d'autres
+# inexploitables. Le lot est réessayé un nombre limité de fois.
+LOT_PARTIEL = -2
+_ESSAIS_MAX_LOT_PARTIEL = 3
+
+
 def _texte_simple(valeur) -> str:
     """Ramène un champ du modèle à une chaîne. Accepte une chaîne, un nombre ou
     une liste d'un seul élément ; tout le reste donne ''."""
@@ -5038,8 +5046,9 @@ def _valider_item_memoire(item) -> Optional[dict]:
     if registre is None:
         registre = 'neutre'
     # Registre mal formé : rejet, pour ne pas contourner le curseur utilisateur.
-    propre['registre'] = _texte_simple(registre)
-    if not propre['registre']:
+    propre['registre'] = (_texte_simple(registre).lower()
+                          .replace('é', 'e').replace('è', 'e'))
+    if propre['registre'] not in REGISTRES_CONNUS:
         return None
     for champ in ('type', 'memoire_type', 'type_temporal', 'contexte'):
         texte = _texte_simple(item.get(champ))
@@ -5133,8 +5142,9 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
     Extrait les faits mémorisables avec détection de registre (5 valeurs).
     La confiance est attribuée de manière déterministe par le hub selon le registre.
     Le curseur utilisateur (large/normal/strict) filtre les registres autorisés.
-    Retourne le nombre de souvenirs traités (nouveaux + renforcés), ou -1 en cas
-    d'échec technique — l'appelant ne doit alors PAS marquer les messages comme
+    Retourne le nombre de souvenirs traités (nouveaux + renforcés), -1 en cas
+    d'échec technique ou LOT_PARTIEL si une partie des entrées est inexploitable.
+    Dans les deux cas négatifs, l'appelant ne doit PAS marquer les messages comme
     traités, sinon les faits sont perdus sans trace.
     """
     if not messages:
@@ -5230,7 +5240,7 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
 
         if stored:
             print(f"[HUB] 🧠 Mémoire v2 → {stored}/{len(items)} souvenir(s) stocké(s) (mode={mode})")
-        return stored
+        return LOT_PARTIEL if len(valides) < len(items) else stored
 
     except Exception as e:
         # -1 = échec technique, à distinguer de 0 = « rien à retenir ».
@@ -5308,8 +5318,17 @@ async def _worker_process_user(user_id: str) -> int:
         if echec and time.monotonic() < echec[2]:
             continue
         count = await extract_memories_from_window(messages, settings)
+        essais = (echec[1] if echec else 0) + 1
+        if count == LOT_PARTIEL:
+            total_stored += 1     # des entrées valides ont pu être écrites
+            if essais >= _ESSAIS_MAX_LOT_PARTIEL:
+                print(f"[WORKER] [{user_id}] Fil {thread_id[:8]}… : entrées toujours "
+                      f"mal formées après {essais} essais — lot clos, "
+                      f"les entrées fautives sont abandonnées.")
+                _echecs_extraction.pop(cle, None)
+                mark_messages_processed(unprocessed_ids)
+                continue
         if count < 0:
-            essais = (echec[1] if echec else 0) + 1
             delai = min(_DELAI_REESSAI_S * 2 ** min(essais - 1, 10), _DELAI_REESSAI_MAX_S)
             _echecs_extraction[cle] = (lot, essais, time.monotonic() + delai)
             # Échec technique : NE PAS marquer traités. C'est l'erreur qui a

@@ -131,6 +131,25 @@ def test_reessais_espaces():
     print("OK  réessais espacés, relance au nouveau message")
 
 
+def test_lot_partiel_borne():
+    hub._echecs_extraction.clear()
+    marques = []
+    ctx = _patches(hub.LOT_PARTIEL, marques)
+    for c in ctx:
+        c.start()
+    try:
+        for essai in (1, 2, 3):
+            asyncio.run(hub._worker_process_user('test'))
+            assert marques == ([] if essai < 3 else [11, 12]), (essai, marques)
+            # on avance l'échéance pour ne pas attendre le délai réel
+            for cle, (lot, n, _) in list(hub._echecs_extraction.items()):
+                hub._echecs_extraction[cle] = (lot, n, 0)
+    finally:
+        for c in reversed(ctx):
+            c.stop()
+    print("OK  lot partiel -> conservé deux fois, clos au troisième essai")
+
+
 def main():
     print("\n=== TEST WORKER MEMOIRE — ECHEC D'EXTRACTION (hors-ligne) ===\n")
     test_echec_ne_consomme_pas_les_messages()
@@ -138,6 +157,7 @@ def main():
     test_succes_avec_souvenirs_consomme()
     test_memorize_thread_echec_ne_consomme_pas()
     test_reessais_espaces()
+    test_lot_partiel_borne()
     print("\nTous les tests passent.\n")
 
 
