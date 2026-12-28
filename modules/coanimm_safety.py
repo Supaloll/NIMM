@@ -50,6 +50,13 @@ _CONFIRM_IMPORTS = {
     'http':       "peut accéder à Internet",
 }
 
+_NOMS_INTERDITS = {'__import__', '__builtins__', 'eval', 'exec', 'compile', 'globals',
+                   'vars', 'breakpoint'}
+_ATTRIBUTS_INTERDITS = {'__import__', '__builtins__', '__globals__', '__closure__', '__code__',
+                        '__subclasses__', '__loader__', '__spec__', '__dict__', 'f_globals',
+                        'f_locals', 'f_back', 'set_authorizer'}
+_MODULES_INTERDITS = {'importlib', 'builtins', 'gc', 'inspect', 'runpy', '_io_', '_sqlite3'}
+
 # Appels shell bloqués d'office (obj, attribut)
 _BLOCK_ATTR_CALLS = {
     ('os', 'system'): "lance une commande shell via os.system()",
@@ -75,6 +82,22 @@ def classify_for_execution(code: str) -> dict:
         return {'blocked': blocked, 'needs_confirmation': needs}
 
     for node in ast.walk(tree):
+        # Portes dérobées : import dynamique, exécution de texte, accès aux
+        # entrailles de l'interpréteur ou du garde-fou. Refusées dès la mention.
+        nom = (node.id if isinstance(node, ast.Name) else
+               node.attr if isinstance(node, ast.Attribute) else
+               node.name if isinstance(node, ast.alias) else
+               node.module if isinstance(node, ast.ImportFrom) else '') or ''
+        if ((isinstance(node, ast.Name) and nom in _NOMS_INTERDITS)
+                or (isinstance(node, ast.Attribute) and nom in _ATTRIBUTS_INTERDITS)
+                or (isinstance(node, (ast.alias, ast.ImportFrom))
+                    and nom.split('.')[0] in _MODULES_INTERDITS)
+                or (nom.startswith('_nimm') and not isinstance(node, ast.Call))
+                or (isinstance(node, ast.Attribute) and nom == 'Connection'
+                    and getattr(node.value, 'id', '') == 'sqlite3')
+                or (isinstance(node, ast.Attribute) and nom == 'modules'
+                    and getattr(node.value, 'id', '') == 'sys')):
+            add(blocked, f"utilise « {nom} », qui permet de contourner le bac à sable")
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = ([node.module] if isinstance(node, ast.ImportFrom)
                      else [a.name for a in node.names])
@@ -230,7 +253,8 @@ def build_guard_prologue(allowed_dirs, allow_network: bool = False,
             .replace("__NIMM_DATA_DIR__", repr(_NIMM_DATA_DIR))
             .replace("__ALLOW_NETWORK__", repr(bool(allow_network)))
             .replace("__ALLOW_PROGRAMS__", repr(bool(allow_programs)))
-            .replace("__NET_BLOCK__", net_block))
+            .replace("__NET_BLOCK__", net_block)
+            .replace("__HOOK__", repr(_HOOK_SOURCE)))
 
 
 # Dossier data/ de NIMM : ses fichiers DIRECTS sont des secrets (clé Fernet qui
@@ -294,6 +318,145 @@ _NET_BLOCK_SNIPPET = (
     "    pass\n"
 )
 
+
+# Source du contrôle de fond, exécutée à part dans le script.
+_HOOK_SOURCE = r'''
+import os, sys
+
+def _poser(bases, donnees, reseau, programmes):
+    reel, absolu, fspath = os.path.realpath, os.path.abspath, os.fspath
+    casse, sep, joindre = os.path.normcase, os.sep, os.path.join
+    dossier, nom_de = os.path.dirname, os.path.basename
+    lien = getattr(os, 'readlink', None)
+    nul = casse(os.devnull)
+    ecriture = (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, 'O_TRUNC', 0))
+    data = casse(donnees)
+    lancements = ('subprocess.Popen', 'os.system', 'os.exec', 'os.spawn', 'os.posix_spawn',
+                  'os.fork', 'os.forkpty', 'os.startfile', 'os.startfile/2', 'pty.spawn',
+                  '_winapi.CreateProcess')
+    natifs = ('system', '_wsystem', 'popen', '_popen', 'fork', 'execl', 'execv', 'execve',
+              'execvp', 'posix_spawn', 'CreateProcessA', 'CreateProcessW', 'WinExec',
+              'ShellExecuteA', 'ShellExecuteW')
+    # événement -> (position du chemin, position du dir_fd)
+    chemins = {'os.remove': ((0, 1),), 'os.rmdir': ((0, 1),), 'os.mkdir': ((0, 2),),
+               'os.truncate': ((0, None),), 'os.chmod': ((0, 2),), 'os.chown': ((0, 3),),
+               'os.utime': ((0, 3),), 'os.rename': ((0, 2), (1, 3)),
+               'os.link': ((0, 2), (1, 3)), 'os.symlink': ((1, 2),),
+               'shutil.rmtree': ((0, None),)}
+
+    def texte_de(p):
+        p = fspath(p)
+        return p.decode('utf-8', 'surrogateescape') if isinstance(p, bytes) else p
+
+    def autorise(p, dir_fd=None):
+        if isinstance(p, int):
+            return True          # descripteur déjà ouvert, contrôlé à l'ouverture
+        try:
+            p = texte_de(p)
+            if isinstance(dir_fd, int) and dir_fd >= 0 and lien:
+                try:
+                    p = joindre(lien('/proc/self/fd/%d' % dir_fd), p)
+                except OSError:
+                    return True
+            if casse(p) == nul:
+                return True
+            r = casse(reel(absolu(p)))
+        except Exception:
+            return False
+        return any(r == casse(b) or r.startswith(casse(b) + sep) for b in bases)
+
+    def secret(p):
+        try:
+            r = casse(reel(absolu(texte_de(p))))
+        except Exception:
+            return False
+        b = nom_de(r).lower()
+        if dossier(r) == dossier(data) and b.startswith('.env'):
+            return True
+        if not r.startswith(data + sep):
+            return False
+        if b.startswith(('.nimm_', 'nimm_global')) or (b.startswith('nimm_') and '.db' in b):
+            return True
+        return dossier(r) == data and b.startswith(('.env', 'users.json', 'appareils.json'))
+
+    def refuser(quoi, cible):
+        raise PermissionError('CoaNIMM a bloque ' + quoi + ' : ' + str(cible))
+
+    def interdit_secret(p):
+        if secret(p):
+            refuser("l'acces a un fichier protege de NIMM", p)
+
+    def base_sqlite(cible):
+        """(chemin, lecture seule) pour le nom donné à SQLite."""
+        nom = texte_de(cible)
+        if nom.startswith('file:'):
+            chemin, _, options = nom[5:].partition('?')
+            from urllib.parse import unquote
+            return unquote(chemin), 'mode=ro' in options or 'mode=memory' in options
+        return nom, False
+
+    def pas_d_attache(action, fichier, *reste):
+        # ATTACH et VACUUM INTO ouvrent un second fichier
+        if action == 24 and fichier not in ('', ':memory:'):
+            if fichier is None:
+                return 1        # nom passé en paramètre : invérifiable
+            chemin, lecture = base_sqlite(fichier)
+            if secret(chemin) or not (lecture or autorise(chemin)):
+                return 1
+        return 0
+
+    def controle(event, args):
+        if event == 'open':
+            p = args[0] if args else None
+            if not isinstance(p, (str, bytes)):
+                return
+            interdit_secret(p)
+            mode = args[1] if len(args) > 1 else None
+            drapeaux = args[2] if len(args) > 2 else 0
+            ecrit = (any(c in mode for c in 'wax+') if isinstance(mode, str)
+                     else bool(isinstance(drapeaux, int) and drapeaux & ecriture))
+            if ecrit and not autorise(p):
+                refuser('une ecriture de fichier hors des dossiers autorises', p)
+        elif event in chemins:
+            for i, j in chemins[event]:
+                dir_fd = args[j] if j is not None and len(args) > j else None
+                if not autorise(args[i], dir_fd):
+                    refuser('une operation hors des dossiers autorises', args[i])
+        elif event == 'sqlite3.connect':
+            chemin, lecture = base_sqlite(args[0])
+            if chemin not in ('', ':memory:'):
+                interdit_secret(chemin)
+                if not (lecture or autorise(chemin)):
+                    refuser("une base hors des dossiers autorises (pour la lire : "
+                            "'file:...?mode=ro', uri=True)", chemin)
+        elif event in lancements:
+            if not programmes:
+                refuser("le lancement d'un programme (le script doit commencer par : "
+                        "import subprocess)", event)
+        elif event == 'ctypes.dlsym':
+            if not programmes and len(args) > 1 and args[1] in natifs:
+                refuser("le lancement d'un programme", args[1])
+        elif event in ('socket.connect', 'socket.sendto', 'socket.sendmsg'):
+            adresse = args[1] if len(args) > 1 else None
+            if not reseau and isinstance(adresse, tuple):
+                if str(adresse[0]) not in ('127.0.0.1', 'localhost', '::1', '0.0.0.0', ''):
+                    refuser('une connexion reseau (non autorisee pour ce script)', adresse[0])
+
+    sys.dont_write_bytecode = True
+    sys.addaudithook(controle)
+    try:
+        import sqlite3, _sqlite3
+        ouvrir = _sqlite3.connect
+
+        def connect(*a, **k):
+            connexion = ouvrir(*a, **k)
+            connexion.set_authorizer(pas_d_attache)
+            return connexion
+
+        sqlite3.connect = sqlite3.dbapi2.connect = _sqlite3.connect = connect
+    except ImportError:
+        pass
+'''
 
 _GUARD_TEMPLATE = '''\
 # === Garde-fou CoaNIMM (écritures confinées) — injecté automatiquement ===
@@ -361,77 +524,10 @@ _nimm_b.open = _nimm_open
 # Contrôle de fond. Les remplacements de fonctions se contournent (posix, nt,
 # import dynamique) ; les événements d'audit de Python, eux, partent quel que
 # soit le chemin emprunté, et un crochet posé ne se retire pas.
-import sys as _nimm_sys
-def _nimm_poser_controle(reseau, programmes):
-    bases = tuple(_NIMM_BASES)
-    reel, absolu, fspath = _nimm_os.path.realpath, _nimm_os.path.abspath, _nimm_os.fspath
-    casse, sep, lien = _nimm_os.path.normcase, _nimm_os.sep, getattr(_nimm_os, 'readlink', None)
-    nul = casse(_nimm_os.devnull)
-    ecriture = (_nimm_os.O_WRONLY | _nimm_os.O_RDWR | _nimm_os.O_CREAT
-                | _nimm_os.O_APPEND | getattr(_nimm_os, 'O_TRUNC', 0))
-    secret, refuser_secret = _nimm_secret, _nimm_deny_secret
-    lancements = ('subprocess.Popen', 'os.system', 'os.exec', 'os.spawn', 'os.posix_spawn',
-                  'os.fork', 'os.forkpty', 'os.startfile', 'os.startfile/2', 'pty.spawn',
-                  '_winapi.CreateProcess')
-    # événement -> positions des chemins ; position du dir_fd de chacun
-    chemins = {'os.remove': ((0, 1),), 'os.rmdir': ((0, 1),), 'os.mkdir': ((0, 2),),
-               'os.truncate': ((0, None),), 'os.chmod': ((0, 2),), 'os.chown': ((0, 3),),
-               'os.utime': ((0, 3),), 'os.rename': ((0, 2), (1, 3)),
-               'os.link': ((0, 2), (1, 3)), 'os.symlink': ((1, 2),),
-               'shutil.rmtree': ((0, None),)}
-
-    def autorise(p, dir_fd=None):
-        if isinstance(p, int):
-            return True          # descripteur déjà ouvert, contrôlé à l'ouverture
-        try:
-            p = fspath(p)
-            if isinstance(p, bytes):
-                p = p.decode('utf-8', 'surrogateescape')
-            if isinstance(dir_fd, int) and dir_fd >= 0 and lien:
-                try:
-                    p = _nimm_os.path.join(lien('/proc/self/fd/%d' % dir_fd), p)
-                except OSError:
-                    return True
-            if casse(p) == nul:
-                return True
-            r = casse(reel(absolu(p)))
-        except Exception:
-            return False
-        return any(r == casse(b) or r.startswith(casse(b) + sep) for b in bases)
-
-    def controle(event, args):
-        if event == 'open':
-            p = args[0] if args else None
-            if not isinstance(p, (str, bytes)):
-                return
-            texte = p.decode('utf-8', 'replace') if isinstance(p, bytes) else p
-            if secret(texte):
-                refuser_secret(texte)
-            mode = args[1] if len(args) > 1 else None
-            drapeaux = args[2] if len(args) > 2 else 0
-            ecrit = (any(c in mode for c in 'wax+') if isinstance(mode, str)
-                     else bool(isinstance(drapeaux, int) and drapeaux & ecriture))
-            if ecrit and not autorise(p):
-                _nimm_deny(texte, "une ecriture de fichier")
-        elif event in chemins:
-            for i, j in chemins[event]:
-                dir_fd = args[j] if j is not None and len(args) > j else None
-                if not autorise(args[i], dir_fd):
-                    _nimm_deny(args[i], "une operation sur fichier ou dossier")
-        elif event in lancements:
-            if not programmes:
-                raise PermissionError(
-                    "CoaNIMM a bloque le lancement d'un programme. Pour que NIMM demande "
-                    "ton accord, le script doit commencer par : import subprocess")
-        elif event in ('socket.connect', 'socket.sendto', 'socket.sendmsg'):
-            adresse = args[1] if len(args) > 1 else None
-            if not reseau and isinstance(adresse, tuple):
-                if str(adresse[0]) not in ('127.0.0.1', 'localhost', '::1', '0.0.0.0', ''):
-                    raise PermissionError('CoaNIMM a bloque une connexion reseau vers '
-                                          + str(adresse[0]) + ' (non autorise pour ce script).')
-
-    _nimm_sys.dont_write_bytecode = True
-    _nimm_sys.addaudithook(controle)
+# Le crochet vit dans un espace de noms à part : un script qui redéfinit un nom
+# (any, _nimm_real…) ne change pas ce que le contrôle exécute.
+_nimm_env = {'__builtins__': dict(_nimm_b.__dict__)}
+exec(__HOOK__, _nimm_env)
 # io.open (utilisé par pathlib.Path.open / write_text / write_bytes)
 import io as _nimm_io
 _nimm_io.open = _nimm_open
@@ -502,23 +598,8 @@ if _nimm_rmtree0 is not None:
             _nimm_deny(path, "la suppression d'un dossier entier")
         return _nimm_rmtree0(path, *a, **k)
     _nimm_sh.rmtree = _nimm_rmtree
-# sqlite3.connect ouvre le fichier sans passer par open()
-try:
-    import sqlite3 as _nimm_sql
-    _nimm_sqlc0 = _nimm_sql.connect
-    def _nimm_sqlc(database, *a, **k):
-        _p = database
-        if isinstance(_p, str) and _p.startswith('file:'):
-            _p = _p[5:].split('?')[0]
-        if isinstance(_p, (str, bytes)) or hasattr(_p, '__fspath__'):
-            if _nimm_secret(_p):
-                _nimm_deny_secret(database)
-        return _nimm_sqlc0(database, *a, **k)
-    _nimm_sql.connect = _nimm_sqlc
-except Exception:
-    pass
-__NET_BLOCK___nimm_poser_controle(__ALLOW_NETWORK__, __ALLOW_PROGRAMS__)
-del _nimm_poser_controle
+__NET_BLOCK___nimm_env['_poser'](tuple(_NIMM_BASES), __NIMM_DATA_DIR__, __ALLOW_NETWORK__, __ALLOW_PROGRAMS__)
+del _nimm_env
 # === fin garde-fou CoaNIMM ===
 '''
 

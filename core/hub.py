@@ -5139,7 +5139,8 @@ def _load_memoire_prompt_template(provider: str, model: str = None) -> str:
 
 
 async def extract_memories_from_window(messages: list, settings: dict,
-                                       accepter_partiel: bool = False) -> int:
+                                       accepter_partiel: bool = False,
+                                       ids_a_marquer: list = None) -> int:
     """
     Passe mémoire v2 sur une fenêtre de messages.
     Extrait les faits mémorisables avec détection de registre (5 valeurs).
@@ -5166,7 +5167,8 @@ async def extract_memories_from_window(messages: list, settings: dict,
         mode = 'normal'
 
     conv_text = '\n'.join(
-        f"{'Utilisateur' if m['role'] == 'user' else 'Assistant'} : "
+        f"{'Utilisateur' if m['role'] == 'user' else 'Assistant'}"
+        f"{' (contexte déjà analysé, ne rien en extraire)' if m.get('contexte') else ''} : "
         f"{m['content'][:_MAX_CAR_UTILISATEUR if m['role'] == 'user' else _MAX_CAR_ASSISTANT]}"
         for m in messages
     )
@@ -5222,33 +5224,39 @@ async def extract_memories_from_window(messages: list, settings: dict,
 
         existing = _get_all_mem()
         stored = 0
-        for item in valides:
-            registre = item['registre']
-            # Rejet systématique des hypothèses
-            if registre == 'hypothese':
-                continue
-            # Filtrage selon le curseur utilisateur
-            if registre not in REGISTRES_AUTORISES.get(mode, REGISTRES_AUTORISES['normal']):
-                continue
-            # Confiance déterministe attribuée par le hub
-            item['confiance'] = CONFIANCE_PAR_REGISTRE.get(registre, 0.50)
-            item['registre']  = registre
-            # Champs requis par save_memory() — absents du JSON LLM
-            from modules.memory import _infer_categorie as _ic
-            item.setdefault('key',             f"mem_{__import__('uuid').uuid4().hex[:8]}")
-            item.setdefault('valeur',          item.get('objet', ''))
-            item.setdefault('valence',         0.0)
-            item.setdefault('sensibilite',     'neutre')
-            item.setdefault('cumulatif',       0)
-            item.setdefault('categorie',       _ic(item.get('predicat', '')))
-            item.setdefault('expiration',      None)
-            item.setdefault('timestamp',       __import__('datetime').datetime.now().isoformat())
-            item.setdefault('repetitions',     0)
-            item.setdefault('poids',           0.5)
-            item.setdefault('embedding',       None)
-            item.setdefault('last_reinforced', None)
-            save_inline_memory(item, existing=existing)
-            stored += 1
+        # Souvenirs et marquage des messages : tout ou rien.
+        from contextlib import nullcontext
+        from core.database import transaction, mark_messages_processed
+        with (transaction() if ids_a_marquer else nullcontext()):
+            for item in valides:
+                registre = item['registre']
+                # Rejet systématique des hypothèses
+                if registre == 'hypothese':
+                    continue
+                # Filtrage selon le curseur utilisateur
+                if registre not in REGISTRES_AUTORISES.get(mode, REGISTRES_AUTORISES['normal']):
+                    continue
+                # Confiance déterministe attribuée par le hub
+                item['confiance'] = CONFIANCE_PAR_REGISTRE.get(registre, 0.50)
+                item['registre']  = registre
+                # Champs requis par save_memory() — absents du JSON LLM
+                from modules.memory import _infer_categorie as _ic
+                item.setdefault('key',             f"mem_{__import__('uuid').uuid4().hex[:8]}")
+                item.setdefault('valeur',          item.get('objet', ''))
+                item.setdefault('valence',         0.0)
+                item.setdefault('sensibilite',     'neutre')
+                item.setdefault('cumulatif',       0)
+                item.setdefault('categorie',       _ic(item.get('predicat', '')))
+                item.setdefault('expiration',      None)
+                item.setdefault('timestamp',       __import__('datetime').datetime.now().isoformat())
+                item.setdefault('repetitions',     0)
+                item.setdefault('poids',           0.5)
+                item.setdefault('embedding',       None)
+                item.setdefault('last_reinforced', None)
+                save_inline_memory(item, existing=existing)
+                stored += 1
+            if ids_a_marquer:
+                mark_messages_processed(ids_a_marquer)
 
         if stored:
             print(f"[HUB] 🧠 Mémoire v2 → {stored}/{len(items)} souvenir(s) stocké(s) (mode={mode})")
@@ -5284,7 +5292,7 @@ def _tranches_memoire(attente: list) -> list:
         if not ids:
             avant = m.get('precedent')
             if avant and avant['role'] == 'assistant':
-                lus.append(avant)
+                lus.append(dict(avant, contexte=True))
         lus.append(m)
         ids.append(m['id'])
         taille += longueur
@@ -5304,7 +5312,8 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
     for messages, ids in _tranches_memoire(get_memory_backlog(thread_id)):
         # Dernière occasion (fermeture ou suppression du fil) : un lot partiel
         # est accepté tout de suite, il n'y aura peut-être pas de réessai.
-        count = await extract_memories_from_window(messages, settings, accepter_partiel=True)
+        count = await extract_memories_from_window(messages, settings, accepter_partiel=True,
+                                                   ids_a_marquer=ids)
         if count < 0:
             print("[HUB] ⚠️ memorize_thread : extraction en échec — messages conservés pour réessai.")
             break
@@ -5367,7 +5376,8 @@ async def _worker_process_user(user_id: str) -> int:
         for messages, ids in _tranches_memoire(attente)[:_MAX_TRANCHES_PAR_CYCLE]:
             count = await extract_memories_from_window(
                 messages, settings,
-                accepter_partiel=partiels >= _ESSAIS_MAX_LOT_PARTIEL - 1)
+                accepter_partiel=partiels >= _ESSAIS_MAX_LOT_PARTIEL - 1,
+                ids_a_marquer=ids)
             if count < 0:
                 essais = (echec[1] if echec else 0) + 1
                 if count == LOT_PARTIEL:
@@ -5411,7 +5421,8 @@ async def _worker_process_user(user_id: str) -> int:
     # dans un thread pour ne pas bloquer la boucle). Sans effet si désactivé.
     try:
         from modules.memory import backfill_embeddings
-        await asyncio.get_running_loop().run_in_executor(None, backfill_embeddings, user_id)
+        # to_thread transporte le contexte (profil actif), pas run_in_executor.
+        await asyncio.to_thread(backfill_embeddings, user_id)
     except Exception as e:
         print(f"[WORKER] ⚠️ [{user_id}] Rattrapage embeddings : {e}")
 

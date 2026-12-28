@@ -21,9 +21,11 @@ contournerait le filtre.
 """
 import ipaddress
 import socket
+import threading
 from urllib.parse import urlparse, urljoin
 
 import requests
+from urllib3.util import connection as _urllib3_connexion
 
 # Plages refusées en plus de ce que python juge déjà « non global ».
 # 100.64.0.0/10 (CGNAT) couvre le tailnet Tailscale.
@@ -47,6 +49,47 @@ def _ip_is_blocked(ip_str: str) -> bool:
         if ip in net:
             return True
     return False
+
+
+# Entre la vérification et la connexion, un DNS hostile peut changer de réponse.
+# Pendant safe_request, on résout UNE fois et on se connecte à l'adresse vérifiée.
+_garde = threading.local()
+_connexion_origine = _urllib3_connexion.create_connection
+
+
+def _connexion_verifiee(address, *args, **kwargs):
+    if not getattr(_garde, 'actif', False):
+        return _connexion_origine(address, *args, **kwargs)
+    hote, port = address
+    infos = socket.getaddrinfo(hote, port, proto=socket.IPPROTO_TCP)
+    if not infos or any(_ip_is_blocked(i[4][0]) for i in infos):
+        raise PermissionError(f"NIMM a bloqué une connexion vers une cible interne : {hote}")
+    erreur = None
+    for info in infos:
+        try:
+            return _connexion_origine((info[4][0], port), *args, **kwargs)
+        except OSError as e:
+            erreur = e
+    raise erreur
+
+
+_urllib3_connexion.create_connection = _connexion_verifiee
+
+
+def telecharger_image(url: str, maximum: int = 25 * 1024 * 1024) -> bytes:
+    """Image distante, taille et type contrôlés."""
+    with safe_request('GET', url, timeout=60, stream=True) as r:
+        r.raise_for_status()
+        genre = r.headers.get('Content-Type', '').split(';')[0].strip().lower()
+        if genre and not (genre.startswith('image/') or genre == 'application/octet-stream'):
+            raise ValueError(f"La réponse n'est pas une image ({genre}).")
+        morceaux, total = [], 0
+        for morceau in r.iter_content(65536):
+            total += len(morceau)
+            if total > maximum:
+                raise ValueError("Image trop volumineuse.")
+            morceaux.append(morceau)
+    return b''.join(morceaux)
 
 
 def is_public_url(url: str) -> bool:
@@ -95,7 +138,12 @@ def safe_request(method: str, url: str, *, max_redirects: int = MAX_REDIRECTS, *
     current = url
     for _ in range(max_redirects + 1):
         assert_public_url(current)
-        resp = requests.request(method, current, allow_redirects=False, **kwargs)
+        # Derrière un mandataire, la connexion vise le mandataire : rien à épingler.
+        _garde.actif = not requests.utils.get_environ_proxies(current)
+        try:
+            resp = requests.request(method, current, allow_redirects=False, **kwargs)
+        finally:
+            _garde.actif = False
         if resp.is_redirect or resp.is_permanent_redirect:
             location = resp.headers.get("Location")
             if not location:

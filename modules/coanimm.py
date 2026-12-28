@@ -298,8 +298,9 @@ def _workspace_dir(thread_id: str = None) -> str:
     profils = db.get_all_users()
     if len(profils) > 1:
         uid = db.get_current_user() or db.profil_du_fil(thread_id)
-        proprietaires = [u['id'] for u in profils if u.get('admin')] or [profils[0]['id']]
-        if uid and uid not in proprietaires:
+        # Un seul propriétaire, même si plusieurs profils sont administrateurs.
+        proprietaire = next((u['id'] for u in profils if u.get('admin')), profils[0]['id'])
+        if uid and uid != proprietaire:
             base = os.path.join(base, 'profils', re.sub(r'[^\w-]', '_', uid))
     os.makedirs(base, exist_ok=True)
     return base

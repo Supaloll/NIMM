@@ -9,6 +9,9 @@ scriptDir = Left(WScript.ScriptFullName, InStrRev(WScript.ScriptFullName, "\"))
 python = "python"
 If WshShell.Run("cmd /c py -c ""import uvicorn""", 0, True) = 0 Then python = "py"
 
+' Journaux en UTF-8
+WshShell.Environment("PROCESS")("PYTHONUTF8") = "1"
+
 ' Lancer uvicorn en arriere-plan — fenetre invisible (0)
 WshShell.Run "cmd /c cd /d """ & scriptDir & """ && " & python & " -m uvicorn main:app --host 127.0.0.1 --port 8080 >> """ & scriptDir & "nimm.log"" 2>&1", 0, False
 

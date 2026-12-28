@@ -6,8 +6,16 @@ if "%NIMM_DIR:~-1%"=="\" set "NIMM_DIR=%NIMM_DIR:~0,-1%"
 :: Mise a jour desactivee -- utiliser le bouton Mise a jour dans les reglages
 
 :: Libere le port 8080 si un ancien processus tourne encore
-:: Seul un ancien NIMM est arrete, jamais un autre programme.
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $_.OwningProcess); if ($p.CommandLine -like '*uvicorn*main:app*') { Stop-Process -Id $p.ProcessId -Force } }" >nul 2>&1
+:: Seul l'ancien NIMM de CE dossier est arrete (numero note dans data\nimm.pid).
+powershell -NoProfile -Command "$c = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $c) { exit 0 }; $mien = Get-Content 'data\nimm.pid' -ErrorAction SilentlyContinue; if ($mien -and [int]$mien -eq $c.OwningProcess) { Stop-Process -Id $c.OwningProcess -Force; Start-Sleep -Seconds 1; exit 0 }; exit 1"
+if errorlevel 1 (
+    echo [NIMM] Le port 8080 est occupe par un autre programme, ou par un ancien NIMM.
+    echo [NIMM] Ferme-le, ou redemarre l'ordinateur, puis relance NIMM.
+    pause
+    exit /b 1
+)
+:: Journaux en UTF-8
+set "PYTHONUTF8=1"
 :: Le Python qui a les dependances de NIMM
 set "PY=py"
 py -c "import uvicorn" >nul 2>&1 || set "PY=python"

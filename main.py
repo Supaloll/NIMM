@@ -204,12 +204,22 @@ async def lifespan(app: FastAPI):
     threading.Thread(target=_run_decay,        daemon=True).start()
     threading.Thread(target=_run_inference,    daemon=True).start()
     asyncio.create_task(memory_worker())
+    asyncio.create_task(_noter_pid())
     from modules.coanimm import schedule_worker
     asyncio.create_task(schedule_worker())
     asyncio.create_task(_veille_worker())
     from core.hub import backup_scheduler_worker
     asyncio.create_task(backup_scheduler_worker())
     yield
+
+async def _noter_pid():
+    """Note le numéro du processus pour que les lanceurs n'arrêtent que LEUR
+    NIMM. Après un délai : un serveur qui n'a pas obtenu le port s'est déjà
+    arrêté et n'écrase rien."""
+    await asyncio.sleep(3)
+    from core.database import DATA_DIR
+    with open(_os_main.path.join(DATA_DIR, 'nimm.pid'), 'w', encoding='ascii') as f:
+        f.write(str(_os_main.getpid()))
 
 async def _veille_worker():
     """Relève les sujets de veille échus, une fois par heure.
@@ -312,8 +322,16 @@ def _sec_origin_allowed(origin: str, host: str = '', relais: str = '') -> bool:
     servie. `host` est l'en-tête Host, `relais` le X-Forwarded-Host posé par
     `tailscale serve`. « null » (page isolée ou fichier local) est refusée."""
     from urllib.parse import urlsplit
+    extra = [x.strip().lower() for x in _os_main.environ.get('NIMM_ALLOWED_HOSTS', '').split(',') if x.strip()]
     try:
         o = urlsplit(origin)
+        if o.scheme not in ('http', 'https'):
+            return False
+        # Le relais ne compte que s'il porte un nom Tailscale ou déclaré.
+        if relais:
+            r = (urlsplit('//' + relais.split(',')[0].strip()).hostname or '')
+            if not (r.endswith('.ts.net') or r in extra):
+                relais = ''
         nom, port = (o.hostname or ''), (o.port or (443 if o.scheme == 'https' else 80))
         for vu in (host, relais):
             if not vu:
@@ -327,8 +345,14 @@ def _sec_origin_allowed(origin: str, host: str = '', relais: str = '') -> bool:
                 return True
     except ValueError:
         return False
-    extra = [x.strip().lower() for x in _os_main.environ.get('NIMM_ALLOWED_HOSTS', '').split(',') if x.strip()]
     return nom in extra
+
+def _sec_relais(connexion) -> str:
+    """X-Forwarded-Host, cru seulement s'il vient de la machine elle-même."""
+    client = connexion.client.host if connexion.client else ''
+    if client not in ('127.0.0.1', '::1', 'testclient'):
+        return ''
+    return connexion.headers.get('x-forwarded-host', '')
 
 def _is_local_host(host: str) -> bool:
     """True si la requête vient de la machine locale (localhost / 127.0.0.1 / ::1).
@@ -377,7 +401,7 @@ async def _security_middleware(request, call_next):
         origin = request.headers.get('origin')
         if origin:
             if not _sec_origin_allowed(origin, request.headers.get('host', ''),
-                                       request.headers.get('x-forwarded-host', '')):
+                                       _sec_relais(request)):
                 return JSONResponse({'detail': 'Origine non autorisée.'}, status_code=403)
     # Preuves d'identité : le verrou des profils à PIN s'appuie sur elles.
     # L'en-tête Tailscale ne compte que s'il vient du relais local.
@@ -2572,8 +2596,9 @@ async def coanimm_generate_image_endpoint(req: CoanimmGenerateImageRequest):
             with open(filepath, "wb") as _f:
                 _f.write(_b64.b64decode(result["b64"]))
         elif result.get("url"):
-            import urllib.request as _ur
-            _ur.urlretrieve(result["url"], filepath)
+            from modules.net_guard import telecharger_image
+            with open(filepath, "wb") as _f:
+                _f.write(await asyncio.to_thread(telecharger_image, result["url"]))
         else:
             return {"status": "error", "message": "Aucune donnée image reçue du provider."}
     except Exception as e:
@@ -2701,14 +2726,43 @@ async def coanimm_github_search(req: CoanimmWebSearchRequest):
     result = await _aio.get_event_loop().run_in_executor(None, _do)
     return {"status": "ok", "result": (result or "")[:4000]}
 
+def _controler_telechargement(request, thread_id: str) -> None:
+    """Avec plusieurs profils, un fichier ne part que vers son propriétaire
+    prouvé. Un lien ou une image ne portent pas d'en-têtes : l'interface pose
+    les mêmes preuves dans un témoin `nimm_dl` réservé à ces adresses."""
+    import core.database as _db
+    if len(_db.get_all_users()) <= 1:
+        return
+    from urllib.parse import unquote
+    try:
+        temoin = json.loads(unquote(request.cookies.get('nimm_dl', '') or '{}'))
+    except ValueError:
+        temoin = {}
+    client = request.client.host if request.client else ''
+    ts = (request.headers.get('tailscale-user-login', '')
+          if client in ('127.0.0.1', '::1', 'testclient') else '')
+    _db.set_preuves({'ts': ts,
+                     'unlock': request.headers.get('x-unlock-token') or temoin.get('unlock', ''),
+                     'appareil': request.headers.get('x-device-token') or temoin.get('device', ''),
+                     'script': request.headers.get('x-script-token', '')})
+    uid = request.headers.get('x-user-id') or temoin.get('user', '')
+    if not uid or not any(u['id'] == uid for u in _db.get_all_users()) or not _db.profil_ouvert(uid):
+        raise HTTPException(403, "Ouvre ta session NIMM pour télécharger ce fichier.")
+    proprietaire = _db.profil_du_fil(thread_id)
+    if proprietaire and proprietaire != uid:
+        raise HTTPException(403, "Ce fichier appartient à un autre profil.")
+    set_user_context(uid)
+
+
 @app.get("/api/coanimm/files/{filename}")
-async def coanimm_download_file(filename: str, thread_id: str):
+async def coanimm_download_file(filename: str, thread_id: str, request: Request):
     """Télécharge un fichier produit par CoaNIMM depuis le workspace.
     thread_id obligatoire : empêche le guessing inter-sessions."""
     if not thread_id:
         raise HTTPException(400, "thread_id obligatoire.")
     from modules.coanimm import _workspace_dir
     import mimetypes
+    _controler_telechargement(request, thread_id)
     workdir = _workspace_dir(thread_id)
     filepath = os.path.join(workdir, os.path.basename(filename))
     if not os.path.isfile(filepath):
@@ -2724,9 +2778,10 @@ async def coanimm_download_file(filename: str, thread_id: str):
 
 
 @app.get("/api/vibe/files/{filename}")
-async def vibe_download_file(filename: str, thread_id: str):
+async def vibe_download_file(filename: str, thread_id: str, request: Request):
     """Télécharge un fichier produit par le mode Vibe (code_interpreter…).
     thread_id obligatoire : empêche le guessing inter-sessions."""
+    _controler_telechargement(request, thread_id)
     if not thread_id:
         raise HTTPException(400, "thread_id obligatoire.")
     from core.hub import _vibe_files_dir
@@ -3580,8 +3635,9 @@ async def coanimm_coloring_page(req: CoanimmColoringReq):
             with open(filepath, "wb") as _f:
                 _f.write(_b64.b64decode(result["b64"]))
         elif result.get("url"):
-            import urllib.request as _ur
-            _ur.urlretrieve(result["url"], filepath)
+            from modules.net_guard import telecharger_image
+            with open(filepath, "wb") as _f:
+                _f.write(await asyncio.to_thread(telecharger_image, result["url"]))
         else:
             return {"status": "error", "message": "Aucune donnée image reçue du provider."}
     except Exception as e:
@@ -5188,7 +5244,8 @@ async def set_onboarding(req: OnboardingRequest):
 
     # Créer le profil dans users.json s'il n'existe pas encore
     users = _load_users()
-    if not any(u['id'] == user_id for u in users):
+    nouveau = not any(u['id'] == user_id for u in users)
+    if nouveau:
         users.append({'id': user_id, 'name': name, 'emoji': '👤',
                       'admin': not any(u.get('admin') for u in users)})
         _save_users(users)
@@ -5197,6 +5254,9 @@ async def set_onboarding(req: OnboardingRequest):
     # Basculer le contexte sur ce nouvel utilisateur et initialiser sa DB
     set_user_context(user_id)
     init_db(user_id)
+    if nouveau:
+        from core.database import appliquer_choix_installation
+        appliquer_choix_installation()
 
     set_setting('user_name', name)
 
@@ -7031,7 +7091,7 @@ async def live_ws(ws: WebSocket):
     origine = ws.headers.get('origin')
     if (not _sec_host_allowed(ws.headers.get('host', ''))
             or (origine and not _sec_origin_allowed(
-                origine, ws.headers.get('host', ''), ws.headers.get('x-forwarded-host', '')))):
+                origine, ws.headers.get('host', ''), _sec_relais(ws)))):
         await ws.close(code=1008)
         return
 
@@ -8214,11 +8274,10 @@ async def images_save(req: ImageSaveRequest):
                 f.write(img_bytes)
         elif req.url:
             # Adresse fournie par l'extérieur : jamais vers le réseau interne.
-            from modules.net_guard import safe_request
-            r = await asyncio.to_thread(safe_request, 'GET', req.url, timeout=30)
-            r.raise_for_status()
+            from modules.net_guard import telecharger_image
+            contenu = await asyncio.to_thread(telecharger_image, req.url)
             with open(filepath, 'wb') as f:
-                f.write(r.content)
+                f.write(contenu)
         else:
             raise HTTPException(400, "b64 ou url requis")
         img_id = save_image(filename, req.prompt, req.thread_id)
@@ -8813,10 +8872,8 @@ async def image_decrire(req: DecrireImageRequest):
             octets = b''
     elif (req.url or '').strip():
         try:
-            from modules.net_guard import safe_request
-            r = await asyncio.to_thread(safe_request, 'GET', req.url, timeout=30)
-            r.raise_for_status()
-            octets = r.content
+            from modules.net_guard import telecharger_image
+            octets = await asyncio.to_thread(telecharger_image, req.url)
         except Exception as e:
             return {"description": "", "raison": f"Image illisible : {e}"}
     if not octets:

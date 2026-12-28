@@ -129,7 +129,7 @@ def test_reessais_espaces():
 
 
 def _faux_partiel(appels):
-    async def _extract(messages, settings, accepter_partiel=False):
+    async def _extract(messages, settings, accepter_partiel=False, **_):
         appels.append(accepter_partiel)
         return 1 if accepter_partiel else hub.LOT_PARTIEL
     return _extract
@@ -179,7 +179,7 @@ def test_nouveau_message_garde_le_compte():
 def test_echecs_techniques_non_comptes():
     appels, suite = [], [-1, -1, hub.LOT_PARTIEL]
 
-    async def _extract(messages, settings, accepter_partiel=False):
+    async def _extract(messages, settings, accepter_partiel=False, **_):
         appels.append(accepter_partiel)
         return suite.pop(0)
 

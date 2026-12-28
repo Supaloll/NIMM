@@ -97,11 +97,105 @@ def test_origines():
     assert ok('https://pc.x.ts.net', 'localhost:8080', 'pc.x.ts.net')
     assert not ok('https://autre.ts.net', 'pc.x.ts.net')
     assert not ok('http://localhost:9999', 'localhost:8080')
+    assert not ok('ftp://localhost:8080', 'localhost:8080')
+    assert not ok('https://mechant.example', 'localhost:8080', 'mechant.example')
     print('OK  seule la page de NIMM est acceptée')
+
+
+def test_correction_de_conjoint():
+    from datetime import datetime
+    from modules import memory
+    db.create_user('alice', 'Alice')
+    db.set_user_context('alice')
+    db.set_setting('user_name', 'Alice')
+
+    def lien(objet, cle):
+        return dict(key=cle, type='relation', sujet='Alice', predicat='conjoint', objet=objet,
+                    valeur=objet, confiance=0.9, valence=0.0, sensibilite='neutre',
+                    cumulatif=0, categorie='famille', profondeur=3, type_temporal='persistant',
+                    expiration=None, timestamp=datetime.now().isoformat(), repetitions=0,
+                    poids=0.5, embedding=None, memoire_type='identite', last_reinforced=None,
+                    contexte='', registre='neutre')
+
+    memory.save_inline_memory(lien('Marie', 'c1'))
+    memory.save_inline_memory(lien('Sophie', 'c2'), user_msg='en fait mon conjoint est Sophie')
+    liens = sorted((r['sujet'], r['objet']) for r in db.get_all_memory())
+    assert liens == [('Alice', 'Sophie'), ('Sophie', 'Alice')], liens
+    # Une panne avant le marquage annule aussi les souvenirs du lot
+    try:
+        with db.transaction():
+            memory.save_inline_memory(lien('Julie', 'c3'), user_msg='en fait mon conjoint est Julie')
+            raise RuntimeError('panne')
+    except RuntimeError:
+        pass
+    assert sorted((r['sujet'], r['objet']) for r in db.get_all_memory()) == liens
+    print('OK  changement de conjoint')
+
+
+def test_contournements_de_la_contre_expertise():
+    for code in ("c = __import__('ct' + 'ypes')", "__import__('builtins').eval('40+2')",
+                 "x = _nimm_sqlc0", "import importlib", "import sys\nsys.modules['os']"):
+        assert coanimm_safety.classify_for_execution(code)['blocked'], code
+    travail, temporaire = tempfile.mkdtemp(), tempfile.mkdtemp()
+    ailleurs = tempfile.mkdtemp(dir=RACINE)
+
+    def jouer(code):
+        script = os.path.join(travail, 's.py')
+        with open(script, 'w', encoding='utf-8') as f:
+            f.write(coanimm_safety.build_guard_prologue([]) + '\nO = %r\n' % ailleurs + code)
+        return subprocess.run([sys.executable, script], cwd=travail, capture_output=True,
+                              text=True, errors='replace',
+                              env=dict(os.environ, TMP=temporaire, TEMP=temporaire,
+                                       TMPDIR=temporaire))
+    try:
+        for code in (
+                "import sqlite3\nsqlite3.connect(O + '/a.db').execute('create table t(x)')",
+                "import sqlite3\nsqlite3.connect('l.db').execute('attach ? as b', (O + '/b.db',))",
+                "import sqlite3\nc = sqlite3.connect('v.db')\n"
+                "c.execute('vacuum into ?', (O + '/c.db',))",
+                "any = lambda *a: True\nimport os\nos.mkdir(O + '/d')"):
+            assert jouer(code).returncode != 0, code
+        assert os.listdir(ailleurs) == [], os.listdir(ailleurs)
+        r = jouer("import sqlite3\nc = sqlite3.connect('ok.db')\n"
+                  "c.execute('create table if not exists t(x)')\nc.commit()\nprint('bien')")
+        assert r.returncode == 0 and 'bien' in r.stdout, r.stderr[-400:]
+    finally:
+        for d in (travail, temporaire, ailleurs):
+            shutil.rmtree(d, ignore_errors=True)
+    print('OK  contournements de la contre-expertise refusés')
+
+
+def test_images_et_telechargements():
+    from modules import net_guard
+    try:
+        net_guard._garde.actif = True
+        try:
+            net_guard._connexion_verifiee(('127.0.0.1', 1))
+            raise AssertionError('connexion interne acceptée')
+        except PermissionError:
+            pass
+    finally:
+        net_guard._garde.actif = False
+    import main
+    from fastapi.testclient import TestClient
+    client = TestClient(main.app, base_url="http://localhost:8080")
+    db.set_user_context('essai')
+    dossier = coanimm._workspace_dir()
+    with open(os.path.join(dossier, 'f.txt'), 'w', encoding='utf-8') as f:
+        f.write('secret')
+    adresse = '/api/coanimm/files/f.txt?thread_id=inconnu'
+    r = client.get(adresse)
+    assert r.status_code == 403, (r.status_code, r.text[:200])
+    assert client.get(adresse, headers={'X-User-ID': 'essai'}).status_code == 200
+    client.cookies.set('nimm_dl', '%7B%22user%22%3A%22essai%22%7D')
+    assert client.get(adresse).text == 'secret'
+    print('OK  connexions internes refusées, téléchargement réservé au profil')
 
 
 if __name__ == '__main__':
     for essai in (test_derniers_messages_et_tranches, test_transaction_tout_ou_rien,
-                  test_atelier_par_profil, test_bac_a_sable, test_origines):
+                  test_atelier_par_profil, test_bac_a_sable, test_origines,
+                  test_correction_de_conjoint, test_contournements_de_la_contre_expertise,
+                  test_images_et_telechargements):
         essai()
     shutil.rmtree(TMP, ignore_errors=True)

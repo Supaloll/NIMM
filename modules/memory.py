@@ -1126,6 +1126,20 @@ def _purger_partenaires_concurrents(sujet: str, nouvel_objet: str, existing: lis
         existing.remove(e)
 
 
+def _retirer_anciens_reciproques(sujet: str, ancien: str, nouveau: str, existing: list):
+    """Quand le partenaire de `sujet` change, l'ancien ne le désigne plus."""
+    ns = _normalize(_resolve_alias(sujet))
+    na = _normalize(_resolve_alias(ancien))
+    if not na or na == _normalize(_resolve_alias(nouveau)):
+        return
+    for e in list(existing):
+        if (_normalize(_resolve_alias(e.get('sujet', ''))) == na
+                and _normalize(e.get('predicat', '')) in _PARTENAIRE_PREDICATS
+                and _normalize(_resolve_alias(e.get('objet', ''))) == ns):
+            delete_memory(e['key'])
+            existing.remove(e)
+
+
 def _save_symmetric(record: dict, existing: list):
     """Cree le souvenir symetrique d'une relation si applicable.
     Toute relation presente dans PREDICATS_INVERSES genere sa reciproque,
@@ -1528,8 +1542,16 @@ def _enregistrer_souvenir(record: dict, user_msg: str = '', existing: list = Non
             'last_reinforced': now.isoformat() if cooldown_ok else duplicate.get('last_reinforced'),
             'timestamp':       now.isoformat(),
         }
-        save_memory(updated)
+        # Changement de partenaire : retirer les anciens liens, dans les deux
+        # sens, AVANT d'écrire le nouveau.
+        if _normalize(updated.get('predicat', '')) in _PARTENAIRE_PREDICATS:
+            _retirer_anciens_reciproques(updated.get('sujet', ''), duplicate.get('objet', ''),
+                                         updated.get('objet', ''), existing)
+        # La liste doit refléter la base : remplacer l'entrée, pas en ajouter une
+        # seconde sous la même clé (la purge effaçait alors la ligne neuve).
+        existing[:] = [e for e in existing if e.get('key') != updated.get('key')]
         existing.append(updated)
+        save_memory(updated)
         _save_symmetric(updated, existing)
         label = '✏️ Corrigé' if correction_explicite else '🔄 Renforcé'
         print(f"[MEMORY] {label} : {duplicate['sujet']} / {duplicate['predicat']} (poids={nouveau_poids:.2f})")

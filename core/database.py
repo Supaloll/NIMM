@@ -125,7 +125,7 @@ def get_conn(user_id: str = None):
     active = _transaction_ctx.get()
     if active and active[0] == db_path:
         return active[1]
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA journal_mode=WAL')
     return conn
@@ -147,12 +147,26 @@ def _load_users() -> list:
 
 def _save_users(users: list):
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(_USERS_FILE, 'w', encoding='utf-8') as f:
+    # Écriture puis remplacement : une coupure ne vide pas la liste des profils.
+    provisoire = _USERS_FILE + '.partiel'
+    with open(provisoire, 'w', encoding='utf-8') as f:
         json.dump(users, f, ensure_ascii=False, indent=2)
+    os.replace(provisoire, _USERS_FILE)
 
 def get_all_users() -> list:
     """Retourne la liste de tous les profils."""
     return _load_users()
+
+def appliquer_choix_installation() -> None:
+    """Voix et recherche par le sens choisies à l'installation, pour le profil actif."""
+    try:
+        with open(os.path.join(DATA_DIR, 'install_defaults.json'), encoding='utf-8') as f:
+            choix = json.load(f)
+        for cle in ('tts_voice', 'embeddings_enabled'):
+            if choix.get(cle):
+                set_setting(cle, str(choix[cle]))
+    except (OSError, ValueError):
+        pass
 
 def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = False) -> dict:
     """Crée un nouveau profil et initialise sa DB.
@@ -173,15 +187,7 @@ def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = Fals
     set_setting('provider',    'deepseek')
     set_setting('model',       'deepseek-flash')
     set_setting('mask',        'lia')
-    # Choix faits à l'installation (voix, recherche par le sens)
-    try:
-        with open(os.path.join(DATA_DIR, 'install_defaults.json'), encoding='utf-8') as f:
-            choix = json.load(f)
-        for cle in ('tts_voice', 'embeddings_enabled'):
-            if choix.get(cle):
-                set_setting(cle, str(choix[cle]))
-    except (OSError, ValueError):
-        pass
+    appliquer_choix_installation()
     print(f'[DB] Profil créé : {user_id} ({name})')
     return user
 

@@ -431,10 +431,21 @@ let _deviceUser     = '';   // profil auquel CET appareil est lie (appareil de c
 
 // ── Intercepteur fetch — injecte X-User-ID (+ jetons) sur tous les appels /api ──
 const _nimmOrigFetch = window.fetch.bind(window);
+// Les liens et images de fichiers ne portent pas d'en-têtes : le serveur lit
+// dans ce témoin quel profil les demande.
+function _poserTemoinTelechargement() {
+    const v = encodeURIComponent(JSON.stringify({
+        user: _currentUserId || '', unlock: _unlockTokens[_currentUserId] || '',
+        device: _deviceToken || '' }));
+    for (const chemin of ['/api/coanimm/files', '/api/vibe/files']) {
+        document.cookie = `nimm_dl=${v}; path=${chemin}; SameSite=Strict`;
+    }
+}
 window.fetch = (url, opts = {}) => {
     if (typeof url === 'string' && url.startsWith('/api') && (_currentUserId || _deviceToken)) {
         const _h = { ...(opts.headers || {}) };
         if (_currentUserId) _h['X-User-ID'] = _currentUserId;
+        _poserTemoinTelechargement();
         if (_unlockTokens[_currentUserId]) _h['X-Unlock-Token'] = _unlockTokens[_currentUserId];
         if (_deviceToken) _h['X-Device-Token'] = _deviceToken;
         opts = { ...opts, headers: _h };

@@ -56,6 +56,8 @@ def run_backup() -> dict:
             source = sqlite3.connect(db_path)
             dest = sqlite3.connect(provisoire)
             source.backup(dest)
+            if dest.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                raise RuntimeError('copie illisible (contrôle d\'intégrité)')
             dest.close()
             dest = None
             # Le nom définitif n'apparaît que sur une copie complète.

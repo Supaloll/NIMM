@@ -53,6 +53,7 @@ pillow>=10.0.0           # OCR local, ET retouche d'image locale exacte
                          # (recadrer, pivoter, agrandir, éclaircir)
 
 requests>=2.31.0         # importé EN TÊTE de net_guard.py et websearch.py :
+urllib3                  # fourni avec requests ; utilisé par net_guard.py
                          # sans lui, la recherche web et le garde-fou
                          # anti-SSRF ne se chargent pas. Jamais déclaré
                          # jusqu'ici — il n'arrivait que par ricochet.
