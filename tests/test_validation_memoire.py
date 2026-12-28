@@ -85,7 +85,7 @@ def test_formes_rattrapables():
     assert resultat == 1
     item = enregistres[0]
     assert item['sujet'] == 'Paul' and item['objet'] == '45'
-    assert item['poids'] == 0.5 and 'profondeur' not in item
+    assert item['poids'] == 0.5 and item['profondeur'] == 3
     print("OK  liste d'un élément et nombre convertis, champs parasites ignorés")
 
 
@@ -106,6 +106,31 @@ def test_gabarit_perime_ignore():
     print("OK  gabarit %%MEM%% ignoré au profit du gabarit par défaut")
 
 
+def test_enregistrement_reel():
+    """Sans simuler l'enregistrement : la base exige tous les champs."""
+    ecrits = []
+    complet = ('{"registre":"neutre","type":"trait","sujet":"Paul",'
+               '"predicat":"metier","objet":"comptable","memoire_type":"travail",'
+               '"profondeur":2,"type_temporal":"permanent","contexte":""}')
+    minimal = '{"sujet":"Marie","predicat":"metier","objet":"juriste"}'
+
+    with tempfile.TemporaryDirectory() as dossier, \
+         patch.object(db, 'DATA_DIR', dossier), \
+         patch.object(mem, '_embed', lambda texte: None):
+        db.set_user_context('essai_validation')
+        db.init_db('essai_validation')
+
+        async def _faux_llm(**kwargs):
+            return f'[{complet},{minimal}]'
+
+        with patch.object(hub, 'call_llm', _faux_llm):
+            resultat = asyncio.run(hub.extract_memories_from_window(
+                [{'role': 'user', 'content': 'x'}], SETTINGS))
+        ecrits = sorted(m['sujet'] for m in db.get_all_memory())
+    assert resultat == 2 and ecrits == ['Marie', 'Paul'], (resultat, ecrits)
+    print("OK  enregistrement réel : contexte vide et champs absents acceptés")
+
+
 def main():
     test_reponses_illisibles()
     test_tableau_vide()
@@ -114,6 +139,7 @@ def main():
     test_formes_rattrapables()
     test_lot_entierement_fautif()
     test_gabarit_perime_ignore()
+    test_enregistrement_reel()
     print("\nTous les tests passent.\n")
 
 

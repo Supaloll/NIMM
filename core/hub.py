@@ -5050,13 +5050,15 @@ def _valider_item_memoire(item) -> Optional[dict]:
                           .replace('é', 'e').replace('è', 'e'))
     if propre['registre'] not in REGISTRES_CONNUS:
         return None
-    for champ in ('type', 'memoire_type', 'type_temporal', 'contexte'):
-        texte = _texte_simple(item.get(champ))
-        if texte:
-            propre[champ] = texte
+    # save_memory() exige tous ces champs : ils sont toujours présents, avec une
+    # valeur par défaut quand le modèle les omet ou les laisse vides.
+    for champ, defaut in (('type', 'trait'), ('memoire_type', 'autre'),
+                          ('type_temporal', 'persistant'), ('contexte', '')):
+        propre[champ] = _texte_simple(item.get(champ)) or defaut
     profondeur = item.get('profondeur')
-    if isinstance(profondeur, int) and not isinstance(profondeur, bool):
-        propre['profondeur'] = min(max(profondeur, 1), 5)
+    if not isinstance(profondeur, int) or isinstance(profondeur, bool):
+        profondeur = 3
+    propre['profondeur'] = min(max(profondeur, 1), 5)
     return propre
 
 
