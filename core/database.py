@@ -10,6 +10,7 @@ import uuid
 import threading
 import time
 from datetime import datetime
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
@@ -76,11 +77,54 @@ def get_db_path(user_id: str = None) -> str:
         return None
     return os.path.join(DATA_DIR, f'nimm_{uid}.db')
 
+# Transaction en cours : les fonctions appelées à l'intérieur partagent la même
+# connexion, et rien n'est validé avant la sortie du bloc.
+_transaction_ctx: ContextVar = ContextVar('nimm_transaction', default=None)
+
+
+class _ConnPartagee:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def __getattr__(self, nom):
+        return getattr(self._conn, nom)
+
+    def commit(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@contextmanager
+def transaction(user_id: str = None):
+    """Tout ou rien : un souvenir et sa réciproque ne se séparent pas."""
+    chemin = get_db_path(user_id)
+    active = _transaction_ctx.get()
+    if chemin is None or (active and active[0] == chemin):
+        yield
+        return
+    conn = get_conn(user_id)
+    jeton = _transaction_ctx.set((chemin, _ConnPartagee(conn)))
+    try:
+        yield
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        _transaction_ctx.reset(jeton)
+        conn.close()
+
+
 def get_conn(user_id: str = None):
     db_path = get_db_path(user_id)
     if db_path is None:
         raise RuntimeError("Aucun utilisateur defini — impossible d'ouvrir une connexion DB. "
                            "Appeler set_user_context() ou passer user_id avant.")
+    active = _transaction_ctx.get()
+    if active and active[0] == db_path:
+        return active[1]
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA journal_mode=WAL')
@@ -129,6 +173,15 @@ def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = Fals
     set_setting('provider',    'deepseek')
     set_setting('model',       'deepseek-flash')
     set_setting('mask',        'lia')
+    # Choix faits à l'installation (voix, recherche par le sens)
+    try:
+        with open(os.path.join(DATA_DIR, 'install_defaults.json'), encoding='utf-8') as f:
+            choix = json.load(f)
+        for cle in ('tts_voice', 'embeddings_enabled'):
+            if choix.get(cle):
+                set_setting(cle, str(choix[cle]))
+    except (OSError, ValueError):
+        pass
     print(f'[DB] Profil créé : {user_id} ({name})')
     return user
 
@@ -197,6 +250,23 @@ def set_backup_config(**champs) -> dict:
     with open(_BACKUP_CONFIG_FILE, 'w', encoding='utf-8') as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
     return config
+
+def profil_du_fil(thread_id: str) -> str:
+    """Profil dont la base contient ce fil, ou ''."""
+    if not thread_id:
+        return ''
+    for uid, chemin in list_user_db_paths():
+        if not chemin or not os.path.exists(chemin):
+            continue
+        conn = sqlite3.connect(chemin)
+        try:
+            if conn.execute('SELECT 1 FROM threads WHERE thread_id = ?', (thread_id,)).fetchone():
+                return uid
+        except sqlite3.Error:
+            pass
+        finally:
+            conn.close()
+    return ''
 
 def list_user_db_paths() -> list:
     """Retourne [(user_id, chemin_db), ...] pour tous les profils connus,
@@ -2006,10 +2076,12 @@ def update_last_assistant_image(thread_id: str, filename: str):
     conn.close()
 
 def get_messages(thread_id: str, limit: int = 200):
+    """Les `limit` messages les PLUS RÉCENTS du fil, rendus dans l'ordre."""
     conn = get_conn()
     rows = conn.execute(
-        'SELECT role, content, created_at, tokens_in, tokens_out, cost_eur FROM messages '
-        'WHERE thread_id = ? ORDER BY id ASC LIMIT ?',
+        'SELECT role, content, created_at, tokens_in, tokens_out, cost_eur FROM '
+        '(SELECT * FROM messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?) '
+        'ORDER BY id ASC',
         (thread_id, limit)
     ).fetchall()
     conn.close()
@@ -2174,6 +2246,23 @@ def get_unprocessed_message_ids(thread_id: str) -> list:
     ).fetchall()
     conn.close()
     return [r['id'] for r in rows]
+
+def get_memory_backlog(thread_id: str) -> list:
+    """Messages pas encore analysés par la mémoire, dans l'ordre, avec pour
+    chacun le message qui le précède dans le fil (contexte d'un « oui »)."""
+    conn = get_conn()
+    rows = conn.execute(
+        'SELECT id, role, content, processed_for_memory FROM messages '
+        'WHERE thread_id = ? ORDER BY id ASC', (thread_id,)
+    ).fetchall()
+    conn.close()
+    attente, precedent = [], None
+    for r in rows:
+        message = {'id': r['id'], 'role': r['role'], 'content': r['content'] or ''}
+        if not r['processed_for_memory']:
+            attente.append(dict(message, precedent=precedent))
+        precedent = message
+    return attente
 
 def mark_messages_processed(ids: list) -> None:
     """Passe processed_for_memory = 1 pour les ids fournis."""

@@ -5166,7 +5166,8 @@ async def extract_memories_from_window(messages: list, settings: dict,
         mode = 'normal'
 
     conv_text = '\n'.join(
-        f"{'Utilisateur' if m['role'] == 'user' else 'Assistant'} : {m['content'][:600]}"
+        f"{'Utilisateur' if m['role'] == 'user' else 'Assistant'} : "
+        f"{m['content'][:_MAX_CAR_UTILISATEUR if m['role'] == 'user' else _MAX_CAR_ASSISTANT]}"
         for m in messages
     )
 
@@ -5188,7 +5189,7 @@ async def extract_memories_from_window(messages: list, settings: dict,
         response = await call_llm(
             messages=[{'role': 'user', 'content': prompt}],
             provider=provider_mem,
-            max_tokens=1500,
+            max_tokens=3000,
             temperature=0.1,
             api_keys=settings['api_keys'],
             model=model_mem,
@@ -5261,27 +5262,58 @@ async def extract_memories_from_window(messages: list, settings: dict,
         return -1
 
 
+# Une tranche = ce que le modèle lit en une fois. Seuls les messages encore
+# en attente y entrent : relire les anciens renforçait des souvenirs sans
+# qu'ils aient été répétés.
+_MAX_CAR_UTILISATEUR = 4000
+_MAX_CAR_ASSISTANT   = 600
+_MAX_CAR_TRANCHE     = 12000
+_MAX_MSG_TRANCHE     = 30
+_MAX_TRANCHES_PAR_CYCLE = 5
+
+
+def _tranches_memoire(attente: list) -> list:
+    """Découpe les messages en attente : [(messages à lire, ids à marquer)]."""
+    tranches, lus, ids, taille = [], [], [], 0
+    for m in attente:
+        maxi = _MAX_CAR_UTILISATEUR if m['role'] == 'user' else _MAX_CAR_ASSISTANT
+        longueur = min(len(m['content']), maxi)
+        if ids and (taille + longueur > _MAX_CAR_TRANCHE or len(ids) >= _MAX_MSG_TRANCHE):
+            tranches.append((lus, ids))
+            lus, ids, taille = [], [], 0
+        if not ids:
+            avant = m.get('precedent')
+            if avant and avant['role'] == 'assistant':
+                lus.append(avant)
+        lus.append(m)
+        ids.append(m['id'])
+        taille += longueur
+    if ids:
+        tranches.append((lus, ids))
+    return tranches
+
+
 async def memorize_thread(thread_id: str, settings: dict) -> int:
     """
     Passe mémoire complète sur un fil — appelée à la fermeture ou suppression.
-    Récupère tous les messages du fil et délègue à extract_memories_from_window().
-    Marque ensuite tous les messages du fil comme traités.
+    Lit tous les messages en attente, tranche par tranche, et ne marque que
+    ceux qui ont été lus.
     """
-    from core.database import get_unprocessed_message_ids, mark_messages_processed
-    unprocessed_ids = get_unprocessed_message_ids(thread_id)
-    messages = get_messages(thread_id, limit=200)
-    # Dernière occasion (fermeture ou suppression du fil) : un lot partiel est
-    # accepté tout de suite, il n'y aura peut-être pas de réessai.
-    count = await extract_memories_from_window(messages, settings, accepter_partiel=True)
-    if count < 0:
-        # Échec technique : on ne marque RIEN comme traité — le worker
-        # réexaminera ces messages au cycle suivant.
-        print("[HUB] ⚠️ memorize_thread : extraction en échec — messages conservés pour réessai.")
-        return 0
-    if unprocessed_ids:
-        mark_messages_processed(unprocessed_ids)
-        print(f"[HUB] 🧠 memorize_thread → {len(unprocessed_ids)} message(s) marqué(s) traités.")
-    return count
+    from core.database import get_memory_backlog, mark_messages_processed
+    total, marques = 0, 0
+    for messages, ids in _tranches_memoire(get_memory_backlog(thread_id)):
+        # Dernière occasion (fermeture ou suppression du fil) : un lot partiel
+        # est accepté tout de suite, il n'y aura peut-être pas de réessai.
+        count = await extract_memories_from_window(messages, settings, accepter_partiel=True)
+        if count < 0:
+            print("[HUB] ⚠️ memorize_thread : extraction en échec — messages conservés pour réessai.")
+            break
+        mark_messages_processed(ids)
+        marques += len(ids)
+        total += count
+    if marques:
+        print(f"[HUB] 🧠 memorize_thread → {marques} message(s) marqué(s) traités.")
+    return total
 
 
 # ══════════════════════════════════════════
@@ -5300,7 +5332,7 @@ async def _worker_process_user(user_id: str) -> int:
     """Traite tous les fils non-traités pour un utilisateur donné.
     Retourne le nombre de fils dont l'extraction a échoué (0 = cycle sain)."""
     from core.database import (
-        get_threads_with_unprocessed, get_unprocessed_message_ids,
+        get_threads_with_unprocessed, get_memory_backlog,
         mark_messages_processed, set_user_context,
     )
     set_user_context(user_id)
@@ -5308,13 +5340,10 @@ async def _worker_process_user(user_id: str) -> int:
     total_stored = 0
     errors = 0
     for thread_id in thread_ids:
-        unprocessed_ids = get_unprocessed_message_ids(thread_id)
-        if not unprocessed_ids:
+        attente = get_memory_backlog(thread_id)
+        if not attente:
             continue
-        messages = get_messages(thread_id, limit=80)
-        if not messages:
-            mark_messages_processed(unprocessed_ids)
-            continue
+        unprocessed_ids = [m['id'] for m in attente]
         try:
             settings = load_settings(thread_id)
             settings['api_keys'] = _load_api_keys()
@@ -5334,28 +5363,33 @@ async def _worker_process_user(user_id: str) -> int:
             echec = None          # nouveau message : on réessaie tout de suite
         if echec and time.monotonic() < echec[2]:
             continue
-        count = await extract_memories_from_window(
-            messages, settings,
-            accepter_partiel=partiels >= _ESSAIS_MAX_LOT_PARTIEL - 1)
-        if count < 0:
-            essais = (echec[1] if echec else 0) + 1
-            if count == LOT_PARTIEL:
-                partiels += 1
-            delai = min(_DELAI_REESSAI_S * 2 ** min(essais - 1, 10), _DELAI_REESSAI_MAX_S)
-            _echecs_extraction[cle] = (lot, essais, time.monotonic() + delai, partiels)
-            # Échec technique : NE PAS marquer traités. C'est l'erreur qui a
-            # rendu muette la panne d'août 2026 (prompt inadapté → 0 extrait,
-            # messages consommés quand même → faits perdus sans trace).
-            errors += 1
-            print(f"[WORKER] ⚠️ [{user_id}] Fil {thread_id[:8]}… : extraction en "
-                  f"échec (essai {essais}) — messages conservés, nouvel essai "
-                  f"dans {delai // 60} min au plus tôt.")
-            continue
-        _echecs_extraction.pop(cle, None)
-        mark_messages_processed(unprocessed_ids)
-        if count > 0:
-            total_stored += count
-            print(f"[WORKER] 🧠 [{user_id}] Fil {thread_id[:8]}… → {count} souvenir(s)")
+        lus = 0
+        for messages, ids in _tranches_memoire(attente)[:_MAX_TRANCHES_PAR_CYCLE]:
+            count = await extract_memories_from_window(
+                messages, settings,
+                accepter_partiel=partiels >= _ESSAIS_MAX_LOT_PARTIEL - 1)
+            if count < 0:
+                essais = (echec[1] if echec else 0) + 1
+                if count == LOT_PARTIEL:
+                    partiels += 1
+                delai = min(_DELAI_REESSAI_S * 2 ** min(essais - 1, 10), _DELAI_REESSAI_MAX_S)
+                _echecs_extraction[cle] = (tuple(unprocessed_ids[lus:]), essais,
+                                           time.monotonic() + delai, partiels)
+                # Échec technique : NE PAS marquer traités. C'est l'erreur qui a
+                # rendu muette la panne d'août 2026 (prompt inadapté → 0 extrait,
+                # messages consommés quand même → faits perdus sans trace).
+                errors += 1
+                print(f"[WORKER] ⚠️ [{user_id}] Fil {thread_id[:8]}… : extraction en "
+                      f"échec (essai {essais}) — messages conservés, nouvel essai "
+                      f"dans {delai // 60} min au plus tôt.")
+                break
+            _echecs_extraction.pop(cle, None)
+            echec, partiels = None, 0
+            mark_messages_processed(ids)
+            lus += len(ids)
+            if count > 0:
+                total_stored += count
+                print(f"[WORKER] 🧠 [{user_id}] Fil {thread_id[:8]}… → {count} souvenir(s)")
 
     from core.database import purge_episodic_memories
     # Les prédicats à régime figé (enfant, date_naissance, diplome…) ne doivent

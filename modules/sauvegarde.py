@@ -49,12 +49,17 @@ def run_backup() -> dict:
             details.append({'user_id': user_id, 'ok': False, 'message': 'DB source introuvable'})
             continue
         cible = os.path.join(folder, f'nimm_{user_id}_{horodatage}.db')
+        provisoire = cible + '.partiel'
         source = None
         dest = None
         try:
             source = sqlite3.connect(db_path)
-            dest = sqlite3.connect(cible)
+            dest = sqlite3.connect(provisoire)
             source.backup(dest)
+            dest.close()
+            dest = None
+            # Le nom définitif n'apparaît que sur une copie complète.
+            os.replace(provisoire, cible)
             details.append({'user_id': user_id, 'ok': True, 'message': os.path.basename(cible)})
             reussites += 1
         except Exception as e:
@@ -64,6 +69,11 @@ def run_backup() -> dict:
                 dest.close()
             if source is not None:
                 source.close()
+            if os.path.exists(provisoire):
+                try:
+                    os.remove(provisoire)
+                except OSError:
+                    pass
 
     total = len(profils)
     ok = reussites == total

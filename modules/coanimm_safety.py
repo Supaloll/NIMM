@@ -33,6 +33,9 @@ _BLOCK_IMPORTS = {
     'winreg':        "lit ou modifie le registre Windows",
     'win32api':      "accède directement à l'API Windows",
     'win32security': "modifie des paramètres de sécurité Windows",
+    '_ctypes':          "utilise ctypes (fonctions système de très bas niveau)",
+    '_winapi':          "accède directement à l'API Windows",
+    '_posixsubprocess': "lance des programmes sans contrôle",
 }
 
 _CONFIRM_IMPORTS = {
@@ -85,6 +88,16 @@ def classify_for_execution(code: str) -> dict:
                     add(needs, _CONFIRM_IMPORTS[root])
         elif isinstance(node, ast.Call):
             f = node.func
+            # __import__('x') et import_module('x') comptent comme « import x »
+            appel = getattr(f, 'id', getattr(f, 'attr', ''))
+            if (appel in ('__import__', 'import_module') and node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str)):
+                root = node.args[0].value.split('.')[0]
+                if root in _BLOCK_IMPORTS:
+                    add(blocked, _BLOCK_IMPORTS[root])
+                elif root in _CONFIRM_IMPORTS:
+                    add(needs, _CONFIRM_IMPORTS[root])
             if isinstance(f, ast.Name) and f.id in ('eval', 'exec'):
                 add(blocked, f"exécute du code dynamique avec {f.id}() (risque élevé)")
             elif isinstance(f, ast.Attribute):
@@ -201,7 +214,8 @@ def capabilities_of(code: str) -> list:
 # 2) Garde-fou runtime : confiner les écritures aux dossiers autorisés
 # ──────────────────────────────────────────
 
-def build_guard_prologue(allowed_dirs, allow_network: bool = False) -> str:
+def build_guard_prologue(allowed_dirs, allow_network: bool = False,
+                         allow_programs: bool = False) -> str:
     """Construit le code Python injecté en tête du script exécuté.
 
     `allowed_dirs` : itérable de dossiers (chemins absolus) où l'écriture est
@@ -214,6 +228,8 @@ def build_guard_prologue(allowed_dirs, allow_network: bool = False) -> str:
     net_block = "" if allow_network else _NET_BLOCK_SNIPPET
     return (_GUARD_TEMPLATE.replace("__ALLOWED_DIRS__", literal)
             .replace("__NIMM_DATA_DIR__", repr(_NIMM_DATA_DIR))
+            .replace("__ALLOW_NETWORK__", repr(bool(allow_network)))
+            .replace("__ALLOW_PROGRAMS__", repr(bool(allow_programs)))
             .replace("__NET_BLOCK__", net_block))
 
 
@@ -294,6 +310,9 @@ for _d in list(_NIMM_ALLOWED) + [_nimm_os.getcwd(), _nimm_tf.gettempdir()]:
     if _r:
         _NIMM_BASES.append(_r)
 def _nimm_ok(path):
+    # Le puits du système (NUL, /dev/null) n'est pas un fichier.
+    if isinstance(path, str) and path.lower() == _nimm_os.devnull.lower():
+        return True
     rp = _nimm_real(path)
     if rp is None:
         return False
@@ -339,15 +358,80 @@ def _nimm_open(file, mode='r', *a, **k):
                 _nimm_deny(file, "une ecriture de fichier")
     return _nimm_open0(file, mode, *a, **k)
 _nimm_b.open = _nimm_open
-# Filet sous les remplacements ci-dessus : _io.open et io.FileIO passent a cote,
-# mais declenchent tous l'evenement d'audit « open » de Python.
+# Contrôle de fond. Les remplacements de fonctions se contournent (posix, nt,
+# import dynamique) ; les événements d'audit de Python, eux, partent quel que
+# soit le chemin emprunté, et un crochet posé ne se retire pas.
 import sys as _nimm_sys
-def _nimm_audit(event, args):
-    if event == 'open' and args and isinstance(args[0], (str, bytes)):
-        _p = args[0]
-        if _nimm_secret(_p.decode('utf-8', 'replace') if isinstance(_p, bytes) else _p):
-            _nimm_deny_secret(_p)
-_nimm_sys.addaudithook(_nimm_audit)
+def _nimm_poser_controle(reseau, programmes):
+    bases = tuple(_NIMM_BASES)
+    reel, absolu, fspath = _nimm_os.path.realpath, _nimm_os.path.abspath, _nimm_os.fspath
+    casse, sep, lien = _nimm_os.path.normcase, _nimm_os.sep, getattr(_nimm_os, 'readlink', None)
+    nul = casse(_nimm_os.devnull)
+    ecriture = (_nimm_os.O_WRONLY | _nimm_os.O_RDWR | _nimm_os.O_CREAT
+                | _nimm_os.O_APPEND | getattr(_nimm_os, 'O_TRUNC', 0))
+    secret, refuser_secret = _nimm_secret, _nimm_deny_secret
+    lancements = ('subprocess.Popen', 'os.system', 'os.exec', 'os.spawn', 'os.posix_spawn',
+                  'os.fork', 'os.forkpty', 'os.startfile', 'os.startfile/2', 'pty.spawn',
+                  '_winapi.CreateProcess')
+    # événement -> positions des chemins ; position du dir_fd de chacun
+    chemins = {'os.remove': ((0, 1),), 'os.rmdir': ((0, 1),), 'os.mkdir': ((0, 2),),
+               'os.truncate': ((0, None),), 'os.chmod': ((0, 2),), 'os.chown': ((0, 3),),
+               'os.utime': ((0, 3),), 'os.rename': ((0, 2), (1, 3)),
+               'os.link': ((0, 2), (1, 3)), 'os.symlink': ((1, 2),),
+               'shutil.rmtree': ((0, None),)}
+
+    def autorise(p, dir_fd=None):
+        if isinstance(p, int):
+            return True          # descripteur déjà ouvert, contrôlé à l'ouverture
+        try:
+            p = fspath(p)
+            if isinstance(p, bytes):
+                p = p.decode('utf-8', 'surrogateescape')
+            if isinstance(dir_fd, int) and dir_fd >= 0 and lien:
+                try:
+                    p = _nimm_os.path.join(lien('/proc/self/fd/%d' % dir_fd), p)
+                except OSError:
+                    return True
+            if casse(p) == nul:
+                return True
+            r = casse(reel(absolu(p)))
+        except Exception:
+            return False
+        return any(r == casse(b) or r.startswith(casse(b) + sep) for b in bases)
+
+    def controle(event, args):
+        if event == 'open':
+            p = args[0] if args else None
+            if not isinstance(p, (str, bytes)):
+                return
+            texte = p.decode('utf-8', 'replace') if isinstance(p, bytes) else p
+            if secret(texte):
+                refuser_secret(texte)
+            mode = args[1] if len(args) > 1 else None
+            drapeaux = args[2] if len(args) > 2 else 0
+            ecrit = (any(c in mode for c in 'wax+') if isinstance(mode, str)
+                     else bool(isinstance(drapeaux, int) and drapeaux & ecriture))
+            if ecrit and not autorise(p):
+                _nimm_deny(texte, "une ecriture de fichier")
+        elif event in chemins:
+            for i, j in chemins[event]:
+                dir_fd = args[j] if j is not None and len(args) > j else None
+                if not autorise(args[i], dir_fd):
+                    _nimm_deny(args[i], "une operation sur fichier ou dossier")
+        elif event in lancements:
+            if not programmes:
+                raise PermissionError(
+                    "CoaNIMM a bloque le lancement d'un programme. Pour que NIMM demande "
+                    "ton accord, le script doit commencer par : import subprocess")
+        elif event in ('socket.connect', 'socket.sendto', 'socket.sendmsg'):
+            adresse = args[1] if len(args) > 1 else None
+            if not reseau and isinstance(adresse, tuple):
+                if str(adresse[0]) not in ('127.0.0.1', 'localhost', '::1', '0.0.0.0', ''):
+                    raise PermissionError('CoaNIMM a bloque une connexion reseau vers '
+                                          + str(adresse[0]) + ' (non autorise pour ce script).')
+
+    _nimm_sys.dont_write_bytecode = True
+    _nimm_sys.addaudithook(controle)
 # io.open (utilisé par pathlib.Path.open / write_text / write_bytes)
 import io as _nimm_io
 _nimm_io.open = _nimm_open
@@ -433,7 +517,9 @@ try:
     _nimm_sql.connect = _nimm_sqlc
 except Exception:
     pass
-__NET_BLOCK__# === fin garde-fou CoaNIMM ===
+__NET_BLOCK___nimm_poser_controle(__ALLOW_NETWORK__, __ALLOW_PROGRAMS__)
+del _nimm_poser_controle
+# === fin garde-fou CoaNIMM ===
 '''
 
 

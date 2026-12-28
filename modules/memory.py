@@ -1402,6 +1402,14 @@ def lever_oubli(cle: str) -> bool:
 
 
 def save_inline_memory(record: dict, user_msg: str = '', existing: list = None):
+    """Enregistre un souvenir et tout ce qui l'accompagne (réciproque, ancien
+    partenaire) en une seule transaction."""
+    from core.database import transaction
+    with transaction():
+        return _enregistrer_souvenir(record, user_msg, existing)
+
+
+def _enregistrer_souvenir(record: dict, user_msg: str = '', existing: list = None):
     """
     Sauvegarde un souvenir issu du path inline (%%MEM%%).
     - Souvenir verrouillé (édition manuelle 🧠) → ignoré

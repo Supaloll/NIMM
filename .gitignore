@@ -397,3 +397,8 @@ data/appareils/
 # Exports de souvenirs (faits de vie, destinés à être collés ailleurs) :
 # données personnelles, jamais versionnées ni poussées sur GitHub
 /data/exports/
+
+# Choix d'installation et restes de mise a jour
+data/install_defaults.json
+*.maj
+data/prompts/*.ancien

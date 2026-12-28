@@ -22,10 +22,9 @@ from core import hub
 import core.database as db
 import modules.memory as memory_module
 
-MESSAGES = [
-    {'role': 'user', 'content': "Ma fille Maïssane était à l'IFSI de Sélestat."},
-    {'role': 'assistant', 'content': "D'accord."},
-]
+def _attente(ids):
+    return [{'id': i, 'role': 'user', 'content': 'Fait %d' % i, 'precedent': None}
+            for i in ids]
 
 
 def _patches(extraction, marques):
@@ -39,11 +38,10 @@ def _patches(extraction, marques):
     return [
         patch.object(db, 'set_user_context', lambda uid: None),
         patch.object(db, 'get_threads_with_unprocessed', lambda: ['fil-test']),
-        patch.object(db, 'get_unprocessed_message_ids', lambda tid: [11, 12]),
+        patch.object(db, 'get_memory_backlog', lambda tid: _attente([11, 12])),
         patch.object(db, 'mark_messages_processed', _fake_mark),
         patch.object(db, 'purge_episodic_memories', lambda *a, **k: 0),
         patch.object(db, 'purge_web_references', lambda: 0),
-        patch.object(hub, 'get_messages', lambda tid, limit=80: MESSAGES),
         patch.object(hub, 'load_settings', lambda tid=None: {'provider': 'deepseek',
                                                             'api_keys': {'deepseek': 'x'}}),
         patch.object(hub, '_is_ghost_thread', lambda tid: False),
@@ -94,8 +92,7 @@ def test_memorize_thread_echec_ne_consomme_pas():
     async def _fake_extract(messages, settings, **options):
         return -1
 
-    with patch.object(hub, 'get_messages', lambda tid, limit=200: MESSAGES), \
-         patch.object(db, 'get_unprocessed_message_ids', lambda tid: [21, 22]), \
+    with patch.object(db, 'get_memory_backlog', lambda tid: _attente([21, 22])), \
          patch.object(db, 'mark_messages_processed',
                       lambda ids: marques.extend(ids)), \
          patch.object(hub, 'extract_memories_from_window', _fake_extract):
@@ -121,7 +118,7 @@ def test_reessais_espaces():
         asyncio.run(hub._worker_process_user('test'))
         asyncio.run(hub._worker_process_user('test'))
         assert len(appels) == 1, "le même lot ne doit pas être relancé aussitôt"
-        with patch.object(db, 'get_unprocessed_message_ids', lambda tid: [11, 12, 13]):
+        with patch.object(db, 'get_memory_backlog', lambda tid: _attente([11, 12, 13])):
             asyncio.run(hub._worker_process_user('test'))
         assert len(appels) == 2, "un nouveau message doit relancer l'extraction"
     finally:
@@ -151,8 +148,8 @@ def _derouler(extractions, lots=None):
     ctx = _patches(0, marques)
     ctx.append(patch.object(hub, 'extract_memories_from_window', extractions))
     if lots:
-        ctx.append(patch.object(db, 'get_unprocessed_message_ids',
-                                lambda tid: lots.pop(0)))
+        ctx.append(patch.object(db, 'get_memory_backlog',
+                                lambda tid: _attente(lots.pop(0))))
     for c in ctx:
         c.start()
     try:

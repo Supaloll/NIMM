@@ -290,10 +290,17 @@ def _sanitize_dirname(name: str) -> str:
 
 
 def _workspace_dir(thread_id: str = None) -> str:
-    """Répertoire de travail UNIQUE de CoaNIMM — atelier global, indépendant du fil
-    de conversation. Le thread_id est ignoré (un seul espace de travail partagé) :
-    CoaNIMM est une surface autonome, pas une notion par-fil."""
+    """Atelier de CoaNIMM : un par PROFIL, indépendant du fil. Le propriétaire
+    garde le dossier historique ; les autres profils ont leur sous-dossier.
+    `thread_id` ne sert qu'à retrouver le profil d'un lien de téléchargement,
+    qui arrive sans en-tête d'identité."""
     base = os.path.join(db.DATA_DIR, WORKSPACE_DIRNAME)
+    profils = db.get_all_users()
+    if len(profils) > 1:
+        uid = db.get_current_user() or db.profil_du_fil(thread_id)
+        proprietaires = [u['id'] for u in profils if u.get('admin')] or [profils[0]['id']]
+        if uid and uid not in proprietaires:
+            base = os.path.join(base, 'profils', re.sub(r'[^\w-]', '_', uid))
     os.makedirs(base, exist_ok=True)
     return base
 
@@ -307,6 +314,8 @@ def purge_workspace() -> dict:
     removed = 0
     try:
         for name in os.listdir(base):
+            if name == 'profils':
+                continue          # ateliers des autres profils
             path = os.path.join(base, name)
             try:
                 if os.path.isdir(path) and not os.path.islink(path):
@@ -1098,7 +1107,8 @@ def _execute(code: str, args: list, workdir: str, thread_id: str = None, granted
         _allowed = db.list_coanimm_paths()
     except Exception:
         _allowed = []
-    guard = _safety.build_guard_prologue(_allowed, allow_network=('reseau' in set(granted_caps or ())))
+    guard = _safety.build_guard_prologue(_allowed, allow_network=('reseau' in set(granted_caps or ())),
+                                         allow_programs=('programme' in set(granted_caps or ())))
     prologue = _build_prologue(thread_id, workdir)
     full_code = guard + '\n' + (prologue + '\n' + code if prologue else code)
     fd, script_path = tempfile.mkstemp(suffix='.py', dir=workdir)

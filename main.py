@@ -128,7 +128,11 @@ def _run_inference():
     if not users:
         print("[INFERENCE] Aucun utilisateur — moteur d'inférence ignoré au démarrage.")
         return
-    run_inference_engine(user_id=users[0]['id'])
+    for profil in users:
+        try:
+            run_inference_engine(user_id=profil['id'])
+        except Exception as e:
+            print(f"[INFERENCE] Profil {profil['id']} ignoré : {e}")
 
 def _slugify(name: str) -> str:
     """Convertit un prénom en id technique : 'Éric' → 'eric', 'Laurent' → 'laurent'."""
@@ -303,12 +307,28 @@ def _sec_host_allowed(host: str) -> bool:
     extra = [x.strip().lower() for x in _os_main.environ.get('NIMM_ALLOWED_HOSTS', '').split(',') if x.strip()]
     return h in extra
 
-def _sec_origin_allowed(origin: str) -> bool:
-    """Origine annoncée par un navigateur. « null » (page isolée ou fichier
-    local) n'a pas de nom de machine : refusée."""
-    from urllib.parse import urlparse
-    netloc = urlparse(origin).netloc
-    return bool(netloc) and _sec_host_allowed(netloc)
+def _sec_origin_allowed(origin: str, host: str = '', relais: str = '') -> bool:
+    """Origine annoncée par un navigateur : la page doit être celle que NIMM a
+    servie. `host` est l'en-tête Host, `relais` le X-Forwarded-Host posé par
+    `tailscale serve`. « null » (page isolée ou fichier local) est refusée."""
+    from urllib.parse import urlsplit
+    try:
+        o = urlsplit(origin)
+        nom, port = (o.hostname or ''), (o.port or (443 if o.scheme == 'https' else 80))
+        for vu in (host, relais):
+            if not vu:
+                continue
+            h = urlsplit('//' + vu.split(',')[0].strip())
+            if not h.hostname:
+                continue
+            port_vu = h.port or (443 if o.scheme == 'https' else 80)
+            locaux = ('127.0.0.1', 'localhost', '::1')
+            if port == port_vu and (nom == h.hostname or (nom in locaux and h.hostname in locaux)):
+                return True
+    except ValueError:
+        return False
+    extra = [x.strip().lower() for x in _os_main.environ.get('NIMM_ALLOWED_HOSTS', '').split(',') if x.strip()]
+    return nom in extra
 
 def _is_local_host(host: str) -> bool:
     """True si la requête vient de la machine locale (localhost / 127.0.0.1 / ::1).
@@ -356,7 +376,8 @@ async def _security_middleware(request, call_next):
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
         origin = request.headers.get('origin')
         if origin:
-            if not _sec_origin_allowed(origin):
+            if not _sec_origin_allowed(origin, request.headers.get('host', ''),
+                                       request.headers.get('x-forwarded-host', '')):
                 return JSONResponse({'detail': 'Origine non autorisée.'}, status_code=403)
     # Preuves d'identité : le verrou des profils à PIN s'appuie sur elles.
     # L'en-tête Tailscale ne compte que s'il vient du relais local.
@@ -987,7 +1008,8 @@ async def set_agent_mode(thread_id: str, req: AgentModeReq):
 
 @app.get("/api/threads/{thread_id}/messages")
 async def list_messages(thread_id: str):
-    return get_messages(thread_id)
+    # Tout le fil : l'écran ne doit rien perdre d'une longue conversation.
+    return get_messages(thread_id, limit=10000)
 
 @app.post("/api/threads/{thread_id}/messages")
 async def save_message(thread_id: str, req: MessageCreate):
@@ -1803,7 +1825,10 @@ async def coanimm_run_code_stream(req: CoanimmRunCodeDirectRequest):
     os.makedirs(workdir, exist_ok=True)
     prologue = _build_prologue(req.thread_id, workdir)
     _allowed = _db.list_coanimm_paths()
-    guard = build_guard_prologue(_allowed, allow_network=(bool(getattr(req, "allow_risky", False)) or ("reseau" in _effective_caps)))
+    _risque_accepte = bool(getattr(req, "allow_risky", False))
+    guard = build_guard_prologue(_allowed,
+                                 allow_network=(_risque_accepte or ("reseau" in _effective_caps)),
+                                 allow_programs=(_risque_accepte or ("programme" in _effective_caps)))
     full_code = guard + "\n" + ((prologue + "\n" + req.code) if prologue else req.code)
     if not _db.code_autorise():
         raise HTTPException(403, _db.MESSAGE_CODE_RESERVE)
@@ -2555,7 +2580,7 @@ async def coanimm_generate_image_endpoint(req: CoanimmGenerateImageRequest):
         return {"status": "error", "message": f"Sauvegarde image échouée : {e}"}
     print(f"[COANIMM] Image générée → {filepath}")
     return {"status": "ok", "filepath": filepath, "filename": filename,
-            "url": f"/api/coanimm/files/{filename}"}
+            "url": f"/api/coanimm/files/{filename}?thread_id={req.thread_id or '_'}"}
 
 class CoanimmSuggestNameRequest(BaseModel):
     consigne: str
@@ -7005,7 +7030,8 @@ async def live_ws(ws: WebSocket):
     # Le middleware HTTP ne voit pas les WebSocket : même contrôle ici.
     origine = ws.headers.get('origin')
     if (not _sec_host_allowed(ws.headers.get('host', ''))
-            or (origine and not _sec_origin_allowed(origine))):
+            or (origine and not _sec_origin_allowed(
+                origine, ws.headers.get('host', ''), ws.headers.get('x-forwarded-host', '')))):
         await ws.close(code=1008)
         return
 
@@ -7440,7 +7466,12 @@ async def do_update():
         for item in src.rglob("*"):
             rel = item.relative_to(src)
             parts = rel.parts
-            if not parts or parts[0] in SKIP_DIRS or parts[-1] in SKIP_FICHIERS:
+            # data/ appartient à la machine, sauf les prompts livrés avec NIMM.
+            prompt_livre = (len(parts) == 3 and parts[:2] == ('data', 'prompts')
+                            and item.is_file() and item.suffix == '.txt')
+            if not parts or parts[-1] in SKIP_FICHIERS:
+                continue
+            if parts[0] in SKIP_DIRS and not prompt_livre:
                 continue
             dst = base / rel
             if item.is_dir():
@@ -7453,7 +7484,14 @@ async def do_update():
             if identique:
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(item, dst)
+            if prompt_livre:
+                if dst.exists():
+                    shutil.copy2(dst, dst.with_name(dst.name + '.ancien'))
+                redemarrage = True
+            # Copie puis remplacement : jamais de fichier à moitié écrit.
+            provisoire = dst.with_name(dst.name + '.maj')
+            shutil.copy2(item, provisoire)
+            os.replace(provisoire, dst)
             modifies.append(str(rel).replace('\\', '/'))
             if parts[0] in CODE_SERVEUR:
                 redemarrage = True
@@ -8175,11 +8213,12 @@ async def images_save(req: ImageSaveRequest):
             with open(filepath, 'wb') as f:
                 f.write(img_bytes)
         elif req.url:
-            async with _httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.get(req.url)
-                r.raise_for_status()
-                with open(filepath, 'wb') as f:
-                    f.write(r.content)
+            # Adresse fournie par l'extérieur : jamais vers le réseau interne.
+            from modules.net_guard import safe_request
+            r = await asyncio.to_thread(safe_request, 'GET', req.url, timeout=30)
+            r.raise_for_status()
+            with open(filepath, 'wb') as f:
+                f.write(r.content)
         else:
             raise HTTPException(400, "b64 ou url requis")
         img_id = save_image(filename, req.prompt, req.thread_id)
@@ -8774,10 +8813,10 @@ async def image_decrire(req: DecrireImageRequest):
             octets = b''
     elif (req.url or '').strip():
         try:
-            async with _httpx.AsyncClient(timeout=30.0) as client:
-                r = await client.get(req.url)
-                r.raise_for_status()
-                octets = r.content
+            from modules.net_guard import safe_request
+            r = await asyncio.to_thread(safe_request, 'GET', req.url, timeout=30)
+            r.raise_for_status()
+            octets = r.content
         except Exception as e:
             return {"description": "", "raison": f"Image illisible : {e}"}
     if not octets:
