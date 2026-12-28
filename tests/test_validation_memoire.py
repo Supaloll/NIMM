@@ -1,0 +1,107 @@
+# -*- coding: utf-8 -*-
+"""
+Test hors-ligne de la passe mémoire face aux réponses défaillantes du modèle.
+
+Trois pannes visées :
+  1. un champ en liste, en nombre ou à null interrompait tout le lot ;
+  2. une réponse illisible (ancien format %%MEM%%, JSON tronqué, réponse vide)
+     comptait comme « rien à retenir » et les faits étaient perdus sans alerte ;
+  3. un gabarit périmé resté dans data/prompts/ provoquait la panne n° 2.
+"""
+import os
+import sys
+import asyncio
+import tempfile
+from unittest.mock import patch
+
+sys.stdout.reconfigure(encoding='utf-8')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from core import hub
+import core.database as db
+import modules.memory as mem
+
+SETTINGS = {'provider': 'deepseek', 'model': 'x', 'api_keys': {},
+            'user_name': 'Paul', 'provider_routing': {}}
+BON = ('{"registre":"neutre","sujet":"Paul","predicat":"metier",'
+       '"objet":"comptable"}')
+
+
+def _extraire(reponse):
+    enregistres = []
+
+    async def _faux_llm(**kwargs):
+        return reponse
+
+    with patch.object(hub, 'call_llm', _faux_llm), \
+         patch.object(db, 'get_all_memory', lambda: []), \
+         patch.object(mem, 'save_inline_memory',
+                      lambda item, existing=None: enregistres.append(item)):
+        resultat = asyncio.run(hub.extract_memories_from_window(
+            [{'role': 'user', 'content': 'Je suis comptable.'}], SETTINGS))
+    return resultat, enregistres
+
+
+def test_reponses_illisibles():
+    for reponse in ('', None,
+                    '%%MEM:trait|Paul|metier|comptable||identite|1|permanent%%',
+                    '[{"sujet":"Paul"', 'Erreur du fournisseur'):
+        resultat, enregistres = _extraire(reponse)
+        assert resultat == -1 and not enregistres, (reponse, resultat)
+    print("OK  réponse illisible ou vide -> échec (-1)")
+
+
+def test_tableau_vide():
+    assert _extraire('[]') == (0, [])
+    print("OK  [] -> rien à retenir (0)")
+
+
+def test_entree_fautive_isolee():
+    for faux in ('"objet":["a","b"]', '"objet":null', '"sujet":{"a":1}',
+                 '"predicat":null', '"registre":["neutre","figure"]'):
+        mauvais = BON[:-1] + ',' + faux + '}'   # la dernière clé l'emporte
+        resultat, enregistres = _extraire(f'[{mauvais},{BON},"texte"]')
+        assert resultat == 1 and len(enregistres) == 1, (faux, resultat)
+    print("OK  entrée mal formée écartée, les autres conservées")
+
+
+def test_formes_rattrapables():
+    resultat, enregistres = _extraire(
+        '[{"sujet":["Paul"],"predicat":"age","objet":45,"profondeur":"x",'
+        '"poids":"lourd"}]')
+    assert resultat == 1
+    item = enregistres[0]
+    assert item['sujet'] == 'Paul' and item['objet'] == '45'
+    assert item['poids'] == 0.5 and 'profondeur' not in item
+    print("OK  liste d'un élément et nombre convertis, champs parasites ignorés")
+
+
+def test_lot_entierement_fautif():
+    assert _extraire('[{"objet":null}]') == (-1, [])
+    print("OK  aucune entrée exploitable -> échec (-1)")
+
+
+def test_gabarit_perime_ignore():
+    with tempfile.TemporaryDirectory() as dossier:
+        for nom, texte in (('memoire_deepseek.txt', '%%MEM:x%% {{CONV_TEXT}}'),
+                           ('memoire_default.txt', 'JSON {{CONV_TEXT}}')):
+            with open(os.path.join(dossier, nom), 'w', encoding='utf-8') as f:
+                f.write(texte)
+        with patch.object(hub, '_PROMPTS_DIR', dossier), \
+             patch.dict(hub._memoire_prompt_cache, clear=True):
+            assert hub._load_memoire_prompt_template('deepseek').startswith('JSON')
+    print("OK  gabarit %%MEM%% ignoré au profit du gabarit par défaut")
+
+
+def main():
+    test_reponses_illisibles()
+    test_tableau_vide()
+    test_entree_fautive_isolee()
+    test_formes_rattrapables()
+    test_lot_entierement_fautif()
+    test_gabarit_perime_ignore()
+    print("\nTous les tests passent.\n")
+
+
+if __name__ == '__main__':
+    main()

@@ -4991,21 +4991,64 @@ REGISTRES_AUTORISES = {
 }
 
 
-def _parse_llm_json(raw: str) -> list:
+def _parse_llm_json(raw: str) -> Optional[list]:
     """
     Parse la réponse JSON du LLM de manière robuste.
-    Nettoie les balises markdown, tente json.loads(), retourne [] en cas d'échec.
+    Nettoie les balises markdown puis tente json.loads().
+    Retourne la liste lue ([] = « rien à retenir »), ou None si la réponse est
+    illisible. Les deux cas ne doivent jamais être confondus : une réponse
+    illisible consommée comme vide fait perdre les faits sans aucune alerte.
     """
     import re
     cleaned = re.sub(r'```(?:json)?\s*', '', raw).replace('```', '').strip()
     match = re.search(r'\[.*\]', cleaned, re.DOTALL)
     if not match:
-        return []
+        print("[HUB] Réponse mémoire sans tableau JSON.")
+        return None
     try:
         return json.loads(match.group())
     except json.JSONDecodeError as e:
         print(f"[HUB] ⚠️ JSON mémoire invalide : {e}")
-        return []
+        return None
+
+
+def _texte_simple(valeur) -> str:
+    """Ramène un champ du modèle à une chaîne. Accepte une chaîne, un nombre ou
+    une liste d'un seul élément ; tout le reste donne ''."""
+    if isinstance(valeur, list) and len(valeur) == 1:
+        valeur = valeur[0]
+    if isinstance(valeur, str):
+        return valeur.strip()
+    if isinstance(valeur, (int, float)) and not isinstance(valeur, bool):
+        return str(valeur)
+    return ''
+
+
+def _valider_item_memoire(item) -> Optional[dict]:
+    """Contrôle une entrée proposée par le modèle. Retourne une copie propre,
+    limitée aux champs demandés par les gabarits, ou None si elle est
+    inutilisable (sujet, prédicat ou objet absent ou mal formé)."""
+    if not isinstance(item, dict):
+        return None
+    propre = {champ: _texte_simple(item.get(champ))
+              for champ in ('sujet', 'predicat', 'objet')}
+    if not all(propre.values()):
+        return None
+    registre = item.get('registre')
+    if registre is None:
+        registre = 'neutre'
+    # Registre mal formé : rejet, pour ne pas contourner le curseur utilisateur.
+    propre['registre'] = _texte_simple(registre)
+    if not propre['registre']:
+        return None
+    for champ in ('type', 'memoire_type', 'type_temporal', 'contexte'):
+        texte = _texte_simple(item.get(champ))
+        if texte:
+            propre[champ] = texte
+    profondeur = item.get('profondeur')
+    if isinstance(profondeur, int) and not isinstance(profondeur, bool):
+        propre['profondeur'] = min(max(profondeur, 1), 5)
+    return propre
 
 
 # ── Prompts d'extraction mémoire — par fournisseur, avec repli par défaut ──
@@ -5070,6 +5113,11 @@ def _load_memoire_prompt_template(provider: str, model: str = None) -> str:
             try:
                 with open(path, 'r', encoding='utf-8') as f:
                     template = f.read()
+                if '%%MEM' in template:
+                    print(f"[HUB] Gabarit périmé ignoré : data/prompts/{fname} "
+                          f"demande l'ancien format %%MEM%%. Remplacez-le par "
+                          f"celui du dépôt.")
+                    continue
                 _memoire_prompt_cache[cache_key] = template
                 return template
             except Exception as e:
@@ -5131,19 +5179,29 @@ async def extract_memories_from_window(messages: list, settings: dict) -> int:
         )
 
         if not response:
-            return 0
+            print("[HUB] Passe mémoire : réponse vide du modèle.")
+            return -1
 
         items = _parse_llm_json(response)
+        if items is None:
+            return -1
         if not items:
             return 0
+
+        valides = [v for v in map(_valider_item_memoire, items) if v]
+        if len(valides) < len(items):
+            print(f"[HUB] Passe mémoire : {len(items) - len(valides)} entrée(s) "
+                  f"mal formée(s) écartée(s) sur {len(items)}.")
+        if not valides:
+            return -1
 
         from modules.memory import save_inline_memory
         from core.database import get_all_memory as _get_all_mem
 
         existing = _get_all_mem()
         stored = 0
-        for item in items:
-            registre = item.get('registre', 'neutre')
+        for item in valides:
+            registre = item['registre']
             # Rejet systématique des hypothèses
             if registre == 'hypothese':
                 continue
@@ -5207,6 +5265,13 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
 # WORKER MÉMOIRE — extraction asynchrone
 # ══════════════════════════════════════════
 
+# Fils en échec d'extraction : (utilisateur, fil) -> (messages, essais, prochain essai).
+# Les messages ne sont jamais marqués traités : seuls les essais s'espacent.
+_echecs_extraction: dict = {}
+_DELAI_REESSAI_S     = 300        # premier délai, doublé à chaque nouvel échec
+_DELAI_REESSAI_MAX_S = 6 * 3600
+
+
 async def _worker_process_user(user_id: str) -> int:
     """Traite tous les fils non-traités pour un utilisateur donné.
     Retourne le nombre de fils dont l'extraction a échoué (0 = cycle sain)."""
@@ -5236,15 +5301,26 @@ async def _worker_process_user(user_id: str) -> int:
         if _is_ghost_thread(thread_id):
             mark_messages_processed(unprocessed_ids)
             continue
+        cle, lot = (user_id, thread_id), tuple(unprocessed_ids)
+        echec = _echecs_extraction.get(cle)
+        if echec and echec[0] != lot:
+            echec = None          # nouveau message : on réessaie tout de suite
+        if echec and time.monotonic() < echec[2]:
+            continue
         count = await extract_memories_from_window(messages, settings)
         if count < 0:
+            essais = (echec[1] if echec else 0) + 1
+            delai = min(_DELAI_REESSAI_S * 2 ** min(essais - 1, 10), _DELAI_REESSAI_MAX_S)
+            _echecs_extraction[cle] = (lot, essais, time.monotonic() + delai)
             # Échec technique : NE PAS marquer traités. C'est l'erreur qui a
             # rendu muette la panne d'août 2026 (prompt inadapté → 0 extrait,
             # messages consommés quand même → faits perdus sans trace).
             errors += 1
             print(f"[WORKER] ⚠️ [{user_id}] Fil {thread_id[:8]}… : extraction en "
-                  f"échec — messages conservés, nouvel essai au prochain cycle.")
+                  f"échec (essai {essais}) — messages conservés, nouvel essai "
+                  f"dans {delai // 60} min au plus tôt.")
             continue
+        _echecs_extraction.pop(cle, None)
         mark_messages_processed(unprocessed_ids)
         if count > 0:
             total_stored += count

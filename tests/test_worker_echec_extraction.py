@@ -54,6 +54,7 @@ def _patches(extraction, marques):
 
 
 def _run(extraction):
+    hub._echecs_extraction.clear()
     marques = []
     ctx = _patches(extraction, marques)
     for c in ctx:
@@ -104,12 +105,39 @@ def test_memorize_thread_echec_ne_consomme_pas():
     print("OK  memorize_thread en échec -> messages conservés")
 
 
+def test_reessais_espaces():
+    hub._echecs_extraction.clear()
+    appels, marques = [], []
+
+    async def _fake_extract(messages, settings):
+        appels.append(1)
+        return -1
+
+    ctx = _patches(-1, marques)
+    ctx.append(patch.object(hub, 'extract_memories_from_window', _fake_extract))
+    for c in ctx:
+        c.start()
+    try:
+        asyncio.run(hub._worker_process_user('test'))
+        asyncio.run(hub._worker_process_user('test'))
+        assert len(appels) == 1, "le même lot ne doit pas être relancé aussitôt"
+        with patch.object(db, 'get_unprocessed_message_ids', lambda tid: [11, 12, 13]):
+            asyncio.run(hub._worker_process_user('test'))
+        assert len(appels) == 2, "un nouveau message doit relancer l'extraction"
+    finally:
+        for c in reversed(ctx):
+            c.stop()
+    assert marques == []
+    print("OK  réessais espacés, relance au nouveau message")
+
+
 def main():
     print("\n=== TEST WORKER MEMOIRE — ECHEC D'EXTRACTION (hors-ligne) ===\n")
     test_echec_ne_consomme_pas_les_messages()
     test_succes_sans_souvenir_consomme()
     test_succes_avec_souvenirs_consomme()
     test_memorize_thread_echec_ne_consomme_pas()
+    test_reessais_espaces()
     print("\nTous les tests passent.\n")
 
 
