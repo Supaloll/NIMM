@@ -2804,7 +2804,7 @@ async def ticket_telechargement(request: Request):
     return reponse
 
 
-def _controler_telechargement(request, thread_id: str) -> None:
+def _controler_telechargement(request, thread_id: str, anciens_vibe: bool = False) -> None:
     """Avec plusieurs profils, un fichier ne part que vers son profil : ticket
     signé (lien, image) ou en-têtes d'identité (scripts, interface)."""
     import core.database as _db
@@ -2813,8 +2813,14 @@ def _controler_telechargement(request, thread_id: str) -> None:
     uid = _lire_ticket(request.cookies.get('nimm_ticket', '')) or _profil_prouve(request)
     if not uid:
         raise HTTPException(403, "Ouvre ta session NIMM pour télécharger ce fichier.")
-    proprietaire = _db.profil_du_fil(thread_id)
-    if proprietaire and proprietaire != uid:
+    if anciens_vibe:
+        # Dossier rangé par fil, pas par profil : sans propriétaire connu, refus.
+        proprietaire = _db.profil_des_anciens_fichiers(thread_id)
+        refuse = proprietaire != uid
+    else:
+        proprietaire = _db.profil_du_fil(thread_id)
+        refuse = bool(proprietaire) and proprietaire != uid
+    if refuse:
         raise HTTPException(403, "Ce fichier appartient à un autre profil.")
     _db._user_ctx.set(uid)
 
@@ -2842,19 +2848,17 @@ async def coanimm_download_file(filename: str, thread_id: str, request: Request)
     )
 
 
-_VIBE_ANCIENS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'vibe_files')
-
-
 @app.get("/api/vibe/files/{filename}")
 async def vibe_download_file(filename: str, thread_id: str, request: Request):
     """Fichiers produits par l'ancien mode Vibe, retiré : les liens des
     conversations existantes restent valables. Lecture seule."""
-    _controler_telechargement(request, thread_id)
+    _controler_telechargement(request, thread_id, anciens_vibe=True)
     if not thread_id:
         raise HTTPException(400, "thread_id obligatoire.")
     import mimetypes
     dossier = re.sub(r'[^A-Za-z0-9_-]', '_', thread_id)[:64]
-    filepath = os.path.join(_VIBE_ANCIENS_DIR, dossier, os.path.basename(filename))
+    import core.database as _db
+    filepath = os.path.join(_db.DATA_DIR, 'vibe_files', dossier, os.path.basename(filename))
     if not os.path.isfile(filepath):
         raise HTTPException(404, f"Fichier introuvable : {filename}")
     mime, _ = mimetypes.guess_type(filepath)

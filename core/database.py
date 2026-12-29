@@ -3,6 +3,7 @@
 # Gestion SQLite : conversations + mémoire
 # ============================================
 
+import re
 import sqlite3
 import os
 import tempfile
@@ -2024,7 +2025,31 @@ def set_ariston_config(thread_id: str, config: dict):
     conn.close()
     return True
 
+def _note_proprietaire_vibe(thread_id: str) -> str:
+    """Fichier qui retient à qui sont les anciens fichiers Vibe d'un fil."""
+    dossier = re.sub(r'[^A-Za-z0-9_-]', '_', thread_id or '')[:64]
+    return os.path.join(DATA_DIR, 'vibe_files', dossier + '.proprietaire')
+
+
+def profil_des_anciens_fichiers(thread_id: str) -> str:
+    """Profil propriétaire d'anciens fichiers Vibe, même après suppression du
+    fil, ou '' s'il est inconnu."""
+    uid = profil_du_fil(thread_id)
+    if uid:
+        return uid
+    try:
+        with open(_note_proprietaire_vibe(thread_id), encoding='utf-8') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
 def delete_thread(thread_id: str):
+    note = _note_proprietaire_vibe(thread_id)
+    uid = profil_du_fil(thread_id)
+    if uid and os.path.isdir(note[:-len('.proprietaire')]):
+        with open(note, 'w', encoding='utf-8') as f:
+            f.write(uid)
     conn = get_conn()
     conn.execute('DELETE FROM messages WHERE thread_id = ?', (thread_id,))
     conn.execute('DELETE FROM conversations WHERE thread_id = ?', (thread_id,))

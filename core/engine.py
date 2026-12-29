@@ -149,10 +149,19 @@ def classer_erreur_fournisseur(exc, provider: str = '') -> dict:
     if code == 401 or 'invalid x-api-key' in txt or 'invalid api key' in txt or 'unauthorized' in txt:
         return {'categorie': 'clé', 'recuperable': False,
                 'message': f"La clé API de {nom} est refusée. Vérifie-la dans les réglages."}
+    if code == 429:
+        detail = _detail_erreur_api(brut)
+        entetes = getattr(getattr(exc, 'response', None), 'headers', None) or {}
+        infos = ', '.join('%s=%s' % (k, v) for k, v in entetes.items()
+                          if k.lower() == 'retry-after' or k.lower().startswith('x-ratelimit'))
+        return {'categorie': 'débit', 'recuperable': True,
+                'message': (f"{nom} refuse la requête, limite atteinte (429)."
+                            + (f" Réponse du fournisseur : {detail}" if detail else '')
+                            + (f" [{infos}]" if infos else ''))}
     if code == 402 or 'credit balance' in txt or 'insufficient' in txt or 'quota' in txt:
         return {'categorie': 'crédit', 'recuperable': True,
                 'message': f"Le crédit de {nom} est épuisé."}
-    if code == 429 or 'rate limit' in txt or 'too many requests' in txt:
+    if 'rate limit' in txt or 'too many requests' in txt:
         return {'categorie': 'débit', 'recuperable': True,
                 'message': f"{nom} limite le débit : trop de requêtes en peu de temps."}
     if code in (500, 502, 503, 529) or 'overloaded' in txt or 'service unavailable' in txt:
