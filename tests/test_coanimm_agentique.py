@@ -657,8 +657,7 @@ def test_reprise_sans_couture():
 def test_correlation_modele_agent_recherche():
     """Le bouton « recherche web » se calait sur le MODÈLE ACTIF et ignorait le
     réglage : choisir Claude puis discuter avec Gemini donnait l'ancrage Google,
-    sans le dire. Et le bouton Vibe n'apparaissait que selon la PRÉSENCE d'une clé
-    Mistral, alors que ce mode exige que Mistral RÉPONDE."""
+    sans le dire."""
     racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     hub = open(os.path.join(racine, 'core', 'hub.py'), encoding='utf-8').read()
     app = open(os.path.join(racine, 'frontend', 'app.js'), encoding='utf-8').read()
@@ -688,10 +687,11 @@ def test_correlation_modele_agent_recherche():
     assert choisir('gemini', 'anthropic', {'gemini': 'g'}) == 'brave', 'clé absente → repli'
     assert choisir('anthropic', '', cles) == 'brave', 'par défaut : Brave/Tavily'
 
-    # Vibe suit le modèle actif, pas seulement la clé
-    assert 'mistralActif' in app and '_providerActif' in app
-    assert "_setAgentMode('')" in app, 'un mode devenu inapplicable doit être quitté'
-    assert 'nécessite Mistral comme modèle actif' in app, "et l'utilisateur doit l'apprendre"
+    # Le mode Vibe est retiré : il ne reste que standard et CoaNIMM
+    html = open(os.path.join(racine, 'frontend', 'index.html'), encoding='utf-8').read()
+    assert 'agent-btn-vibe' not in html and 'plus-vibe-doc' not in html
+    assert 'agent-btn-none' in html and 'agent-btn-coanimm' in html
+    assert '_vibe_stream' not in hub and 'VIBE_' not in app
     ok("agent et recherche web : corrélés au modèle actif, réglage prioritaire")
 
 
@@ -2444,7 +2444,7 @@ def test_imagerie_reglee():
     assert 'erreur' in asyncio.run(I.generer('un chat', api_keys={}))
     assert 'erreur' in asyncio.run(I.generer('', api_keys={'gemini': 'k'}))
 
-    # (2) RGPD : rien ne reste chez Google. Même choix que l'agent Vibe.
+    # (2) RGPD : rien ne reste chez Google. Même choix partout dans NIMM.
     assert "'store': False" in src, "l'API Interactions conserve TOUT par défaut"
 
     # (2 bis) Le champ 'delivery' n'est PAS envoyé : demander explicitement
@@ -2528,7 +2528,7 @@ def test_imagerie_reglee():
         'une résolution impossible se replie vers la plus PETITE taille, pas la plus chère'
 
     # (6) L'image générée est DÉCRITE : sans alt, une image est un fichier muet
-    assert '_vibe_describe_image' in mn and 'alt' in mn
+    assert '_decrire_image' in mn and 'alt' in mn
     assert 'id="studio-image-decrire"' in html
     assert "vign.alt = im.alt ||" in app, 'jamais d’alt inventé quand la description manque'
     assert 'zone.readOnly = true' in app, 'la description doit être copiable'
@@ -4400,7 +4400,7 @@ def test_retouche_cablee_et_honnete():
     # (3) La description porte sur l'image OBTENUE, jamais sur la consigne.
     route = main[main.index('async def retouche_appliquer'):]
     route = route[:route.index(chr(10) + '@app') if chr(10) + '@app' in route else len(route)]
-    assert '_vibe_describe_image' in route, 'le résultat n’est pas décrit'
+    assert '_decrire_image' in route, 'le résultat n’est pas décrit'
     assert 'octets_res' in route, 'la description doit partir des octets OBTENUS'
     assert '"description": consigne' not in route and "'description': consigne" not in route
 
@@ -4786,7 +4786,7 @@ def test_une_seule_porte_vers_les_images():
         l'endroit où l'on cherche des images.
 
     Le menu « + » garde ce qui s'ajoute AU MESSAGE en cours (joindre un
-    fichier, créer une image dans la conversation, document Vibe). Le panneau
+    fichier, créer une image dans la conversation). Le panneau
     Images tient ce qui PRODUIT et CONSERVE des fichiers.
     """
     racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

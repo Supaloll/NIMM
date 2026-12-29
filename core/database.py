@@ -2055,11 +2055,13 @@ def update_thread_tags(thread_id: str, tags: str):
     conn.close()
 
 def get_thread_agent_mode(thread_id: str) -> str:
-    """Retourne le mode agent du fil (vide, 'vibe', 'coanimm')."""
+    """Retourne le mode agent du fil (vide ou 'coanimm')."""
     conn = get_conn()
     row = conn.execute('SELECT agent_mode FROM threads WHERE thread_id = ?', (thread_id,)).fetchone()
     conn.close()
-    return (row[0] or '') if row else ''
+    mode = (row[0] or '') if row else ''
+    # Les fils restés sur l'ancien mode Vibe reviennent en mode standard.
+    return '' if mode == 'vibe' else mode
 
 def set_thread_agent_mode(thread_id: str, mode: str) -> None:
     """Définit le mode agent du fil."""

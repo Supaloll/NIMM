@@ -16,7 +16,7 @@ nouveautés.
 DEUX POINTS DE PRUDENCE
   - `store: false` : l'API Interactions CONSERVE requêtes et réponses par défaut
     (55 jours en offre payante). NIMM ne laisse rien traîner chez le prestataire,
-    même choix que pour l'agent Vibe.
+    même choix que pour les autres envois.
   - la réponse est une suite d'« étapes », chacune avec des blocs typés. On les
     parcourt TOUTES : supposer que l'image est le premier bloc, c'est perdre
     l'image dès que le modèle commente son travail.
@@ -205,7 +205,7 @@ async def generer(prompt, modele='banana3', ratio='1:1', taille='1K',
     corps = {
         'model': conf['id'],
         'input': entree,
-        # RGPD : rien ne reste chez le prestataire. Même choix que l'agent Vibe.
+        # RGPD : rien ne reste chez le prestataire. Même choix partout dans NIMM.
         'store': False,
         'response_format': {
             'type': 'image',

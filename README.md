@@ -86,7 +86,7 @@ CoaNIMM dispose d'une boîte à outils que ses scripts peuvent appeler. Chaque o
 - **Code** — **Codestral FIM** (complétion de code fill-in-the-middle via Codestral de Mistral).
 - **Images** — générer une image (Stability AI ou Mistral), créer un coloriage, **décrire une image** (texte alternatif accessible, via Pixtral ou autre modèle vision), redimensionner / convertir, **générer un QR code** (texte, URL, vCard, Wi-Fi…).
 - **Audio & voix** — transcrire un audio (Whisper, local), **donner la voix** à un texte (Edge TTS, Gemini TTS, Voxtral TTS, Mistral Audio Speech avec clonage zero-shot), **liste des voix disponibles**, **résumé audio** façon podcast à 2 voix (style NotebookLM, via Gemini TTS), **livre audio DAISY 2.02** (format accessible standard Victor Reader / AMIS / EasyReader, avec audio MP3 synchronisé), **synthèse vocale Mistral** (voix preset ou clonage à partir d'un audio de référence).
-- **Agents Mistral** — invoquer un agent Mistral personnalisé (Vibe) ou lister les agents disponibles.
+- **Agents Mistral** — invoquer un agent Mistral personnalisé ou lister les agents disponibles.
 
 Tout reste **confiné** aux dossiers autorisés et sous ton contrôle ; les traitements locaux (extraction, OCR de secours, transcription, simplification…) ne quittent pas la machine.
 

@@ -193,12 +193,8 @@ function _setAgentMode(mode, save) {
         btn.classList.toggle('agent-mode-active', active);
         btn.setAttribute('aria-pressed', String(active));
     });
-    // Option Document Vibe dans le menu + : visible uniquement en mode Vibe
-    var _vdb = document.getElementById('plus-vibe-doc');
-    if (_vdb) _vdb.hidden = (_agentMode !== 'vibe');
-
-    if (_agentMode !== 'vibe' && _agentMode !== _prevMode) {
-        // Réinitialiser la recherche web quand on quitte le mode Vibe
+    if (_agentMode !== _prevMode) {
+        // Changer de mode coupe la recherche web
         _setWebSearch(false);
     }
     if (mode === 'coanimm') {
@@ -220,40 +216,11 @@ async function _loadAgentMode(threadId) {
         var d = await r.json();
         _setAgentMode(d.agent_mode || '', false);
     } catch (e) { _setAgentMode('', false); }
-    _refreshVibeButtonVisibility();
 }
 
 document.querySelectorAll('.agent-mode-btn').forEach(function(btn) {
     btn.addEventListener('click', function() { _setAgentMode(btn.dataset.mode); });
 });
-
-// Le bouton Vibe n'est visible que si une clé Mistral est enregistrée (Vibe = Mistral cloud européen).
-let _providerActif = '';
-
-// L'agent Vibe suppose que Mistral RÉPOND : le serveur refuse et retombe sur le
-// chat normal si un autre modèle est actif. Le bouton ne dépendait que de la
-// PRÉSENCE d'une clé Mistral — on pouvait donc choisir un mode qui n'allait pas
-// s'appliquer, sans autre indice qu'un repli après coup. Il suit maintenant le
-// modèle réellement actif.
-async function _refreshVibeButtonVisibility(keys) {
-    var btn = document.getElementById('agent-btn-vibe');
-    if (!btn) return;
-    try {
-        if (!keys) keys = await fetch('/api/settings/api-keys').then(function(r) { return r.json(); });
-        var aLaCle = !!(keys && keys.mistral);
-        var sel = document.getElementById('provider-select');
-        var actif = (sel && sel.value) || _providerActif || '';
-        var mistralActif = String(actif).toLowerCase() === 'mistral';
-        btn.hidden = !(aLaCle && mistralActif);
-        btn.title = mistralActif ? 'Vibe — agent Mistral'
-                                 : 'Vibe — nécessite que Mistral soit le modèle actif';
-        // Si le mode était sélectionné et ne s'applique plus, on revient au standard.
-        if (btn.hidden && btn.getAttribute('aria-pressed') === 'true') {
-            _setAgentMode('');
-            _srAnnounce("Mode Vibe désactivé : il nécessite Mistral comme modèle actif.");
-        }
-    } catch (e) { btn.hidden = true; }
-}
 
 function _splitSentences(text) {
     // 1. Convertir les \n littéraux en vrais sauts de ligne
@@ -434,20 +401,30 @@ const _nimmOrigFetch = window.fetch.bind(window);
 // Les liens et images de fichiers ne portent pas d'en-têtes : le serveur remet
 // un ticket signé et limité dans le temps, gardé dans un témoin HttpOnly.
 let _ticketPour = '', _ticketQuand = 0;
+// `force` : demande un ticket neuf et passe par window.fetch, qui redemande le
+// code PIN si la preuve n'est plus valable. Rend la promesse de la réponse.
 function _demanderTicket(force) {
-    if (!_currentUserId) return;
+    if (!_currentUserId) return Promise.resolve(false);
     const pour = _currentUserId + '|' + (_unlockTokens[_currentUserId] || _deviceToken || '');
-    if (!force && pour === _ticketPour && Date.now() - _ticketQuand < 600000) return;
+    if (!force && pour === _ticketPour && Date.now() - _ticketQuand < 600000) return Promise.resolve(true);
     _ticketPour = pour;
     _ticketQuand = Date.now();
     const h = { 'X-User-ID': _currentUserId };
     if (_unlockTokens[_currentUserId]) h['X-Unlock-Token'] = _unlockTokens[_currentUserId];
     if (_deviceToken) h['X-Device-Token'] = _deviceToken;
-    _nimmOrigFetch('/api/fichiers/ticket', { method: 'POST', headers: h })
-        .then(r => { if (!r.ok) _ticketQuand = 0; })
-        .catch(() => { _ticketQuand = 0; });
+    const envoyer = force ? window.fetch : _nimmOrigFetch;
+    return envoyer('/api/fichiers/ticket', { method: 'POST', headers: h })
+        .then(r => { if (!r.ok) _ticketQuand = 0; return r.ok; })
+        .catch(() => { _ticketQuand = 0; return false; });
 }
-setInterval(() => _demanderTicket(true), 600000);
+// Image produite refusée (ticket périmé ou révoqué) : un ticket neuf, un seul essai.
+document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || img.dataset.nimmReessai || !_estFichierProduit(img.src)) return;
+    img.dataset.nimmReessai = '1';
+    _demanderTicket(true).then(ok => { if (ok) img.src = img.getAttribute('src'); });
+}, true);
+setInterval(() => { _ticketQuand = 0; _demanderTicket(false); }, 600000);
 // Ancien témoin, qui transportait les jetons : effacé.
 for (const chemin of ['/api/coanimm/files', '/api/vibe/files']) {
     document.cookie = `nimm_dl=; path=${chemin}; max-age=0; SameSite=Strict`;
@@ -1425,7 +1402,7 @@ const isAdmin = me.admin;
     ${_politiqueSection(policy, isAdmin)}
 
     <div class="settings-section" id="mistral-agents-section">
-        <h4>🤖 Agents Mistral (Vibe)</h4>
+        <h4>🤖 Agents Mistral</h4>
         <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px">
             Créez et gérez des agents Mistral avec outils (recherche web, code, images, documents).
             Accessibles depuis CoaNIMM avec <code>nimm_mistral_agent()</code>.
@@ -2328,7 +2305,6 @@ async function _afficherPageNeuve() {
 }
 
 async function selectThread(threadId) {
-    if (threadId !== currentThreadId) _purgeVibeDocs();
     currentThreadId = threadId;
     currentTabId    = null;
     localStorage.setItem('last-thread-id', threadId);
@@ -4259,7 +4235,7 @@ async function _getLocation() {
 // STREAM — MOTEUR COMMUN
 // ══════════════════════════════════════════
 
-async function _triggerStream(content, conversationId, images = null, vibeDocs = null) {
+async function _triggerStream(content, conversationId, images = null) {
     // Capturer la position de l'emoji précédent AVANT que showLoader() scrolle
     const _preEmojis = messagesDiv.querySelectorAll('.message.assistant:not(#thinking-loader) .bubble-emoji');
     const _preEmojiRect = _preEmojis.length
@@ -4287,7 +4263,6 @@ async function _triggerStream(content, conversationId, images = null, vibeDocs =
                 thread_id:  conversationId,
                 web_search: _webSearchActive,
                 ...(images ? { images } : {}),
-                ...(vibeDocs ? { vibe_docs: vibeDocs } : {}),
                 ...(_location ? { location: _location } : {}),
             })
         });
@@ -4549,23 +4524,6 @@ async function _triggerStream(content, conversationId, images = null, vibeDocs =
                         messagesDiv.scrollTop = messagesDiv.scrollHeight;
                         _srAnnounce(label);
                     }
-                    continue;
-                }
-
-                if (data.startsWith('[VIBE_INACTIF]')) {
-                    const vMsg = 'Mode Vibe inactif : sélectionne le LLM Mistral dans les réglages. Message envoyé en chat normal.';
-                    if (typeof showToast === 'function') showToast(vMsg, 'warning');
-                    _srAnnounce(vMsg);
-                    continue;
-                }
-
-                if (data.startsWith('[VIBE_TOOL]')) {
-                    try {
-                        const vt = JSON.parse(data.slice(11));
-                        const vLbl = (vt.label || vt.tool || 'Outil Vibe') + ' en cours…';
-                        if (typeof showToast === 'function') showToast(vLbl, 'info');
-                        _srAnnounce(vLbl);
-                    } catch(e) {}
                     continue;
                 }
 
@@ -5321,7 +5279,7 @@ async function _publierImageDansLeFil(fiche) {
 
 async function sendMessage() {
     const content = userInput.value.trim();
-    if (!content && !_pendingFile && !_pendingVibeDoc) return;
+    if (!content && !_pendingFile) return;
     if (!(await _ensureUnlocked(_currentUserId))) return;  // session a PIN : deverrouiller avant d'ecrire
 
     userInput.value = '';
@@ -5454,24 +5412,15 @@ async function sendMessage() {
     }
 
     const pendingFile = _pendingFile;
-    const pendingVibeDoc = _pendingVibeDoc;
-    appendUserMessage(content, (pendingFile && pendingFile.name) || (pendingVibeDoc && pendingVibeDoc.name) || null);
+    appendUserMessage(content, (pendingFile && pendingFile.name) || null);
     _pendingFile = null;
-    _pendingVibeDoc = null;
     document.getElementById('file-chip').style.display = 'none';
     // Scroll initial à l'envoi — montre le bas du fil
     messagesDiv.scrollTop = messagesDiv.scrollHeight;
 
-    let _vibeDocsPayload = null;
-    if (pendingVibeDoc && pendingVibeDoc.file_id) {
-        _vibeDocsPayload = [{ file_id: pendingVibeDoc.file_id, name: pendingVibeDoc.name }];
-        _vibeSentDocs.push(pendingVibeDoc.file_id);
-    }
     await _triggerStream(
         pendingFile ? content + '\n\n' + pendingFile.text : content,
-        conversationId,
-        null,
-        _vibeDocsPayload
+        conversationId
     );
 }
 
@@ -5709,8 +5658,6 @@ function _majVisibiliteParCle(keys) {
 }
 
 function _applyProviderConstraints(keys) {
-    // Bouton Vibe visible uniquement si une clé Mistral est enregistrée.
-    _refreshVibeButtonVisibility(keys);
     // Même règle pour la musique : la clé Gemini ouvre Lyria. Un bouton qui
     // mène à un refus n'a rien à faire dans la barre d'outils.
     var _btnMus = document.getElementById('toggle-musique');
@@ -6370,8 +6317,6 @@ async function _populateModelSelect(provider, savedModel, selId = 'model-select'
 }
 
 document.getElementById('provider-select')?.addEventListener('change', async (e) => {
-    _providerActif = e.target.value;
-    _refreshVibeButtonVisibility();      // Vibe n'a de sens que si Mistral répond
     await _saveRouting('chat', e.target.value);
     _autoSaveFlash(e.target);
     _checkProviderBanner();
@@ -7247,7 +7192,21 @@ document.addEventListener('click', function (e) {
     const href = a.getAttribute('href') || '';
     if (!_estFichierProduit(href)) return;
     e.preventDefault();
-    _telechargerFichierProduit(href, a.getAttribute('download') || '');
+    const nom = a.getAttribute('download') || '';
+    // iPhone en application installée : le téléchargement doit partir dans le
+    // geste. Le ticket est redemandé en parallèle ; après une révocation, un
+    // second appui suffit.
+    if (window.navigator.standalone) {
+        _demanderTicket(true);
+        _telechargerFichierProduit(href, nom);
+        return;
+    }
+    // Ailleurs : un ticket neuf d'abord, puis le téléchargement.
+    if (!_currentUserId) { _telechargerFichierProduit(href, nom); return; }
+    _demanderTicket(true).then(ok => {
+        if (ok) _telechargerFichierProduit(href, nom);
+        else if (typeof _notify === 'function') _notify('Téléchargement impossible : ouvre ta session NIMM.', 'error');
+    });
 }, true);
 
 /**
@@ -9661,22 +9620,6 @@ window._onSttStateChange = () => { if (_isMobile) _updateMicPanelState(); };
 // UPLOAD — Fichier / Image / PDF
 // ══════════════════════════════════════════
 let _pendingFile = null; // { text, name, b64?, mime_type? }
-let _pendingVibeDoc = null; // { file_id, name } — document Vibe (API Files Mistral)
-let _vibeSentDocs = []; // file_ids envoyes dans le fil courant (suppression RGPD au changement de fil)
-function _purgeVibeDocs() {
-    var ids = _vibeSentDocs.slice();
-    if (_pendingVibeDoc && _pendingVibeDoc.file_id) {
-        ids.push(_pendingVibeDoc.file_id);
-        var _c = document.getElementById('file-chip');
-        if (_c) _c.style.display = 'none';
-    }
-    _vibeSentDocs = [];
-    _pendingVibeDoc = null;
-    ids.forEach(function(fid) {
-        if (fid) fetch('/api/vibe/file/' + encodeURIComponent(fid), { method: 'DELETE' }).catch(function(){});
-    });
-}
-
 function setupUpload() {
     const btn    = document.getElementById('upload-btn');
     const input  = document.getElementById('file-input');
@@ -9826,51 +9769,6 @@ function setupUpload() {
     });
 
 
-    // Option 3 : Document Vibe (OCR Mistral)
-    var _vibeDocBtn   = document.getElementById('plus-vibe-doc');
-    var _vibeDocInput = document.getElementById('vibe-doc-input');
-    if (_vibeDocBtn) {
-        _vibeDocBtn.addEventListener('click', function() {
-            menu.classList.add('hidden');
-            if (_vibeDocInput) _vibeDocInput.click();
-        });
-    }
-    if (_vibeDocInput) {
-        _vibeDocInput.addEventListener('change', async function() {
-            var file = _vibeDocInput.files[0];
-            _vibeDocInput.value = '';
-            if (!file) return;
-            btn.innerHTML = SVG_LOADING;
-            btn.disabled = true;
-            _buildChip(file);
-            _srAnnounce('Envoi du document en cours…');
-            try {
-                var fd = new FormData();
-                fd.append('file', file);
-                var r = await fetch('/api/vibe/upload-doc', { method: 'POST', body: fd });
-                if (!r.ok) throw new Error(await r.text());
-                var d = await r.json();
-                if (d.file_id) {
-                    _pendingFile = null;
-                    _pendingVibeDoc = { file_id: d.file_id, name: file.name };
-                    _srAnnounce('Document joint : ' + file.name);
-                } else {
-                    _pendingVibeDoc = null;
-                    chip.style.display = 'none';
-                    _srAnnounce('Erreur : document non joint.');
-                }
-            } catch(e) {
-                console.error('[NIMM] Erreur upload doc Vibe :', e);
-                _pendingVibeDoc = null;
-                chip.style.display = 'none';
-                _srAnnounce("Erreur lors de l'envoi du document.");
-            } finally {
-                btn.textContent = '+';
-                btn.disabled = false;
-            }
-        });
-    }
-
     // Sélection via input file
     input.addEventListener('change', async () => {
         const file = input.files[0];
@@ -9880,11 +9778,7 @@ function setupUpload() {
 
     // Retirer le fichier
     chipRm?.addEventListener('click', () => {
-        if (_pendingVibeDoc && _pendingVibeDoc.file_id) {
-            fetch('/api/vibe/file/' + encodeURIComponent(_pendingVibeDoc.file_id), { method: 'DELETE' }).catch(()=>{});
-        }
         _pendingFile       = null;
-        _pendingVibeDoc    = null;
         chip.style.display = 'none';
         preview.innerHTML  = '';
     });

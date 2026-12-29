@@ -8,6 +8,22 @@ import tempfile
 
 sys.stdout.reconfigure(encoding='utf-8')
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Plusieurs chemins de NIMM sont calculés depuis l'emplacement des sources
+# (images, musiques, vidéos, coach). Le test s'exécute donc sur une COPIE du
+# code : aucune de ses écritures ne peut atteindre les données de ce dossier.
+if __name__ == '__main__' and not os.environ.get('NIMM_TEST_COPIE'):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as copie:
+        sans = shutil.ignore_patterns('__pycache__', '*.db*', '*.log')
+        for nom in ('core', 'modules', 'frontend', 'tests'):
+            shutil.copytree(os.path.join(RACINE, nom), os.path.join(copie, nom), ignore=sans)
+        for nom in os.listdir(RACINE):
+            if nom.endswith('.py'):
+                shutil.copy2(os.path.join(RACINE, nom), copie)
+        os.makedirs(os.path.join(copie, 'data'))
+        sys.exit(subprocess.call(
+            [sys.executable, os.path.join(copie, 'tests', os.path.basename(__file__))],
+            env=dict(os.environ, NIMM_TEST_COPIE='1')))
 sys.path.insert(0, RACINE)
 
 import core.database as db

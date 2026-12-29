@@ -34,7 +34,7 @@ SERVICES = [
              "serveurs MCP, traitement par lots."},
     {'id': 'mistral', 'nom': 'Mistral', 'famille': 'conversation',
      'exemple': '…', 'console': 'https://console.mistral.ai/',
-     'role': "Conversation, agent Vibe, reconnaissance de texte (OCR), voix, "
+     'role': "Conversation, reconnaissance de texte (OCR), voix, "
              "traitement par lots."},
     {'id': 'gemini', 'nom': 'Google Gemini', 'famille': 'conversation',
      'exemple': 'AIza…', 'console': 'https://aistudio.google.com/apikey',

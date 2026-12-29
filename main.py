@@ -610,7 +610,6 @@ class ChatRequest(BaseModel):
     message:    str
     thread_id:  str
     images:     Optional[List[dict]] = None
-    vibe_docs:  Optional[List[dict]] = None
     web_search: Optional[bool] = False
     location:   Optional[str] = None
     user_id:    Optional[str] = None
@@ -740,7 +739,6 @@ async def chat_stream(req: ChatRequest):
             thread_id=req.thread_id,
             user_message=req.message,
             images=req.images,
-            vibe_docs=req.vibe_docs,
             web_search=req.web_search or False,
             location=req.location or '',
             oral=bool(req.oral),
@@ -1036,7 +1034,7 @@ class AgentModeReq(BaseModel):
 @app.post("/api/threads/{thread_id}/agent_mode")
 async def set_agent_mode(thread_id: str, req: AgentModeReq):
     from core.database import set_thread_agent_mode
-    allowed = {"", "vibe", "coanimm"}
+    allowed = {"", "coanimm"}
     if req.mode not in allowed:
         raise HTTPException(400, f"Mode invalide : {req.mode}")
     set_thread_agent_mode(thread_id, req.mode)
@@ -2844,16 +2842,19 @@ async def coanimm_download_file(filename: str, thread_id: str, request: Request)
     )
 
 
+_VIBE_ANCIENS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'vibe_files')
+
+
 @app.get("/api/vibe/files/{filename}")
 async def vibe_download_file(filename: str, thread_id: str, request: Request):
-    """Télécharge un fichier produit par le mode Vibe (code_interpreter…).
-    thread_id obligatoire : empêche le guessing inter-sessions."""
+    """Fichiers produits par l'ancien mode Vibe, retiré : les liens des
+    conversations existantes restent valables. Lecture seule."""
     _controler_telechargement(request, thread_id)
     if not thread_id:
         raise HTTPException(400, "thread_id obligatoire.")
-    from core.hub import _vibe_files_dir
     import mimetypes
-    filepath = os.path.join(_vibe_files_dir(thread_id), os.path.basename(filename))
+    dossier = re.sub(r'[^A-Za-z0-9_-]', '_', thread_id)[:64]
+    filepath = os.path.join(_VIBE_ANCIENS_DIR, dossier, os.path.basename(filename))
     if not os.path.isfile(filepath):
         raise HTTPException(404, f"Fichier introuvable : {filename}")
     mime, _ = mimetypes.guess_type(filepath)
@@ -3403,7 +3404,7 @@ _COANIMM_TOOLS = [
     {"tool": "deepl", "label": "Traduire avec DeepL", "category": "Texte & langue"},
     {"tool": "datagouv", "label": "Recherche data.gouv.fr", "category": "Recherche & web"},
     {"tool": "meteo", "label": "Météo (Open-Meteo, sans clé)", "category": "Recherche & web"},
-    {"tool": "mistral_agent", "label": "Invoquer un agent Mistral (Vibe)", "category": "Agents"},
+    {"tool": "mistral_agent", "label": "Invoquer un agent Mistral", "category": "Agents"},
     {"tool": "mistral_list_agents", "label": "Lister les agents Mistral disponibles", "category": "Agents"},
 ]
 
@@ -6711,64 +6712,6 @@ async def mistral_ocr(file: UploadFile = File(None), url: str = Form(default="")
     return {"text": _text, "name": _name_out, "pages": len(_pages), "model": "mistral-ocr-latest", "method": "mistral_ocr"}
 
 
-@app.post("/api/vibe/upload-doc")
-async def vibe_upload_doc(file: UploadFile = File(...)):
-    """Mode Vibe : upload d'un document vers l'API Files de Mistral (purpose=ocr).
-    Retourne file_id + filename ; le fichier est attache a la conversation via une
-    URL signee. Supprimable via DELETE /api/vibe/file/{file_id} (RGPD)."""
-    import httpx as _httpx
-    from core.database import get_api_keys_effectives as _gak
-    _mkey = (_gak().get("mistral") or "").strip()
-    if not _mkey:
-        try:
-            from core.database import _load_users, set_user_context
-            _us = _load_users()
-            if _us:
-                set_user_context(_us[0]['id'])
-                _mkey = (_gak().get("mistral") or "").strip()
-        except Exception:
-            pass
-    if not _mkey:
-        raise HTTPException(400, "Cle API Mistral non configuree.")
-    _data = await file.read()
-    _fname = file.filename or "document"
-    try:
-        async with _httpx.AsyncClient(timeout=180) as _c:
-            _r = await _c.post(
-                "https://api.mistral.ai/v1/files",
-                headers={"Authorization": f"Bearer {_mkey}"},
-                files={"file": (_fname, _data, file.content_type or "application/octet-stream")},
-                data={"purpose": "ocr"},
-            )
-        if _r.status_code != 200:
-            raise HTTPException(_r.status_code, f"Erreur upload Mistral : {_r.text[:300]}")
-        _j = _r.json()
-    except HTTPException:
-        raise
-    except Exception as _e:
-        raise HTTPException(502, f"Erreur upload Mistral : {_e}")
-    return {"file_id": _j.get("id", ""), "filename": _fname}
-
-
-@app.delete("/api/vibe/file/{file_id}")
-async def vibe_delete_file(file_id: str):
-    """Mode Vibe : supprime un document uploade chez Mistral (RGPD)."""
-    import httpx as _httpx
-    from core.database import get_api_keys_effectives as _gak
-    _mkey = (_gak().get("mistral") or "").strip()
-    if not _mkey:
-        return {"deleted": False, "reason": "no_key"}
-    try:
-        async with _httpx.AsyncClient(timeout=30) as _c:
-            _r = await _c.delete(
-                f"https://api.mistral.ai/v1/files/{file_id}",
-                headers={"Authorization": f"Bearer {_mkey}"},
-            )
-        return {"deleted": _r.status_code == 200, "status": _r.status_code}
-    except Exception as _e:
-        return {"deleted": False, "reason": str(_e)[:200]}
-
-
 # Limite du texte inséré dans un message joint (PDF, fichier texte, code).
 # Mesurée le 04/12/2026 : c'était 4 000 caractères, sans le dire — un PDF de
 # quatre pages en fait environ 8 000, donc la moitié disparaissait.
@@ -8698,9 +8641,9 @@ async def retouche_appliquer(
         if (decrire or '').lower() not in ('true', '1', 'oui'):
             return ''
         try:
-            from core.hub import (_vibe_describe_image, _load_provider_routing,
+            from core.hub import (_decrire_image, _load_provider_routing,
                                   load_settings as _ls)
-            return await _vibe_describe_image(
+            return await _decrire_image(
                 octets_res, mime_res or 'image/png',
                 {'provider_routing': _load_provider_routing(),
                  'api_keys': _ls().get('api_keys', {})})
@@ -8886,8 +8829,8 @@ async def imagerie_generer(req: ImagerieRequest):
         alt = ''
         if req.decrire:
             try:
-                from core.hub import _vibe_describe_image, _load_provider_routing
-                alt = await _vibe_describe_image(
+                from core.hub import _decrire_image, _load_provider_routing
+                alt = await _decrire_image(
                     octets, img.get('mime') or 'image/png',
                     {'provider_routing': _load_provider_routing(), 'api_keys': api_keys})
             except Exception as e:
@@ -8948,8 +8891,8 @@ async def image_decrire(req: DecrireImageRequest):
     if not octets:
         return {"description": "", "raison": "Aucune image exploitable."}
     try:
-        from core.hub import _vibe_describe_image, _load_provider_routing
-        desc = await _vibe_describe_image(
+        from core.hub import _decrire_image, _load_provider_routing
+        desc = await _decrire_image(
             octets, req.mime or 'image/png',
             {'provider_routing': _load_provider_routing(), 'api_keys': api_keys})
     except Exception as e:
