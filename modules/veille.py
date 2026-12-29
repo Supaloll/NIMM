@@ -399,6 +399,29 @@ def relever_les_dus(api_keys=None, maintenant=None, ingerer=True):
     return messages
 
 
+def relever_tous_les_profils(maintenant=None, ingerer=True):
+    """Passe les sujets échus de chaque profil, avec les clés de ce profil.
+
+    Les sujets sont rangés par profil et la tâche de fond n'en a aucun : sans
+    parcours, elle n'en voyait jamais un seul.
+    """
+    from core import database as db
+    avant = db.get_current_user()
+    messages = []
+    try:
+        for profil in db.get_all_users():
+            try:
+                db.set_user_context(profil['id'])
+                if list_sujets():
+                    messages += relever_les_dus(db.get_api_keys_effectives(),
+                                                maintenant, ingerer=ingerer)
+            except Exception as e:
+                print(f"[VEILLE] Profil ignoré : {e}")
+    finally:
+        db._user_ctx.set(avant)
+    return messages
+
+
 def notifications_en_attente():
     """Relevés terminés en arrière-plan et pas encore annoncés.
 

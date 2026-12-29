@@ -2758,6 +2758,10 @@ API_KEYS_ENV = {
     'stability_ai': 'STABILITY_AI_API_KEY',
     'brave':        'BRAVE_API_KEY',
     'tavily':       'TAVILY_API_KEY',
+    'exa':          'EXA_API_KEY',
+    'cohere':       'COHERE_API_KEY',
+    'voyage':       'VOYAGE_API_KEY',
+    'jina':         'JINA_API_KEY',
 }
 
 _API_KEYS_GLOBAL_FILE = os.path.join(DATA_DIR, 'nimm_global.json')

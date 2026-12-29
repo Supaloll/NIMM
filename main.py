@@ -248,14 +248,9 @@ async def _veille_worker():
     await _aio.sleep(120)          # laisser NIMM démarrer avant d'appeler l'extérieur
     while True:
         try:
-            from modules.veille import relever_les_dus, list_sujets
-            if list_sujets():
-                from core.database import get_api_keys_effectives
-                cles = get_api_keys_effectives()
-                messages = await _aio.get_event_loop().run_in_executor(
-                    None, lambda: relever_les_dus(cles))
-                for m in messages:
-                    print(f"[VEILLE] {m}")
+            from modules.veille import relever_tous_les_profils
+            for m in await _aio.to_thread(relever_tous_les_profils):
+                print(f"[VEILLE] {m}")
         except Exception as e:
             print(f"[VEILLE] Relevé impossible : {e}")
         await _aio.sleep(3600)
@@ -4685,15 +4680,16 @@ async def veille_supprimer(sujet_id: str):
 @app.post("/api/veille/relever/{sujet_id}")
 async def veille_relever(sujet_id: str):
     """Relève un sujet tout de suite, sans attendre son échéance."""
-    import asyncio as _aio, functools as _ft
+    import asyncio as _aio
     from modules.veille import list_sujets, relever_sujet, update_sujet
     from core.database import get_api_keys_effectives
     sujet = next((s for s in list_sujets() if s.get("id") == sujet_id), None)
     if not sujet:
         raise HTTPException(404, "Sujet de veille introuvable.")
     cles = get_api_keys_effectives()
-    nouveaux, message = await _aio.get_event_loop().run_in_executor(
-        None, _ft.partial(relever_sujet, sujet, cles))
+    # to_thread et non run_in_executor : le fil doit savoir quel est le profil,
+    # sinon les résultats déjà vus ne sont ni lus ni retenus.
+    nouveaux, message = await _aio.to_thread(relever_sujet, sujet, cles)
     # notifie=True : le relevé manuel est déjà sous les yeux de l'utilisateur,
     # il ne doit pas ressortir ensuite en annonce automatique.
     update_sujet(sujet_id, dernier_run=datetime.now().isoformat(timespec="seconds"),
@@ -4929,8 +4925,8 @@ async def get_global_keys():
                 global_keys = json.loads(_f.read()).get('api_keys', {})
         except Exception as _e:
             print(f"[GLOBAL-KEYS] Lecture impossible ({_gpath}) : {_e}")
-    providers = ['anthropic','deepseek','gemini','openai','openrouter','mistral','stability_ai','brave','tavily','venice']
-    return {p: bool(global_keys.get(p)) for p in providers}
+    from core.database import API_KEYS_ENV
+    return {p: bool(global_keys.get(p)) for p in API_KEYS_ENV}
 
 @app.post("/api/settings/global-keys")
 async def save_global_keys(req: ApiKeysSetting):
