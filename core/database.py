@@ -427,11 +427,20 @@ def verify_user_pin(user_id: str, pin: str) -> bool:
     return False
 
 
+PIN_LONGUEUR_MIN = 4             # exigée d'un PIN nouveau ou changé
+DUREE_DEVERROUILLAGE = 12 * 3600  # validité d'un jeton de déverrouillage, en secondes
+
+
+def _signer_deverrouillage(user_id: str, fin: int) -> str:
+    message = f"{user_id or ''}|{_empreinte_pin(user_id)}|{fin}".encode('utf-8')
+    return _hmac.new(_unlock_secret(), message, _hashlib.sha256).hexdigest()
+
+
 def unlock_token(user_id: str) -> str:
     """Jeton opaque prouvant que le PIN de user_id a été fourni (HMAC du secret).
-    Il dépend du PIN actuel : en changer invalide les anciens jetons."""
-    message = f"{user_id or ''}|{_empreinte_pin(user_id)}".encode('utf-8')
-    return _hmac.new(_unlock_secret(), message, _hashlib.sha256).hexdigest()
+    Forme « échéance.signature » : il expire, et changer de PIN l'annule."""
+    fin = int(time.time()) + DUREE_DEVERROUILLAGE
+    return f"{fin}.{_signer_deverrouillage(user_id, fin)}"
 
 
 # ── Verrou de profil et droits du propriétaire ──
@@ -542,9 +551,15 @@ def noter_essai_pin(user_id: str, reussi: bool) -> None:
 
 
 def check_unlock_token(user_id: str, token: str) -> bool:
-    if not token:
+    fin, _, signature = (token or '').partition('.')
+    try:
+        echeance = int(fin)
+    except ValueError:
         return False
-    return _hmac.compare_digest(token, unlock_token(user_id))
+    if echeance < time.time():
+        return False
+    return _hmac.compare_digest(signature.encode('utf-8'),
+                                _signer_deverrouillage(user_id, echeance).encode('ascii'))
 
 
 # ══════════════════════════════════════════

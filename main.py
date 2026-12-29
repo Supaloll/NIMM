@@ -7804,6 +7804,9 @@ async def set_pin(user_id: str, req: PinSet):
                         and _db.est_proprietaire(moi) and _db.user_has_pin(moi))
     if not reinitialise and _db.user_has_pin(user_id):
         _verifier_pin(user_id, req.current_pin or '', 403, "PIN actuel incorrect.")
+    # Un PIN vide retire la protection ; un PIN court déjà en place reste valable.
+    if req.pin and len(req.pin) < _db.PIN_LONGUEUR_MIN:
+        raise HTTPException(400, f"Le code PIN doit compter au moins {_db.PIN_LONGUEUR_MIN} chiffres.")
     _db.set_user_pin(user_id, req.pin or '')
     out = {"status": "ok", "has_pin": _db.user_has_pin(user_id)}
     if moi == user_id and out["has_pin"]:

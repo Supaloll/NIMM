@@ -295,9 +295,9 @@ L'ensemble de l'interface est balisé avec les attributs ARIA appropriés :
 
 ## ⚠️ Notes importantes
 
-- **Réseau de confiance** — conçu pour un usage personnel ou familial. Mettez un PIN sur le profil administrateur : un profil sans PIN peut être choisi par quiconque atteint NIMM
+- **Réseau de confiance** — conçu pour un usage personnel ou familial. Mettez un PIN (quatre chiffres minimum) sur le profil administrateur : un profil sans PIN peut être choisi par quiconque atteint NIMM
 - **Fichiers produits** — un lien vers une image, un son ou une vidéo ne s'ouvre que dans une session NIMM. Pour le partager, téléchargez le fichier et envoyez-le
-- **Autres programmes** — toute demande à l'API doit désigner un profil par l'en-tête `X-User-ID` (le nom interne du profil). Un profil à PIN demande en plus `X-Unlock-Token`, obtenu par `POST /api/users/<profil>/unlock`
+- **Autres programmes** — toute demande à l'API doit désigner un profil par l'en-tête `X-User-ID` (le nom interne du profil). Un profil à PIN demande en plus `X-Unlock-Token`, obtenu par `POST /api/users/<profil>/unlock` et valable douze heures
 - **Une installation par personne** — chaque utilisateur installe sa propre copie
 - **Tes données restent chez toi** — seuls les messages sont envoyés au LLM choisi
 - **Clés API chiffrées au repos** — chiffrées (Fernet) dans la base locale, déchiffrées seulement à l'usage

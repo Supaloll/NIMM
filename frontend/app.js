@@ -595,15 +595,17 @@ const _pinModal = {
     open({ title, subtitle, onSubmit, onCancel }) {
         if (!this.el) this._build();
         this.buffer = '';
+        this._tour = (this._tour || 0) + 1;
         this.onSubmit = onSubmit || null;
         this.onCancel = onCancel || null;
         this.titleEl.textContent = title || '🔒 Code PIN';
         this.subEl.textContent = subtitle || '';
         this.errEl.textContent = '';
         this._render();
+        // Fenêtre enchaînée sur une autre : garder le point de retour d'origine.
+        if (this.el.classList.contains('hidden')) this._lastFocused = document.activeElement;
         this.el.classList.remove('hidden');
         document.addEventListener('keydown', this._keyHandler);
-        this._lastFocused = document.activeElement;
         if (this.inputEl) this.inputEl.value = '';
         setTimeout(() => { if (this.inputEl) this.inputEl.focus(); }, 60);
     },
@@ -650,7 +652,10 @@ const _pinModal = {
     async _submit() {
         if (!this.onSubmit) { this.close(); return; }
         this.errEl.textContent = '';
+        const tour = this._tour;
         const result = await this.onSubmit(this.buffer);
+        // La saisie validée a ouvert la fenêtre suivante : ne pas la refermer.
+        if (tour !== this._tour) return;
         if (result === true) {
             this.close();
         } else {
@@ -1132,8 +1137,12 @@ async function _setUserPin(userId, hasPin) {
     const newPin = await new Promise(resolve => {
         _pinModal.open({
             title: hasPin ? '🔒 Nouveau code PIN' : '🔒 Définir un code PIN',
-            subtitle: hasPin ? 'Laissez vide et validez ✓ pour supprimer le PIN' : '',
-            onSubmit: async (pin) => { resolve(pin); return true; },
+            subtitle: hasPin ? 'Quatre chiffres minimum. Laissez vide et validez ✓ pour supprimer le PIN'
+                             : 'Quatre chiffres minimum',
+            onSubmit: async (pin) => {
+                if (pin && pin.length < 4) return 'Quatre chiffres minimum.';
+                resolve(pin); return true;
+            },
             onCancel: () => resolve(null),
         });
     });

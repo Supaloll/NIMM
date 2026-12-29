@@ -1125,6 +1125,8 @@ Limite : un profil **sans PIN** peut être désigné par quiconque atteint NIMM.
 | **Appareil de confiance** (`X-Device-Token`) | machine déjà mémorisée pour un profil | non — le code n'est redemandé qu'au **changement de profil** |
 | **PIN de session** (`X-Unlock-Token`) | première fois sur une machine, ou après révocation | oui |
 
+**Règles du PIN et du jeton (29/12/2026).** Un PIN nouveau ou changé compte au moins `PIN_LONGUEUR_MIN` (4) chiffres, contrôlé par la route `set-pin` et par la fenêtre de saisie ; un PIN plus court déjà en place reste valable. Le jeton de déverrouillage a la forme `échéance.signature` et dure `DUREE_DEVERROUILLAGE` (12 heures) ; à l'expiration, le serveur répond `session_locked` et l'interface redemande le code puis rejoue la demande. **Le jeton d'un appareil de confiance n'expire pas** : il se révoque à la main, ou au changement de PIN. `_pinModal` supporte les fenêtres enchaînées (compteur `_tour`) : une saisie validée ne doit pas refermer la fenêtre qu'elle vient d'ouvrir.
+
 `_ensureUnlocked()` (frontend) les tente dans cet ordre. **Un appareil appartient à un seul profil** : mémoriser un autre profil sur la même machine révoque le jeton précédent (fait côté serveur, dans `/api/users/{id}/unlock`).
 
 ### Appareils de confiance (`data/appareils.json`)
@@ -1145,6 +1147,7 @@ Limite : un profil **sans PIN** peut être désigné par quiconque atteint NIMM.
 
 | Session | Changements clés |
 |---|---|
+| 29/12/2026 (PIN et jeton) | PIN nouveau ou changé : quatre chiffres minimum. Jeton de déverrouillage valable douze heures (les appareils de confiance ne sont pas concernés). Corrigé : au changement de PIN, la fenêtre du nouveau code se refermait aussitôt ouverte, le changement était impossible depuis l'interface. Essais ajoutés à `tests/test_securite_profils.py`. |
 | 29/12/2026 (essais et documentation) | `tests/_identite.py` : les scripts qui interrogent un NIMM en marche annoncent le profil `NIMM_TEST_PROFIL`. Rubriques de référence remises à jour (arborescence, accès par profil, essais) ; noms de profils et de fichiers personnels retirés de l'arborescence (ils restent dans l'historique Git). | tests, README, ARCHITECTURE |
 | 29/12/2026 (accès sans identification) | Dès qu'un profil existe, toute route de travail exige un profil désigné (et son PIN s'il en a un). Restent libres : liste des profils, session, déverrouillage, mode serveur, ping. Les fichiers chargés par le navigateur et la voix en direct s'identifient par le ticket signé (lecture seule, chemins listés dans `_CHEMINS_TICKET`). La voix en direct utilise désormais les clés et la mémoire du profil. Un profil sans PIN reste désignable par quiconque atteint NIMM. Nom d'opération vidéo et fiches média contrôlés. | main.py, database.py, app.js, index.html, tests |
 | 29/12/2026 (veille automatique) | La tâche de fond ne voyait aucun sujet de veille : elle parcourt désormais chaque profil, avec les clés de ce profil. Les clés Exa, Cohere, Voyage et Jina, pourtant enregistrées, n'étaient jamais transmises (absentes de `API_KEYS_ENV`) : corrigé. Au premier démarrage, chaque sujet actif en retard est relevé une fois (recherche Exa, éventuellement payante). Essai des profils : ne supprime plus de base ouverte (échec sous Windows signalé, non revérifié sous Windows). | veille.py, main.py, tests |

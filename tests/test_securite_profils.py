@@ -67,6 +67,30 @@ vrai('profil sans PIN : ouvert', c.get('/api/threads', headers={'X-User-ID': 'me
 vrai('liste des profils accessible avec un identifiant périmé',
      c.get('/api/users', headers={'X-User-ID': 'inconnu'}).status_code == 200)
 
+# PIN court refusé à la création, jeton de déverrouillage daté.
+ent = {'X-User-ID': 'membre'}
+for court in ('1', '123'):
+    r = c.post('/api/users/membre/set-pin', headers=ent, json={'pin': court})
+    vrai(f'PIN de {len(court)} chiffre(s) refusé ({r.status_code})', r.status_code == 400 and not db.user_has_pin('membre'))
+vrai('PIN de 4 chiffres accepté',
+     c.post('/api/users/membre/set-pin', headers=ent, json={'pin': '2468'}).status_code == 200)
+db.set_user_pin('membre', '7')
+vrai('ancien PIN court : ouvre toujours',
+     c.post('/api/users/membre/unlock', json={'pin': '7'}).status_code == 200)
+frais = db.unlock_token('membre')
+vrai('jeton frais accepté', db.check_unlock_token('membre', frais))
+duree = db.DUREE_DEVERROUILLAGE
+db.DUREE_DEVERROUILLAGE = -1
+perime = db.unlock_token('membre')
+db.DUREE_DEVERROUILLAGE = duree
+vrai('jeton expiré refusé', not db.check_unlock_token('membre', perime))
+fin, _, sig = perime.partition('.')
+for faux in (f'{int(fin) + 99999}.{sig}', sig, 'x.y', f'{fin}.é', ''):
+    vrai(f'jeton falsifié refusé : {faux[:12]!r}', not db.check_unlock_token('membre', faux))
+r = c.get('/api/threads', headers={'X-User-ID': 'membre', 'X-Unlock-Token': perime})
+vrai('jeton expiré : le code est redemandé', r.status_code == 403 and r.json().get('detail') == 'session_locked')
+db.set_user_pin('membre', '')
+
 with open(os.path.join(d, 'frontend', 'app.js'), encoding='utf-8') as f:
     js = f.read()
 for brut in ("' + n.content + '", "' + a.titre + '", "' + a.contenu + '", "' + a.tags + '",
