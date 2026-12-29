@@ -1361,8 +1361,8 @@ const isAdmin = me.admin;
         const vu    = (a.last_seen || '').replace('T', ' ').slice(0, 16);
         const label = (a.label || 'Appareil') + ' — ' + (a.user || '');
         html += `<div style="display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-input);flex-wrap:wrap">
-            <span style="flex:1;font-size:0.85rem">${label}${vu ? ` · vu le ${vu}` : ''}</span>
-            <button onclick="_oublierAppareil('${a.id}')" aria-label="Oublier l'appareil ${label}"
+            <span style="flex:1;font-size:0.85rem">${escapeHtml(label)}${vu ? ` · vu le ${escapeHtml(vu)}` : ''}</span>
+            <button onclick="_oublierAppareil('${a.id}')" aria-label="Oublier l'appareil ${escapeHtml(label)}"
                 style="padding:3px 10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);border-radius:6px;cursor:pointer;font-size:0.8rem">Oublier</button>
         </div>`;
     });
@@ -1587,17 +1587,17 @@ const isAdmin = me.admin;
                 h += `<details style="border:1px solid var(--border);border-radius:8px;padding:8px 12px">
                     <summary style="cursor:pointer;font-size:0.85rem;display:flex;justify-content:space-between;align-items:center">
                         <strong>🤖 ${escapeHtml(ag.name)}</strong>
-                        <span style="font-size:0.75rem;color:var(--text-muted)">${tools}</span>
+                        <span style="font-size:0.75rem;color:var(--text-muted)">${escapeHtml(tools)}</span>
                     </summary>
                     ${ag.description ? `<div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px">${escapeHtml(ag.description)}</div>` : ''}
                     <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">
-                        ID : <code>${ag.agent_id}</code> · Modèle : ${ag.model || '?'}
+                        ID : <code>${escapeHtml(ag.agent_id)}</code> · Modèle : ${escapeHtml(ag.model || '?')}
                     </div>
                     <div style="font-size:0.78rem;background:var(--bg-secondary);border-radius:6px;padding:6px;margin-top:6px;font-family:monospace">
-                        nimm_mistral_agent("votre question", "${ag.agent_id}")
+                        nimm_mistral_agent("votre question", "${escapeHtml(ag.agent_id)}")
                     </div>
                     <div style="display:flex;gap:6px;margin-top:8px">
-                        <button onclick="_magUploadFile('${ag.agent_id}')" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Ajouter un document à cet agent">📎 Ajouter doc</button>
+                        <button onclick="_magUploadFile('${escapeHtml(ag.agent_id)}')" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Ajouter un document à cet agent">📎 Ajouter doc</button>
                         <button data-id="${escapeHtml(ag.agent_id)}" data-name="${escapeHtml(ag.name)}" onclick="_magDelete(this.dataset.id,this.dataset.name,this)" style="padding:3px 8px;border-radius:6px;background:var(--danger,#e53935);color:#fff;border:none;cursor:pointer;font-size:0.75rem" aria-label="Supprimer cet agent">🗑 Supprimer</button>
                     </div>
                 </details>`;
@@ -1767,6 +1767,17 @@ async function init() {
                 _deviceToken = '';
             }
         } catch (e) {}
+    }
+
+    // Profil retenu par ce navigateur mais disparu : le serveur le refuserait.
+    if (_currentUserId) {
+        const connus = await fetch('/api/users').then(r => r.json()).catch(() => []);
+        if (Array.isArray(connus) && connus.length && !connus.some(u => u.id === _currentUserId)) {
+            localStorage.removeItem('nimm-user-id');
+            // Des requêtes sont déjà parties sous l'ancien nom : on repart à neuf.
+            location.reload();
+            return;
+        }
     }
 
     // Verrou par profil au démarrage : un profil à PIN doit être déverrouillé avant d'entrer.
@@ -2371,7 +2382,7 @@ async function promptNewThreadModal() {
         fetch('/api/settings/ext-keys').then(r => r.json()).catch(() => ({services:[]})),
     ]);
     const sel = document.getElementById('new-thread-mask-select');
-    sel.innerHTML = masks.map(m => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
+    sel.innerHTML = masks.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`).join('');
     const _choixInput = _masqueChoisi();
     const activeMask = (_choixInput && _choixInput !== '__potards__')
         ? _choixInput
@@ -2745,7 +2756,7 @@ async function createThread(name, maskId = null, personalityMode = null, ghost =
 
 function _aristonFillSelect(selectEl, values, currentValue) {
     selectEl.innerHTML = values.map(v =>
-        `<option value="${v}"${v === currentValue ? ' selected' : ''}>${v}</option>`
+        `<option value="${escapeHtml(v)}"${v === currentValue ? ' selected' : ''}>${escapeHtml(v)}</option>`
     ).join('');
 }
 
@@ -2887,11 +2898,11 @@ async function openAristonRelectureModal(threadId) {
         contenu.innerHTML = '<p style="color:var(--text-muted);margin:0;">Aucun tirage verrouillé pour l\'instant.</p>';
     } else {
         contenu.innerHTML = `
-            <dt style="color:var(--text-muted);">Courants</dt><dd style="margin:0 0 10px;">${cfg.courant_1} &times; ${cfg.courant_2}</dd>
-            <dt style="color:var(--text-muted);">Humeur</dt><dd style="margin:0 0 10px;">${cfg.humeur}</dd>
-            <dt style="color:var(--text-muted);">Registre</dt><dd style="margin:0 0 10px;">${cfg.vocabulaire}</dd>
-            <dt style="color:var(--text-muted);">Posture</dt><dd style="margin:0 0 10px;">${cfg.posture}</dd>
-            <dt style="color:var(--text-muted);">Température</dt><dd style="margin:0;">${cfg.temperature_label || cfg.temperature}</dd>
+            <dt style="color:var(--text-muted);">Courants</dt><dd style="margin:0 0 10px;">${escapeHtml(cfg.courant_1)} &times; ${escapeHtml(cfg.courant_2)}</dd>
+            <dt style="color:var(--text-muted);">Humeur</dt><dd style="margin:0 0 10px;">${escapeHtml(cfg.humeur)}</dd>
+            <dt style="color:var(--text-muted);">Registre</dt><dd style="margin:0 0 10px;">${escapeHtml(cfg.vocabulaire)}</dd>
+            <dt style="color:var(--text-muted);">Posture</dt><dd style="margin:0 0 10px;">${escapeHtml(cfg.posture)}</dd>
+            <dt style="color:var(--text-muted);">Température</dt><dd style="margin:0;">${escapeHtml(cfg.temperature_label || cfg.temperature)}</dd>
         `;
     }
 
@@ -5994,7 +6005,7 @@ async function loadPresetsIntoUI() {
         const names = Object.keys(data.presets || {}).sort((a, b) => a.localeCompare(b, 'fr'));
         const previous = sel.value;
         sel.innerHTML = names.length
-            ? names.map(n => `<option value="${n}">${n}</option>`).join('')
+            ? names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')
             : '<option value="">— aucun préréglage enregistré —</option>';
         if (names.includes(previous)) sel.value = previous;
     } catch(e) {
@@ -6235,7 +6246,7 @@ async function _populateModelSelect(provider, savedModel, selId = 'model-select'
             const models = d.models || [];
             if (!models.length) throw new Error();
             sel.innerHTML = models.map(m =>
-                `<option value="${m}"${m === savedModel ? ' selected' : ''}>${m}</option>`
+                `<option value="${escapeHtml(m)}"${m === savedModel ? ' selected' : ''}>${escapeHtml(m)}</option>`
             ).join('');
             if (savedModel && models.includes(savedModel)) {
                 sel.value = savedModel;
@@ -6323,7 +6334,8 @@ async function _populateModelSelect(provider, savedModel, selId = 'model-select'
     let autres = live.filter(m => m.id && !connus.has(m.id));
     const neufs = autres.filter(m => recents.has(m.id));
     autres = autres.filter(m => !recents.has(m.id));
-    const opt = (v, lbl) => `<option value="${v}"${v === savedModel ? ' selected' : ''}>${lbl}</option>`;
+    // Les libellés viennent du catalogue du fournisseur : texte, jamais du HTML.
+    const opt = (v, lbl) => `<option value="${escapeHtml(v)}"${v === savedModel ? ' selected' : ''}>${escapeHtml(lbl)}</option>`;
     let html = '';
     if (models.length) {
         html += autres.length || neufs.length ? '<optgroup label="Modèles conseillés">' : '';
@@ -7476,10 +7488,10 @@ async function _vbLoadProfiles() {
                 <div>
                     <strong style="font-size:0.85rem">🟠 ${escapeHtml(p.name)}</strong>
                     ${isDefault ? '<span style="font-size:0.75rem;color:var(--success,#4caf50)"> ⭐ par défaut</span>' : ''}
-                    <div style="font-size:0.75rem;color:var(--text-muted)">${(p.language||'fr').toUpperCase()} ${p.gender ? '· ' + p.gender : ''} · créé le ${(p.created_at||'').slice(0,10)}</div>
+                    <div style="font-size:0.75rem;color:var(--text-muted)">${escapeHtml((p.language||'fr').toUpperCase())} ${p.gender ? '· ' + escapeHtml(p.gender) : ''} · créé le ${escapeHtml((p.created_at||'').slice(0,10))}</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-                    <button onclick="_vbPreview('voxtral:${p.mistral_voice_id}', this)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Écouter un aperçu de cette voix">🔊 Aperçu</button>
+                    <button onclick="_vbPreview('voxtral:${escapeHtml(p.mistral_voice_id)}', this)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Écouter un aperçu de cette voix">🔊 Aperçu</button>
                     <button data-pid="${p.id}" data-name="${escapeHtml(p.name)}" onclick="_vbDelete(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem;color:var(--danger,#c00)" aria-label="Supprimer ce profil vocal">🗑️ Supprimer</button>
                     ${!isDefault ? `<button onclick="_vbSetDefault('${p.id}')" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Définir comme voix par défaut">⭐ Défaut</button>` : ''}
                     <button data-pid="${p.id}" data-name="${escapeHtml(p.name)}" onclick="_vbExport(this.dataset.pid, this.dataset.name)" style="padding:3px 8px;border-radius:6px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;font-size:0.75rem" aria-label="Exporter la voix">💾 Export</button>
@@ -7719,16 +7731,16 @@ function renderAgenda(rappels) {
         const dateStr = _formatDate(r.date_echeance);
         const cls     = r.statut === 'perime' ? 'perime' : r.statut === 'clos' ? 'clos' : '';
         const actif   = r.statut === 'actif';
-        return '<div class=\"agenda-item ' + cls + '\" data-id=\"' + r.id + '\" data-desc=\"' + _esc(r.description) + '\" data-date=\"' + (r.date_echeance || '') + '\" data-type=\"' + r.type + '\">' +
+        return '<div class=\"agenda-item ' + cls + '\" data-id=\"' + r.id + '\" data-desc=\"' + _esc(r.description) + '\" data-date=\"' + _esc(r.date_echeance || '') + '\" data-type=\"' + _esc(r.type) + '\">' +
             '<span style=\"font-size:1.1rem;margin-top:1px;\">' + badge + '</span>' +
             '<div class=\"agenda-item-body\">' +
                 '<div class=\"agenda-item-desc\">' + _esc(r.description) + '</div>' +
-                '<div class=\"agenda-item-date\">📅 ' + dateStr + '</div>' +
+                '<div class=\"agenda-item-date\">📅 ' + _esc(dateStr) + '</div>' +
                 '<div class=\"agenda-edit-form hidden\" id=\"edit-form-' + r.id + '\">' +
                     '<label class=\"sr-only\" for=\"edit-desc-' + r.id + '\">Description du rappel</label>' +
                     '<input type=\"text\" id=\"edit-desc-' + r.id + '\" class=\"edit-desc\" value=\"' + _esc(r.description) + '\" placeholder=\"Description\">' +
                     '<label class=\"sr-only\" for=\"edit-date-' + r.id + '\">Date d\'échéance</label>' +
-                    '<input type=\"date\" id=\"edit-date-' + r.id + '\" class=\"edit-date\" value=\"' + (r.date_echeance ? r.date_echeance.split('T')[0] : '') + '\">' +
+                    '<input type=\"date\" id=\"edit-date-' + r.id + '\" class=\"edit-date\" value=\"' + _esc(r.date_echeance ? r.date_echeance.split('T')[0] : '') + '\">' +
                     '<label class=\"sr-only\" for=\"edit-type-' + r.id + '\">Importance</label>' +
                     '<select id=\"edit-type-' + r.id + '\" class=\"edit-type\">' +
                         '<option value=\"normal\"'    + (r.type==='normal'   ?'selected':'') + '>🟡 Normal</option>' +
@@ -7830,7 +7842,7 @@ function _renderRappelsOuverture() {
             '<span class="rappels-alerte-ico" aria-hidden="true">' + badge + '</span>' +
             '<div>' +
                 '<div class="rappels-alerte-desc">' + _esc(rap.description) + '</div>' +
-                '<div class="rappels-alerte-date">📅 ' + _formatDate(rap.date) + ' · ' + _libelleDelai(rap) + '</div>' +
+                '<div class="rappels-alerte-date">📅 ' + _esc(_formatDate(rap.date)) + ' · ' + _libelleDelai(rap) + '</div>' +
             '</div>' +
         '</div>';
     }).join('');
@@ -8197,12 +8209,12 @@ function renderBiblioEntry(entry) {
 
     const tagsHtml = entry.tags
         ? entry.tags.split(',').map(t => t.trim()).filter(Boolean)
-            .map(t => `<span style="background:#1a2a1a;color:#6fcf97;padding:2px 7px;border-radius:10px;font-size:0.75rem;">${t}</span>`)
+            .map(t => `<span style="background:#1a2a1a;color:#6fcf97;padding:2px 7px;border-radius:10px;font-size:0.75rem;">${escapeHtml(t)}</span>`)
             .join(' ')
         : '';
 
     const catsHtml = entry.categories
-        ? entry.categories.split(',').map(c => c.trim()).filter(Boolean).join(' ')
+        ? escapeHtml(entry.categories.split(',').map(c => c.trim()).filter(Boolean).join(' '))
         : '';
 
     // ── Contenu développé : os_riche si disponible, sinon resume_texte ──
@@ -8238,10 +8250,10 @@ function renderBiblioEntry(entry) {
             }
             resumeContent = parts.join('');
         } catch(e) {
-            resumeContent = `<div style="white-space:pre-wrap;">${entry.resume_texte || 'Aucun résumé.'}</div>`;
+            resumeContent = `<div style="white-space:pre-wrap;">${escapeHtml(entry.resume_texte || 'Aucun résumé.')}</div>`;
         }
     } else {
-        resumeContent = `<div style="white-space:pre-wrap;">${entry.resume_texte || 'Aucun résumé.'}</div>`;
+        resumeContent = `<div style="white-space:pre-wrap;">${escapeHtml(entry.resume_texte || 'Aucun résumé.')}</div>`;
     }
 
     div.innerHTML = `
@@ -8291,7 +8303,7 @@ function renderBiblioEntry(entry) {
         div.querySelector('.biblio-titre').textContent = newTitre;
         // Rafraîchir les tags
         const tagsHtml2 = newTags.split(',').map(t => t.trim()).filter(Boolean)
-            .map(t => `<span style="background:#1a2a1a;color:#6fcf97;padding:2px 7px;border-radius:10px;font-size:0.75rem;">${t}</span>`)
+            .map(t => `<span style="background:#1a2a1a;color:#6fcf97;padding:2px 7px;border-radius:10px;font-size:0.75rem;">${escapeHtml(t)}</span>`)
             .join(' ');
         div.querySelector('.biblio-tags').innerHTML = tagsHtml2;
     });
@@ -8840,9 +8852,9 @@ async function loadMemoryIndex() {
         if (!themes.length) { el.innerHTML = '<div style="padding:12px;color:var(--text-muted)">Index vide.</div>'; return; }
         el.innerHTML = themes.map(([theme, entries]) =>
             '<div style="margin-bottom:14px;">' +
-            '<div style="font-size:0.78rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">' + theme + '</div>' +
+            '<div style="font-size:0.78rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">' + escapeHtml(theme) + '</div>' +
             '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-            entries.map(e => '<span style="padding:2px 10px;border-radius:10px;border:1px solid var(--border);font-size:0.82rem;color:var(--text);">' + e + '</span>').join('') +
+            entries.map(e => '<span style="padding:2px 10px;border-radius:10px;border:1px solid var(--border);font-size:0.82rem;color:var(--text);">' + escapeHtml(e) + '</span>').join('') +
             '</div></div>'
         ).join('');
     } catch(e) { el.innerHTML = '<div style="color:var(--text-muted);padding:12px;">Erreur de chargement.</div>'; }
@@ -8857,7 +8869,7 @@ async function loadMemoryCarnet() {
         if (!notes.length) { el.innerHTML = '<div style="padding:12px;color:var(--text-muted)">Carnet vide pour ce fil.</div>'; return; }
         el.innerHTML = notes.map(n =>
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);gap:10px;">' +
-            '<div style="font-size:0.84rem;color:var(--text);flex:1;white-space:pre-wrap;">' + n.content + '</div>' +
+            '<div style="font-size:0.84rem;color:var(--text);flex:1;white-space:pre-wrap;">' + escapeHtml(n.content) + '</div>' +
             '<button onclick="deleteCarnetNote(' + n.note_number + ')" aria-label="Supprimer cette note" style="flex-shrink:0;background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1rem;">🗑️</button>' +
             '</div>'
         ).join('');
@@ -8873,9 +8885,9 @@ async function loadMemoryAnecdotes() {
         el.innerHTML = items.map(a =>
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);gap:10px;">' +
             '<div style="flex:1;">' +
-            '<div style="font-size:0.85rem;font-weight:500;color:var(--text);">' + a.titre + '</div>' +
-            (a.contenu ? '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:3px;">' + a.contenu + '</div>' : '') +
-            (a.tags ? '<div style="font-size:0.75rem;color:var(--accent);margin-top:4px;">' + a.tags + '</div>' : '') +
+            '<div style="font-size:0.85rem;font-weight:500;color:var(--text);">' + escapeHtml(a.titre) + '</div>' +
+            (a.contenu ? '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:3px;">' + escapeHtml(a.contenu) + '</div>' : '') +
+            (a.tags ? '<div style="font-size:0.75rem;color:var(--accent);margin-top:4px;">' + escapeHtml(a.tags) + '</div>' : '') +
             '</div>' +
             '<button onclick="deleteAnecdote(' + a.id + ')" aria-label="Supprimer cette anecdote" style="flex-shrink:0;background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1rem;">🗑️</button>' +
             '</div>'
@@ -9946,7 +9958,7 @@ async function loadCosts() {
             for (const [provider, info] of Object.entries(credits)) {
                 const cell = grid.querySelector(`td.cost-credit[data-provider="${provider}"]`);
                 if (!cell || !info.available) continue;
-                cell.innerHTML = `<strong>${info.balance} ${info.currency}</strong>`;
+                cell.innerHTML = `<strong>${escapeHtml(info.balance)} ${escapeHtml(info.currency)}</strong>`;
                 cell.setAttribute('aria-label', `Crédit API restant : ${info.balance} ${info.currency}`);
             }
         }).catch(() => {});
@@ -10013,7 +10025,7 @@ function _renderCostTable(wallets) {
 
         return `
             <tr data-provider="${w.provider}">
-                <th scope="row">${icon} ${w.display_name}</th>
+                <th scope="row">${icon} ${escapeHtml(w.display_name)}</th>
                 <td class="cost-num">${estStr}</td>
                 <td class="cost-num">${solde}</td>
                 <td class="cost-credit cost-num" data-provider="${w.provider}">—</td>
@@ -10178,7 +10190,7 @@ document.getElementById('btn-update').addEventListener('click', async () => {
             const det = document.createElement('details');
             det.style.marginTop = '8px';
             det.innerHTML = '<summary style="cursor:pointer;font-size:0.85rem;">'
-                + 'Fichiers modifiés (' + d.fichiers + ')</summary>';
+                + 'Fichiers modifiés (' + escapeHtml(d.fichiers) + ')</summary>';
             const zone = document.createElement('textarea');
             zone.readOnly = true;
             zone.rows = Math.min(12, d.apercu.length + 1);
@@ -10584,8 +10596,8 @@ async function _coanimmCopyHtmlFile(url) {
     try {
         const resp = await fetch(url);
         const html = await resp.text();
-        const tmp = document.createElement('div');
-        tmp.innerHTML = html;
+        // Document inerte : rien ne s'exécute ni ne se charge pendant l'extraction.
+        const tmp = new DOMParser().parseFromString(html, 'text/html').body;
         const plain = (tmp.textContent || tmp.innerText || '').trim();
         if (navigator.clipboard && window.ClipboardItem) {
             await navigator.clipboard.write([new ClipboardItem({
@@ -10888,7 +10900,7 @@ function _updateCoanimmBondSelectedTag() {
         return;
     }
     div.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px;background:var(--accent,#6ea8fe);color:#fff;padding:4px 10px;border-radius:20px;font-size:0.82rem;">
-        🐸 ${_coanimmSelectedBond.label}
+        🐸 ${escapeHtml(_coanimmSelectedBond.label)}
         <button onclick="_coanimmClearBond()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:1rem;line-height:1;padding:0;" aria-label="Effacer le bond sélectionné">✕</button>
     </span>`;
 }
@@ -13663,9 +13675,9 @@ document.getElementById('coanimm-save-cancel')?.addEventListener('click', () => 
         _entries.forEach(function (e, i) {
             var row = document.createElement('div');
             row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:var(--bg-input);font-size:0.85rem;';
-            row.innerHTML = '<span style="flex:1;color:var(--text-muted);">' + e.from + '</span>'
+            row.innerHTML = '<span style="flex:1;color:var(--text-muted);">' + escapeHtml(e.from) + '</span>'
                           + '<span style="color:var(--accent);">→</span>'
-                          + '<span style="flex:1;">' + e.to + '</span>'
+                          + '<span style="flex:1;">' + escapeHtml(e.to) + '</span>'
                           + '<button data-i="' + i + '" style="background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:1rem;" title="Supprimer">🗑</button>';
             list.appendChild(row);
         });
@@ -13777,9 +13789,9 @@ document.getElementById('coanimm-save-cancel')?.addEventListener('click', () => 
                 filesEl.innerHTML = '<p style="font-size:0.82rem;font-weight:600;margin:0 0 4px;">Fichiers produits :</p>' +
                     d.files.map(function(f) {
                         if (f.url && f.url.startsWith('data:image')) {
-                            return '<img src="' + f.url + '" alt="Image produite" style="max-width:100%;border-radius:6px;margin-top:4px;">';
+                            return '<img src="' + escapeHtml(f.url) + '" alt="Image produite" style="max-width:100%;border-radius:6px;margin-top:4px;">';
                         }
-                        return '<a href="' + f.url + '" target="_blank" rel="noopener" style="font-size:0.82rem;">' + (f.name || 'fichier') + '</a>';
+                        return '<a href="' + escapeHtml(f.url) + '" target="_blank" rel="noopener" style="font-size:0.82rem;">' + escapeHtml(f.name || 'fichier') + '</a>';
                     }).join('<br>');
             } else if (filesEl) {
                 filesEl.innerHTML = '';
@@ -13842,7 +13854,7 @@ init();
                              + (s.nb_trouves ? ', ' + s.nb_trouves + ' nouveauté(s)' : ''))
                           : 'jamais relevé';
                       return '<option value="' + escapeHtml(s.id) + '">' + escapeHtml(s.libelle)
-                           + ' — ' + s.periode + ', ' + etat
+                           + ' — ' + escapeHtml(s.periode) + ', ' + escapeHtml(etat)
                            + (s.du ? ' (à relever)' : '') + '</option>';
                   }).join('')
                 : '<option value="">Aucun sujet suivi</option>';
@@ -14214,9 +14226,9 @@ init();
             sel.innerHTML = '<option value="">— choisir un document —</option>'
                 + docs.map(function (x) {
                       var ko = Math.max(1, Math.round((x.nb_car || 0) / 1000));
-                      return '<option value="' + x.id + '">' + x.titre
+                      return '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.titre)
                            + ' (' + ko + ' k caractères'
-                           + (x.capture ? ', versé le ' + x.capture : '') + ')</option>';
+                           + (x.capture ? ', versé le ' + escapeHtml(x.capture) : '') + ')</option>';
                   }).join('');
             if (!docs.length) sel.innerHTML = '<option value="">Base de connaissances vide</option>';
         } catch (e) {
@@ -14313,7 +14325,7 @@ init();
         sel.innerHTML = _pins.length
             ? _pins.map(function (p) {
                   var t = (p.titre || p.name);
-                  return '<option value="' + p.name + '">' + t
+                  return '<option value="' + escapeHtml(p.name) + '">' + escapeHtml(t)
                        + ' (' + (p.nb_tokens || 0) + ' jetons)' + _pinRestant(p.expire) + '</option>';
               }).join('')
             : '<option value="">Aucun document épinglé</option>';

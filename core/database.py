@@ -78,7 +78,24 @@ def get_db_path(user_id: str = None) -> str:
     uid = user_id or _user_ctx.get()
     if not uid:
         return None
+    if not identifiant_valide(uid):
+        raise ValueError("Identifiant de profil non valide.")
     return os.path.join(DATA_DIR, f'nimm_{uid}.db')
+
+
+def identifiant_valide(user_id: str) -> bool:
+    """L'identifiant compose un nom de fichier : ni chemin ni caractère réservé."""
+    return bool((user_id or '').strip()) and '..' not in user_id \
+        and not any(c in '\\/:*?"<>|\'' or ord(c) < 32 for c in user_id)
+
+
+def profil_connu(user_id: str) -> bool:
+    """L'identifiant reçu désigne-t-il exactement un profil enregistré ? Tant
+    qu'aucun profil n'existe (premier lancement), tout identifiant sain passe."""
+    if not identifiant_valide(user_id):
+        return False
+    users = _load_users()
+    return not users or any(u.get('id') == user_id for u in users)
 
 # Transaction en cours : les fonctions appelées à l'intérieur partagent la même
 # connexion, et rien n'est validé avant la sortie du bloc.
@@ -202,9 +219,7 @@ def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = Fals
     """Crée un nouveau profil et initialise sa DB.
     N'appelle PAS set_setting('user_name', ...) — c'est l'onboarding qui le fait,
     pour éviter que le frontend saute l'écran d'onboarding."""
-    # L'identifiant compose un nom de fichier : ni chemin ni caractère réservé.
-    if (not (user_id or '').strip() or '..' in user_id
-            or any(c in '\\/:*?"<>|\'' or ord(c) < 32 for c in user_id)):
+    if not identifiant_valide(user_id):
         raise ValueError("Identifiant de profil non valide.")
     users = _load_users()
     if any(u['id'] == user_id for u in users):
@@ -439,7 +454,13 @@ def jeton_script(user_id: str) -> str:
 def profil_ouvert(user_id: str) -> bool:
     """La requête en cours peut-elle agir au nom de ce profil ?"""
     preuves = _preuves_ctx.get()
-    if preuves is None or not user_id or not user_has_pin(user_id):
+    if preuves is None or not user_id:
+        return True
+    # Une requête ne peut agir qu'au nom d'un profil enregistré : un
+    # identifiant inventé n'a pas de PIN et ouvrirait le fichier d'un autre.
+    if not profil_connu(user_id):
+        return False
+    if not user_has_pin(user_id):
         return True
     ts = preuves.get('ts') or ''
     if ts and find_user_by_ts_login(ts) == user_id:

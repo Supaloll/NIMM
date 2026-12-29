@@ -2179,36 +2179,52 @@ def schedule_due(sched: dict, now=None) -> bool:
     return True
 
 
-async def schedule_worker():
-    """Boucle de fond : lance les ricochets planifiés à leur échéance.
+async def lancer_ricochets_dus():
+    """Lance les ricochets échus de chaque profil. Les planifications sont
+    rangées par profil et la tâche de fond n'en a aucun : sans parcours, elle
+    n'en voyait jamais une seule.
 
     dernier_run est posé AVANT l'exécution (anti double-déclenchement pendant un
     run long) ; dernier_statut reflète le résultat. Les exécutions passent par
     run_workflow → mêmes garanties et journalisation que les autres lancements.
     """
-    import asyncio as _asyncio
     import datetime as _dt
+    avant = db.get_current_user()
+    try:
+        for profil in db.get_all_users():
+            try:
+                db.set_user_context(profil['id'])
+                for s in db.list_coanimm_schedules():
+                    if not schedule_due(s):
+                        continue
+                    sid = s.get('id', '')
+                    print(f"[COANIMM-SCHED] Échéance : {s.get('label', '')} ({sid[:8]})")
+                    db.update_coanimm_schedule(sid,
+                                               dernier_run=_dt.datetime.now().isoformat(timespec='seconds'),
+                                               dernier_statut='en cours')
+                    try:
+                        res = await run_workflow(s.get('workflow_id', ''), None,
+                                                 parametre=s.get('parametre', '') or '')
+                        db.update_coanimm_schedule(sid, dernier_statut=res.get('status', 'error'),
+                                                   dernier_message=(res.get('message') or '')[:300],
+                                                   notifie=False)
+                    except Exception as e:
+                        print(f"[COANIMM-SCHED] Erreur d'exécution : {e}")
+                        db.update_coanimm_schedule(sid, dernier_statut='error',
+                                                   dernier_message=str(e)[:300], notifie=False)
+            except Exception as e:
+                print(f"[COANIMM-SCHED] Profil ignoré : {e}")
+    finally:
+        db._user_ctx.set(avant)
+
+
+async def schedule_worker():
+    """Boucle de fond : lance les ricochets planifiés à leur échéance."""
+    import asyncio as _asyncio
     print("[COANIMM-SCHED] Planificateur de ricochets démarré.")
     while True:
         try:
-            for s in db.list_coanimm_schedules():
-                if not schedule_due(s):
-                    continue
-                sid = s.get('id', '')
-                print(f"[COANIMM-SCHED] Échéance : {s.get('label', '')} ({sid[:8]})")
-                db.update_coanimm_schedule(sid,
-                                           dernier_run=_dt.datetime.now().isoformat(timespec='seconds'),
-                                           dernier_statut='en cours')
-                try:
-                    res = await run_workflow(s.get('workflow_id', ''), None,
-                                             parametre=s.get('parametre', '') or '')
-                    db.update_coanimm_schedule(sid, dernier_statut=res.get('status', 'error'),
-                                               dernier_message=(res.get('message') or '')[:300],
-                                               notifie=False)
-                except Exception as e:
-                    print(f"[COANIMM-SCHED] Erreur d'exécution : {e}")
-                    db.update_coanimm_schedule(sid, dernier_statut='error',
-                                               dernier_message=str(e)[:300], notifie=False)
+            await lancer_ricochets_dus()
         except Exception as e:
             print(f"[COANIMM-SCHED] Tick ignoré : {e}")
         await _asyncio.sleep(SCHEDULER_TICK_SECONDS)

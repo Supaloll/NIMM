@@ -267,6 +267,11 @@ async def _user_ctx_middleware(request, call_next):
     """Pose le contexte utilisateur pour toutes les routes depuis le header X-User-ID."""
     user_id = request.headers.get('x-user-id', '') or ''
     if user_id:
+        import core.database as _db
+        if not _db.profil_connu(user_id):
+            if not _route_sans_verrou(request.method, request.url.path):
+                return JSONResponse({'detail': 'profil_inconnu'}, status_code=403)
+            return await call_next(request)
         try:
             set_user_context(user_id)
         except ProfilVerrouille:
