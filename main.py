@@ -2154,6 +2154,66 @@ async def journal_technique(lignes: int = 120, filtre: str = ""):
     n = max(1, min(1000, int(lignes or 120)))
     return {"lignes": toutes[-n:], "fichier": chemin, "total": len(toutes), "note": ""}
 
+def _modeles_utilises(db) -> list:
+    """[(fournisseur, modèle, usage)] : réglages du profil et valeurs par défaut."""
+    from core.engine import _PROVIDER_DEFAULT_MODEL
+    from modules import live, video
+    utilises = [(f, m, 'Modèle par défaut') for f, m in _PROVIDER_DEFAULT_MODEL.items()
+                if f != 'ollama']
+    # Réglages enregistrés : tout modèle connu de la table des retraits.
+    from core.echeances import RETRAITS
+    conn = db.get_conn()
+    try:
+        for cle, valeur in conn.execute('SELECT key, value FROM settings'):
+            if cle in ('nimm_diagnostics', 'nimm_echeances'):
+                continue
+            for modele, fiche in RETRAITS.items():
+                if valeur and (valeur == modele or f'"{modele}"' in str(valeur)):
+                    utilises.append((fiche[0], modele, f'Réglage {cle}'))
+    finally:
+        conn.close()
+    utilises += [
+        ('openai', 'gpt-image-2.6-flare', 'Image OpenAI'),
+        ('mistral', 'ministral-14b-latest', 'Lecture d\'image Mistral'),
+        ('gemini', 'gemini-3.8-flash-lite-tts', 'Voix Gemini'),
+        ('gemini', live.MODELE_DEFAUT, 'Conversation Live'),
+    ]
+    utilises += [('gemini', m['id'], 'Vidéo') for m in video.MODELES.values()]
+    return utilises
+
+
+@app.get("/api/echeances")
+async def echeances_modeles(forcer: bool = False):
+    """Contrôle des modèles, au plus une fois par jour et par profil."""
+    import core.database as _db
+    from core import engine
+    from core.echeances import controler, RELEVE_LE
+    if _db.get_db_path(None) is None:     # aucun profil choisi : rien à contrôler
+        return {'nouveau': False, 'alertes': []}
+    aujourdhui = datetime.now().date().isoformat()
+    try:
+        ancien = json.loads(_db.get_setting('nimm_echeances', '{}') or '{}')
+    except ValueError:
+        ancien = {}
+    if not forcer and ancien.get('jour') == aujourdhui and ancien.get('releve') == RELEVE_LE:
+        return {'nouveau': False, 'alertes': ancien.get('alertes', [])}
+    cles = _db.get_api_keys_effectives()
+    utilises = _modeles_utilises(_db)
+    fournisseurs = sorted({f for f, _, _ in utilises if (cles.get(f) or '').strip()})
+    listes = await asyncio.gather(
+        *(engine.list_models(f, cles, force=True) for f in fournisseurs),
+        return_exceptions=True)
+    catalogues = {f: {m['id'] for m in liste} for f, liste in zip(fournisseurs, listes)
+                  if isinstance(liste, list) and liste}
+    # Sans clé, rien n'est appelé : pas d'alerte pour ce fournisseur.
+    alertes = controler([u for u in utilises if u[0] in fournisseurs], catalogues)
+    for texte in alertes:
+        _db.add_diagnostic('modèles', texte)
+    _db.set_setting('nimm_echeances', json.dumps(
+        {'jour': aujourdhui, 'releve': RELEVE_LE, 'alertes': alertes}, ensure_ascii=False))
+    return {'nouveau': True, 'alertes': alertes}
+
+
 @app.get("/api/diagnostics")
 async def diagnostics_list():
     """Journal de fonctionnement : les décisions techniques de NIMM, en clair.
@@ -3904,7 +3964,7 @@ async def coanimm_describe_image(req: CoanimmDescribeImageReq):
         from core.hub import load_settings
         settings = load_settings(req.thread_id)
         vprov = settings.get("provider_routing", {}).get("vision", "gemini")
-        _pm = get_setting('pixtral_model', 'pixtral-12b-2409') if vprov == 'mistral' else None
+        _pm = get_setting('pixtral_model', 'ministral-14b-latest') if vprov == 'mistral' else None
         prompt = (req.prompt or "").strip() or "Décris cette image de façon précise et concise, comme un texte alternatif accessible, en français."
         out = await call_vision(b64, media, prompt, vprov, settings.get("api_keys", {}), vision_model=_pm)
     except Exception as e:
@@ -4273,11 +4333,12 @@ async def coanimm_audio_overview(req: CoanimmAudioOverviewReq):
 
 @app.get("/api/settings/gemini-tts-model")
 async def get_gemini_tts_model():
-    return {"model": get_setting("gemini_tts_model", "gemini-2.5-flash-preview-tts")}
+    from core.echeances import actuel
+    return {"model": actuel(get_setting("gemini_tts_model", "gemini-3.8-flash-lite-tts"))}
 
 @app.post("/api/settings/gemini-tts-model")
 async def set_gemini_tts_model(req: dict):
-    m = (req.get("model") or "").strip() or "gemini-2.5-flash-preview-tts"
+    m = (req.get("model") or "").strip() or "gemini-3.8-flash-lite-tts"
     set_setting("gemini_tts_model", m)
     return {"status": "ok", "model": m}
 
@@ -4293,11 +4354,12 @@ async def set_gemini_tts_default_voice(req: dict):
 
 @app.get("/api/settings/pixtral-model")
 async def get_pixtral_model():
-    return {"model": get_setting("pixtral_model", "pixtral-12b-2409")}
+    from core.echeances import actuel
+    return {"model": actuel(get_setting("pixtral_model", "ministral-14b-latest"))}
 
 @app.post("/api/settings/pixtral-model")
 async def set_pixtral_model(req: dict):
-    m = (req.get("model") or "pixtral-12b-2409").strip()
+    m = (req.get("model") or "ministral-14b-latest").strip()
     set_setting("pixtral_model", m)
     return {"status": "ok"}
 
@@ -6772,7 +6834,7 @@ async def upload_file(file: UploadFile = File(...)):
         b64 = base64.b64encode(data).decode()
         mt  = file.content_type or 'image/jpeg'
         vision_provider = _load_provider_routing().get('vision', 'gemini')
-        _pixtral_model = get_setting('pixtral_model', 'pixtral-12b-2409') if vision_provider == 'mistral' else None
+        _pixtral_model = get_setting('pixtral_model', 'ministral-14b-latest') if vision_provider == 'mistral' else None
         try:
             desc = await call_vision(
                 b64, mt,
@@ -8743,7 +8805,7 @@ async def retouche_appliquer(
 
 
 # ══════════════════════════════════════════
-# IMAGERIE (Nano Banana avec réglages) et VIDÉO (Veo)
+# IMAGERIE (Nano Banana avec réglages) et VIDÉO (Gemini Omni)
 # ══════════════════════════════════════════
 #
 # Note pour plus tard : on n'a PAS ajouté Imagen. Il est déprécié et cesse de
@@ -8907,7 +8969,7 @@ async def image_decrire(req: DecrireImageRequest):
 
 class VideoLancerRequest(BaseModel):
     prompt: str
-    modele: Optional[str] = 'veo31'
+    modele: Optional[str] = 'omni'
     ratio:  Optional[str] = '16:9'
     duree:  Optional[str] = '8'
     resolution: Optional[str] = '720p'
@@ -8918,7 +8980,7 @@ class VideoEtatRequest(BaseModel):
 
 @app.get("/api/video/options")
 async def video_options():
-    """Modèles Veo, formats, durées, et les règles de Google en clair."""
+    """Modèles vidéo, formats, durées, et les règles de Google en clair."""
     from modules.video import options
     from core.database import get_api_keys_effectives
     return options(get_api_keys_effectives())
@@ -8932,7 +8994,7 @@ async def video_lancer(req: VideoLancerRequest):
     """
     from modules.video import lancer
     from core.database import get_api_keys_effectives
-    res = await lancer((req.prompt or "").strip(), req.modele or 'veo31',
+    res = await lancer((req.prompt or "").strip(), req.modele or 'omni',
                        req.ratio or '16:9', req.duree or '8',
                        req.resolution or '720p', get_api_keys_effectives(),
                        negatif=req.negatif or '')

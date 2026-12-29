@@ -404,11 +404,13 @@ GEMINI_VOICES = [
 
 
 def _gemini_tts_model():
+    from core.echeances import actuel
+    defaut = 'gemini-3.8-flash-lite-tts'
     try:
         from core.database import get_setting
-        return get_setting('gemini_tts_model', 'gemini-2.5-flash-preview-tts') or 'gemini-2.5-flash-preview-tts'
+        return actuel(get_setting('gemini_tts_model', defaut) or defaut)
     except Exception:
-        return 'gemini-2.5-flash-preview-tts'
+        return defaut
 
 
 def _gemini_api_key():
@@ -445,7 +447,13 @@ def _gemini_tts_request(body, api_key, model, retries=2):
             for pp in parts:
                 inline = pp.get('inlineData') or pp.get('inline_data')
                 if inline and inline.get('data'):
-                    return base64.b64decode(inline['data'])
+                    audio = base64.b64decode(inline['data'])
+                    # Gemini 3.8 rend un WAV complet : on n'en garde que le son.
+                    if audio[:4] == b'RIFF':
+                        import io, wave
+                        with wave.open(io.BytesIO(audio), 'rb') as wf:
+                            return wf.readframes(wf.getnframes())
+                    return audio
             print('[TTS/Gemini] Réponse sans audio.')
             return None
         except urllib.error.HTTPError as e:
@@ -478,16 +486,44 @@ def synthesize_gemini(text, voice_name='Kore', style='', api_key=''):
     if not api_key:
         print('[TTS/Gemini] Aucune clé API Gemini configurée.')
         return None
-    prompt = (style.strip() + '\n\n' + text) if (style and style.strip()) else text
+    # Gemini 3.8 lit le texte mot pour mot : le style voyage à part.
+    partie = {'text': text}
+    if style and style.strip():
+        partie['speechMetadata'] = {'style': style.strip()}
     body = {
-        'contents': [{'parts': [{'text': prompt}]}],
+        'contents': [{'role': 'user', 'parts': [partie]}],
         'generationConfig': {
             'responseModalities': ['AUDIO'],
-            'speechConfig': {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice_name}}},
+            'speechConfig': {'voiceConfig': {'voice': voice_name}},
         },
     }
     pcm = _gemini_tts_request(body, api_key, _gemini_tts_model())
     return _pcm_to_wav(pcm) if pcm else None
+
+
+def _repliques(transcript, speakers, style=''):
+    """Découpe « Nom : réplique » en parties étiquetées, attendues par Gemini 3.8.
+    Une ligne sans nom connu continue la réplique précédente."""
+    noms = [str(n) for n, _ in speakers]
+    repliques = []
+    for ligne in transcript.splitlines():
+        ligne = ligne.strip()
+        if not ligne:
+            continue
+        tete, sep, reste = ligne.partition(':')
+        if sep and tete.strip() in noms:
+            repliques.append([tete.strip(), reste.strip()])
+        elif repliques:
+            repliques[-1][1] += ' ' + ligne
+        else:
+            repliques.append([noms[0], ligne])
+    parties = []
+    for nom, texte in repliques:
+        meta = {'speaker': nom}
+        if style and style.strip():
+            meta['style'] = style.strip()
+        parties.append({'text': texte, 'speechMetadata': meta})
+    return parties
 
 
 def synthesize_gemini_multi(transcript, speakers, style='', api_key=''):
@@ -507,9 +543,8 @@ def synthesize_gemini_multi(transcript, speakers, style='', api_key=''):
         return None
     cfgs = [{'speaker': str(nom), 'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': vx}}}
             for (nom, vx) in speakers]
-    prompt = (style.strip() + '\n\n' + transcript) if (style and style.strip()) else transcript
     body = {
-        'contents': [{'parts': [{'text': prompt}]}],
+        'contents': [{'role': 'user', 'parts': _repliques(transcript, speakers, style)}],
         'generationConfig': {
             'responseModalities': ['AUDIO'],
             'speechConfig': {'multiSpeakerVoiceConfig': {'speakerVoiceConfigs': cfgs}},

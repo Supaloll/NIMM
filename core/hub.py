@@ -405,11 +405,11 @@ def get_task_provider_model(task: str, settings: dict) -> tuple:
     if isinstance(entry, str) and entry.strip():
         prov = entry.strip()
         if prov == 'codestral':
-            return 'mistral', 'codestral-latest'
+            return 'mistral', 'mistral-large-latest'
         return prov, None
     # Shortcut 'codestral' : alias Mistral avec modele force
     if isinstance(entry, dict) and entry.get('provider') == 'codestral':
-        return 'mistral', 'codestral-latest'
+        return 'mistral', 'mistral-large-latest'
     if isinstance(entry, dict) and entry.get('provider'):
         return entry['provider'], entry.get('model') or None
     return settings.get('provider', ''), settings.get('model')
@@ -3209,7 +3209,7 @@ async def _decrire_image(image_bytes: bytes, mime: str, settings: dict) -> str:
         _prov = settings.get('provider_routing', {}).get('vision', 'gemini')
         _pm = None
         if _prov == 'mistral':
-            _pm = get_setting('pixtral_model', 'pixtral-12b-2409')
+            _pm = get_setting('pixtral_model', 'ministral-14b-latest')
         _desc = await call_vision(
             _b64.b64encode(image_bytes).decode('ascii'), mime,
             "Décris cette image de façon précise et concise, comme un texte "
@@ -4385,7 +4385,7 @@ async def _execute_tool(name: str, args: dict, thread_id: str = None) -> str:
             _di_pm       = None
             if _di_prov == "mistral":
                 from core.database import get_setting as _gs_di
-                _di_pm = _gs_di("pixtral_model", "pixtral-12b-2409")
+                _di_pm = _gs_di("pixtral_model", "ministral-14b-latest")
             _di_desc = await call_vision(_b64_di, _mime_di, _di_prompt, _di_prov,
                                          _di_settings.get("api_keys", {}), vision_model=_di_pm)
             return _di_desc or "[describe_image] Aucune description retournée."

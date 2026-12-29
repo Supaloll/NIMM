@@ -6164,11 +6164,10 @@ const MODELS_BY_PROVIDER = {
         { value: 'gemini-3.1-pro-preview',    label: '💰💰💰 Gemini 3.1 Pro — le plus puissant' },
     ],
     groq: [
-        { value: 'llama-3.3-70b-versatile', label: '⚡ Llama 3.3 70B — rapide, polyvalent' },
+        { value: 'openai/gpt-oss-120b', label: '⚡ GPT-OSS 120B — rapide, polyvalent' },
     ],
     cerebras: [
-        { value: 'llama-3.3-70b',           label: '⚡ Llama 3.3 70B — rapide, polyvalent' },
-        { value: 'llama3.1-8b',             label: '⚡ Llama 3.1 8B — le plus rapide' },
+        { value: 'gpt-oss-120b', label: '⚡ GPT-OSS 120B — rapide, polyvalent' },
     ],
     venice: [
         // Trois etages : non censures ET capables d'appeler les outils de NIMM
@@ -6186,16 +6185,10 @@ const MODELS_BY_PROVIDER = {
         { value: 'mistral-small-latest',        label: '💰 Mistral Small — léger, économique' },
         { value: 'mistral-medium-latest',       label: '💰💰 Mistral Medium — équilibré' },
         { value: 'mistral-large-latest',        label: '💰💰💰 Mistral Large — le plus puissant' },
-        { value: 'magistral-small-latest',      label: '🧠💰 Magistral Small — raisonnement rapide' },
-        { value: 'magistral-medium-latest',     label: '🧠💰💰 Magistral Medium — raisonnement approfondi' },
-        { value: 'mistral-small-creative-latest', label: '🎨💰 Mistral Small Creative — créatif' },
-        { value: 'codestral-latest',            label: '💻💰 Codestral — code & FIM' },
-        { value: 'pixtral-12b-2409',            label: '🖼️💰 Pixtral 12B — vision' },
-        { value: 'pixtral-large-latest',        label: '🖼️💰💰 Pixtral Large — vision puissant' },
+        { value: 'ministral-14b-latest',        label: '🖼️💰 Ministral 14B — vision' },
     ],
     openai: [
-        { value: 'gpt-4o-mini',   label: '💰 GPT-4o Mini — rapide, economique' },
-        { value: 'gpt-4o',        label: '💰💰💰 GPT-4o — le plus puissant' },
+        { value: 'gpt-6-luna', label: '💰 GPT-6 Luna — rapide, économique' },
     ],
     openrouter: [
         { value: 'mistralai/mistral-7b-instruct', label: '💰 Mistral 7B (defaut OpenRouter)' },
@@ -14376,8 +14369,6 @@ init();
             ['mistral-small-latest', 'Mistral Small (rapide, économique)'],
             ['mistral-medium-latest', 'Mistral Medium'],
             ['mistral-large-latest', 'Mistral Large'],
-            ['magistral-small-latest', 'Magistral Small (raisonnement)'],
-            ['magistral-medium-latest', 'Magistral Medium (raisonnement)'],
         ],
         anthropic: [],
         gemini: [],
@@ -14387,8 +14378,8 @@ init();
         ['claude-sonnet-4-6', 'Claude Sonnet (équilibre)'],
     ];
     var _BATCH_GEMINI_REPLI = [
-        ['gemini-2.5-flash', 'Gemini Flash (rapide, économique)'],
-        ['gemini-2.5-pro', 'Gemini Pro (plus fin)'],
+        ['gemini-3.5-flash-lite', 'Gemini Flash-Lite (rapide, économique)'],
+        ['gemini-3.8-flash', 'Gemini Flash (plus fin)'],
     ];
     async function _batchPopulateModels() {
         var sel = document.getElementById('batch-model-select');
@@ -14715,7 +14706,7 @@ init();
 })();
 
 // ══════════════════════════════════════════
-// STUDIO — image réglée (Nano Banana) et vidéo (Veo)
+// STUDIO — image réglée (Nano Banana) et vidéo (Gemini Omni)
 // ══════════════════════════════════════════
 //
 // Trois choix de conception, tous dictés par l'usage au lecteur d'écran :
@@ -15078,7 +15069,7 @@ init();
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     prompt: prompt,
-                    modele: document.getElementById('studio-video-modele')?.value || 'veo31',
+                    modele: document.getElementById('studio-video-modele')?.value || 'omni',
                     ratio: document.getElementById('studio-video-ratio')?.value || '16:9',
                     duree: document.getElementById('studio-video-duree')?.value || '8',
                     resolution: document.getElementById('studio-video-resolution')?.value || '720p'
@@ -17875,3 +17866,25 @@ function _coachTerminer() {
 
 
 
+
+// ── Échéances des modèles ──
+// Contrôle après l'affichage, sans retarder le lancement. Le serveur ne
+// l'exécute qu'une fois par jour et par profil ; l'annonce ne vient qu'alors.
+async function _controlerEcheances() {
+    // Profil pas encore choisi : on repasse un peu plus tard.
+    if (!_currentUserId) { setTimeout(_controlerEcheances, 30000); return; }
+    try {
+        const r = await fetch('/api/echeances');
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d.nouveau && d.alertes.length) {
+            _coanimmAnnounce((d.alertes.length === 1
+                ? 'Un modèle utilisé par NIMM est arrêté ou bientôt arrêté. '
+                : d.alertes.length + ' alertes sur les modèles utilisés par NIMM. ')
+                + 'Détail dans les réglages, Journal de fonctionnement.');
+            _majBadgeDiagnostics();
+        }
+    } catch (e) { /* le contrôle ne doit jamais gêner */ }
+}
+setTimeout(_controlerEcheances, 15000);
+setInterval(_controlerEcheances, 6 * 3600 * 1000);

@@ -370,6 +370,76 @@ def test_images_et_telechargements():
     print('OK  connexions internes refusées, téléchargement réservé au profil')
 
 
+
+def test_message_429_detaille():
+    import httpx
+    from core.engine import classer_erreur_fournisseur
+    demande = httpx.Request('POST', 'https://exemple.test')
+    reponse = httpx.Response(429, request=demande, json={'message': 'quota de jetons atteint'},
+                             headers={'Retry-After': '7', 'X-RateLimit-Remaining-Tokens-Minute': '0'})
+    d = classer_erreur_fournisseur(
+        httpx.HTTPStatusError('429', request=demande, response=reponse), 'mistral')
+    assert d['categorie'] == 'débit', d
+    for attendu in ('quota de jetons atteint', 'retry-after=7',
+                    'x-ratelimit-remaining-tokens-minute=0'):
+        assert attendu in d['message'], d['message']
+    print('OK  erreur 429 : réponse du fournisseur et compteurs affichés')
+
+
+def test_modeles_retires_et_formats():
+    from datetime import date
+    from core import engine, echeances
+    from modules import tts, live
+    j = date(2026, 12, 29)
+    assert echeances.actuel('pixtral-12b-2409', 'mistral', j) == 'ministral-14b-latest'
+    assert echeances.actuel('gpt-4o', 'openai', j) == 'gpt-6-luna'      # arrêt dans 16 jours
+    assert echeances.actuel('gpt-4o', 'openai', date(2026, 10, 1)) == 'gpt-4o'
+    qwen = 'qwen3-235b-a22b-instruct-2507'
+    assert engine._resolve_model('venice', qwen) == qwen, 'Venice le sert toujours'
+    assert engine._resolve_model('cerebras', qwen) == 'gpt-oss-120b'
+    assert engine._resolve_model('cerebras', 'llama-3.3-70b') == 'gpt-oss-120b'
+    assert engine._resolve_model('groq', 'llama-3.3-70b-versatile') == 'openai/gpt-oss-120b'
+    assert engine._limite_openai('gpt-6-luna', 10) == {
+        'max_completion_tokens': 10, 'reasoning_effort': 'none'}
+    assert not engine._modele_raisonnement_openai('gpt-6-luna')
+    assert engine._reflexion_adaptative('claude-sonnet-5-6')
+    assert not engine._reflexion_adaptative('claude-sonnet-4-6')
+    parties = tts._repliques('Ana : bonjour.\nsuite\nMax: salut : toi', [('Ana', 'Kore'), ('Max', 'Puck')])
+    assert [(p['speechMetadata']['speaker'], p['text']) for p in parties] == [
+        ('Ana', 'bonjour. suite'), ('Max', 'salut : toi')], parties
+    outils = [{'name': 'x'}]
+    setup = live.construire_setup.__code__  # les outils restent bloquants
+    assert 'BLOCKING' in setup.co_consts or any(
+        'BLOCKING' in str(getattr(c, 'co_consts', '')) for c in setup.co_consts)
+    print('OK  modèles retirés remplacés, formats des nouveaux modèles')
+
+
+def test_controle_des_echeances():
+    import asyncio
+    import main
+    from core import engine, database as db
+    appels = []
+
+    async def catalogue(fournisseur, cles=None, force=False):
+        appels.append(fournisseur)
+        return [{'id': 'mistral-large-latest'}, {'id': 'ministral-14b-latest'}]
+
+    vrai_liste, vraies_cles = engine.list_models, db.get_api_keys_effectives
+    engine.list_models = catalogue
+    db.get_api_keys_effectives = lambda: {'mistral': 'k'}
+    try:
+        db.set_setting('pixtral_model', 'pixtral-12b-2409')
+        r = asyncio.run(main.echeances_modeles(forcer=True))
+        assert r['nouveau'] and appels == ['mistral'], appels
+        assert any('pixtral-12b-2409' in a and 'à la place' in a for a in r['alertes']), r
+        assert not any('openai' in a or 'gemini' in a for a in r['alertes']), r
+        r2 = asyncio.run(main.echeances_modeles())
+        assert not r2['nouveau'] and appels == ['mistral'], 'une seule fois par jour'
+    finally:
+        engine.list_models, db.get_api_keys_effectives = vrai_liste, vraies_cles
+    print('OK  contrôle des échéances : réglage retiré signalé, une fois par jour')
+
+
 if __name__ == '__main__':
     echecs = []
     for essai in (test_derniers_messages_et_tranches, test_transaction_tout_ou_rien,
@@ -378,7 +448,9 @@ if __name__ == '__main__':
                   test_images_et_telechargements, test_import_dynamique_et_sqlite,
                   test_proprietaire_stable, test_ecritures_simultanees_des_profils,
                   test_contenu_des_images, test_ancien_secret_binaire,
-                  test_anciens_fichiers_vibe_apres_suppression):
+                  test_anciens_fichiers_vibe_apres_suppression,
+                  test_message_429_detaille, test_modeles_retires_et_formats,
+                  test_controle_des_echeances):
         try:
             essai()
         except Exception:

@@ -836,7 +836,7 @@ def test_specificites_gemini_et_openai():
     for n in ast.walk(ast.parse(src)):
         if getattr(n, 'name', '') == 'call_llm_stream_with_tools':
             seg = ast.get_source_segment(src, n)
-            assert "'max_completion_tokens' if _raisonneur_oai else 'max_tokens'" in seg
+            assert '_limite_openai(_model, max_tokens)' in seg
             assert 'if not _sans_outils and not _raisonneur_oai:' in seg
     ok("Gemini : pensée facturée comptée ; OpenAI série o : bons paramètres")
 
@@ -2605,7 +2605,7 @@ def test_anthropic_parametres_echantillonnage():
     #     c'est ce dernier qu'emprunte la conversation ordinaire. Même asymétrie
     #     que celle qui a cassé Anthropic : un chemin corrigé, les autres non.
     for fonction, ancre in (
-            ('_call_openai_compat', "**({'max_completion_tokens': max_tokens} if _modele_raisonnement_openai(model)"),
+            ('_call_openai_compat', '**_limite_openai(model, max_tokens),'),
             ('_call_openai_compat_stream', "# Le flux AVEC outils avait ce garde, pas le flux simple"),
             ('continuer_reponse_stream', "if not (_modele_raisonnement_openai(_m_repr) or _modele_sans_outils(_m_repr)):"),
     ):
@@ -3407,13 +3407,10 @@ def test_alt_honnete():
 
 
 def test_video_veo():
-    """Veo est une opération LONGUE : onze secondes à six minutes.
+    """La vidéo est une opération LONGUE (Gemini Omni, qui remplace Veo).
 
-    Trois exigences, chacune tirée d'une contrainte réelle : corriger AVANT de
-    partir un couple durée/résolution que Google refusera (sinon c'est six
-    minutes d'attente pour rien), rapatrier la vidéo tout de suite (Google
-    l'efface au bout de deux jours), et ne pas confondre un hoquet réseau avec
-    un échec de génération.
+    Exigences : ne pas faire attendre la requête HTTP, rapatrier la vidéo tout
+    de suite (Google l'efface au bout de deux jours), dire les erreurs.
     """
     racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.path.insert(0, racine)
@@ -3430,49 +3427,25 @@ def test_video_veo():
     assert 'erreur' in asyncio.run(V.lancer('une côte', api_keys={}))
     assert 'erreur' in asyncio.run(V.lancer('', api_keys={'gemini': 'k'}))
 
-    # (2) Règles de Google — fonction PURE, testable sans réseau
-    assert V.regles('8', '720p') == ('8', '720p', '')
-    d, r, note = V.regles('4', '1080p')
-    assert (d, r) == ('8', '1080p') and 'Google' in note, \
-        'corriger avant de partir, mais jamais en silence'
-    d, r, note = V.regles('6', '4k')
-    assert (d, r) == ('8', '4k') and note
+    # (2) Réglages — fonction PURE
+    assert V.regles('4', '1080p') == ('4', '1080p', '')
     assert V.regles('9', 'zzz')[:2] == ('8', '720p'), 'valeurs absurdes ramenées au défaut'
-    # Tous les modèles n'ont pas les mêmes résolutions, et les corrections SE CUMULENT
     d, r, note = V.regles('4', '4k', ('720p', '1080p'))
-    assert (d, r) == ('8', '1080p'), (d, r)
-    assert 'ne propose pas' in note and 'Google' in note, \
-        'deux corrections, deux explications — aucune ne doit manger l’autre'
-    assert V.regles('4', '720p', ('720p', '1080p')) == ('4', '720p', '')
+    assert (d, r) == ('4', '1080p') and 'ne propose pas' in note
 
-    # (2 bis) Identifiants de modèles — relevés dans la liste officielle, PAS
-    # déduits de la prose. Piège réel : les tables de paramètres de Google
-    # mentionnent un « Veo 3.1 Fast » dont aucun identifiant n'est publié ; le
-    # modèle réellement appelable à côté de Veo 3.1 est Veo 3.1 Lite.
-    ids = sorted(m['id'] for m in V.MODELES.values())
-    assert ids == ['veo-3.1-generate-preview', 'veo-3.1-lite-generate-preview'], ids
-    assert '4k' not in V.MODELES['veo31lite']['resolutions'], \
-        'Veo 3.1 Lite ne fait pas de 4K — le promettre serait un refus à l’arrivée'
-    assert '4k' in V.MODELES['veo31']['resolutions']
-    for nom, conf in V.MODELES.items():
-        assert conf['resolutions'], nom
-        assert set(conf['resolutions']) <= {'720p', '1080p', '4k'}, nom
+    # (3) Identifiant du modèle en service
+    assert [m['id'] for m in V.MODELES.values()] == ['gemini-omni-1.2-flash']
 
-    # (3) Europe : Veo 3.x n'accepte que allow_adult, posé d'avance
-    assert "'personGeneration': 'allow_adult'" in src, \
-        'sinon on découvre le refus après six minutes d’attente'
+    # (4) Lecture de la réponse de l'API Interactions
+    fini = {'steps': [{'type': 'model_output', 'content': [
+        {'type': 'video', 'uri': 'https://exemple/v1beta/files/abc'}]}]}
+    assert V._video_de(fini)['uri'].endswith('/files/abc')
+    assert V._video_de({'steps': []}) == {} and V._video_de(None) == {}
 
-    # (4) Lecture de l'opération terminée, formes tolérées
-    fini = {'done': True, 'response': {'generateVideoResponse': {'generatedSamples': [
-        {'video': {'uri': 'https://exemple/veo.mp4'}}]}}}
-    assert V._uri_video(fini) == 'https://exemple/veo.mp4'
-    assert V._uri_video({'response': {'generatedVideos': [{'video': {'url': 'http://u'}}]}}) == 'http://u'
-    assert V._uri_video({'done': True, 'response': {}}) == ''
-    assert V._uri_video(None) == ''
-
-    # (5) Un hoquet réseau n'est PAS un échec : l'opération continue chez Google
-    assert "'fait': False, 'message'" in src
-    assert 'La génération a échoué' in src, 'une vraie erreur, elle, est dite'
+    # (5) Une tâche perdue (redémarrage) est dite, une erreur aussi
+    perdue = asyncio.run(V.etat('omni-inconnue'))
+    assert perdue['fait'] and 'redémarré' in perdue['erreur']
+    assert 'La génération a échoué' in src
 
     # (6) Chemin complet : lancement, suivi, rapatriement, reprise après rechargement
     assert '/api/video/lancer' in mn and '/api/video/etat' in mn

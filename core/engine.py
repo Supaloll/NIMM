@@ -8,6 +8,7 @@ import os
 import re
 import json
 import httpx
+from core.echeances import actuel
 from typing import Optional
 
 def _anthropic_cache_enabled() -> bool:
@@ -236,17 +237,17 @@ FOURNISSEURS_OPENAI_COMPAT = {
     # corresponding models have been retired ».
     'deepseek':   {'base': 'https://api.deepseek.com/v1',     'modele': 'deepseek-flash',
                    'outils': True},
-    'openai':     {'base': 'https://api.openai.com/v1',       'modele': 'gpt-4o-mini',
+    'openai':     {'base': 'https://api.openai.com/v1',       'modele': 'gpt-6-luna',
                    'outils': True},
-    'openrouter': {'base': 'https://openrouter.ai/api/v1',    'modele': 'openai/gpt-4o-mini',
+    'openrouter': {'base': 'https://openrouter.ai/api/v1',    'modele': 'openai/gpt-6-luna',
                    'outils': True},
     'mistral':    {'base': 'https://api.mistral.ai/v1',       'modele': 'mistral-small-latest',
                    'outils': True},
     # Inférence à très faible latence. Le temps avant le PREMIER mot compte
     # double quand la réponse est écoutée plutôt que lue.
-    'groq':       {'base': 'https://api.groq.com/openai/v1',  'modele': 'llama-3.3-70b-versatile',
+    'groq':       {'base': 'https://api.groq.com/openai/v1',  'modele': 'openai/gpt-oss-120b',
                    'outils': False},
-    'cerebras':   {'base': 'https://api.cerebras.ai/v1',      'modele': 'llama-3.3-70b',
+    'cerebras':   {'base': 'https://api.cerebras.ai/v1',      'modele': 'gpt-oss-120b',
                    'outils': False},
     # Venice AI : modèles hébergés SANS filtre côté serveur (venice-uncensored,
     # Gemma uncensored — mais aussi les grosses familles : Qwen, DeepSeek, GLM,
@@ -339,6 +340,11 @@ def anthropic_accepte_temperature(model: str) -> bool:
     return not any(m.startswith(p) for p in _ANTHROPIC_SANS_ECHANTILLONNAGE)
 
 
+def _reflexion_adaptative(model: str) -> bool:
+    m = (model or '').strip().lower()
+    return not anthropic_accepte_temperature(m) or m.startswith('claude-haiku-5')
+
+
 # Les modèles de raisonnement OpenAI (série o) refusent `max_tokens` — il faut
 # `max_completion_tokens` — et n'acceptent pas `temperature`. Le catalogue de
 # modèles interrogé en direct les propose désormais : sans garde, les choisir
@@ -374,7 +380,24 @@ def reflexion_deepseek_desactivee() -> bool:
 
 def _modele_raisonnement_openai(model: str) -> bool:
     import re as _re_o
-    return bool(_re_o.match(r'^o\d', (model or '').lower()))
+    m = (model or '').lower()
+    if m.startswith(('gpt-6-luna', 'gpt-6-sol')):   # réflexion coupable
+        return False
+    return bool(_re_o.match(r'^(o\d|gpt-6)', m))
+
+
+def _openai_reflexion_coupable(model: str) -> bool:
+    """GPT-6 Luna et Sol : avec reasoning_effort « none », ils acceptent la
+    température et les outils en Chat Completions."""
+    return (model or '').lower().startswith(('gpt-6-luna', 'gpt-6-sol'))
+
+
+def _limite_openai(model: str, max_tokens: int) -> dict:
+    if _openai_reflexion_coupable(model):
+        return {'max_completion_tokens': max_tokens, 'reasoning_effort': 'none'}
+    if _modele_raisonnement_openai(model):
+        return {'max_completion_tokens': max_tokens}
+    return {'max_tokens': max_tokens}
 
 
 # Les caches de contexte sont AUTOMATIQUES chez Gemini (séries 2.5+) et DeepSeek :
@@ -470,13 +493,13 @@ def get_api_key(provider: str, db_keys: dict = None) -> Optional[str]:
 _PROVIDER_DEFAULT_MODEL = {
     'anthropic':  'claude-sonnet-4-6',
     'deepseek':   'deepseek-flash',
-    'openai':     'gpt-4o-mini',
-    'openrouter': 'openai/gpt-4o-mini',
+    'openai':     'gpt-6-luna',
+    'openrouter': 'openai/gpt-6-luna',
     'mistral':    'mistral-small-latest',
     'gemini':     'gemini-3.5-flash',
     'ollama':     'llama3.1:8b',
-    'groq':       'llama-3.3-70b-versatile',
-    'cerebras':   'llama-3.3-70b',
+    'groq':       'openai/gpt-oss-120b',
+    'cerebras':   'gpt-oss-120b',
     'venice':     'venice-uncensored-1-2',
 }
 
@@ -496,11 +519,14 @@ def _resolve_model(provider, model):
     modèle par défaut du fournisseur courant. Les modèles inconnus (tags Ollama,
     modèles OpenRouter en vendor/x) sont laissés intacts."""
     provider = (provider or '').lower()
+    model = actuel(model, provider)
     if not model:
         return _PROVIDER_DEFAULT_MODEL.get(provider)
     if provider == 'openrouter':
         return model
     ml = model.lower()
+    if ml.startswith('gpt-oss'):     # poids ouverts, servi par Cerebras et d'autres
+        return model
     for prefix, owner in _MODEL_OWNER.items():
         if ml.startswith(prefix):
             return model if owner == provider else _PROVIDER_DEFAULT_MODEL.get(provider, model)
@@ -1164,7 +1190,7 @@ def _models_endpoint(provider: str, api_key: str):
         return [m.get(field, '') for m in (data.get(key) or []) if isinstance(m, dict)]
 
     if provider == 'anthropic':
-        return ('https://api.anthropic.com/v1/models',
+        return ('https://api.anthropic.com/v1/models?limit=1000',
                 {'x-api-key': api_key, 'anthropic-version': '2023-06-01'},
                 lambda d: [(m.get('id', ''), m.get('display_name', '') or m.get('id', ''))
                            for m in (d.get('data') or [])])
@@ -1198,7 +1224,7 @@ def _models_endpoint(provider: str, api_key: str):
                 lambda d: [(m.get('id', ''), m.get('name', '') or m.get('id', ''))
                            for m in (d.get('data') or [])])
     if provider == 'gemini':
-        return (f'https://generativelanguage.googleapis.com/v1beta/models?key={api_key}',
+        return (f'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key={api_key}',
                 {},
                 lambda d: [((m.get('name', '') or '').replace('models/', ''),
                             m.get('displayName', '') or (m.get('name', '') or '').replace('models/', ''))
@@ -1276,7 +1302,7 @@ async def call_llm(
     elif provider == 'gemini':
         return await _call_gemini(messages, model, system_prompt, max_tokens, temperature, api_keys, tools=tools)
     elif provider == 'openai':
-        return await _call_openai_compat(messages, model or 'gpt-4o', system_prompt, max_tokens, temperature, api_keys, 'openai', _base_openai_compat('openai'), images=images, output_schema=output_schema)
+        return await _call_openai_compat(messages, model or 'gpt-6-luna', system_prompt, max_tokens, temperature, api_keys, 'openai', _base_openai_compat('openai'), images=images, output_schema=output_schema)
     elif provider == 'openrouter':
         return await _call_openai_compat(messages, model or 'mistralai/mistral-7b-instruct', system_prompt, max_tokens, temperature, api_keys, 'openrouter', _base_openai_compat('openrouter'), images=images, output_schema=output_schema)
     elif provider == 'mistral':
@@ -1396,7 +1422,12 @@ async def _call_anthropic(messages, model, system_prompt, max_tokens, temperatur
     if output_schema:
         # Décodage contraint : la réponse est un JSON valide conforme au schéma.
         payload['output_config'] = {'format': {'type': 'json_schema', 'schema': output_schema}}
-    if thinking_budget and int(thinking_budget) > 0:
+    if thinking_budget and int(thinking_budget) > 0 and _reflexion_adaptative(model):
+        # Claude 4.7 et suivants refusent budget_tokens (400) : ils dosent seuls.
+        payload['thinking'] = {'type': 'adaptive'}
+        payload.pop('temperature', None)
+        payload['max_tokens'] = max(int(max_tokens), int(thinking_budget) + 1024)
+    elif thinking_budget and int(thinking_budget) > 0:
         # La réflexion étendue exige temperature = 1 et max_tokens > budget.
         payload['thinking'] = {'type': 'enabled', 'budget_tokens': int(thinking_budget)}
         payload['temperature'] = 1
@@ -1622,8 +1653,7 @@ async def _call_openai_compat(messages, model, system_prompt, max_tokens, temper
                 # elle ni `deepseek-reasoner` n'acceptent `temperature`. Sans lui,
                 # l'appel direct échouait en 400 alors que le flux passait — une
                 # asymétrie invisible tant qu'on ne teste que la conversation.
-                **({'max_completion_tokens': max_tokens} if _modele_raisonnement_openai(model)
-                   else {'max_tokens': max_tokens}),
+                **_limite_openai(model, max_tokens),
                 **({} if (_modele_raisonnement_openai(model) or _modele_sans_outils(model))
                    else {'temperature': temperature}),
                 **({'tools': tools} if tools else {}),
@@ -2071,7 +2101,7 @@ async def call_vision(image_b64: str, media_type: str, prompt: str,
 
     elif provider == 'mistral':
         # Pixtral : modèle vision dédié (les modèles texte Mistral ne gèrent pas les images)
-        _pixtral_model = vision_model or 'pixtral-12b-2409'
+        _pixtral_model = vision_model or 'ministral-14b-latest'
         images = [{'data': image_b64, 'media_type': media_type}]
         return await call_llm(
             messages=[{'role': 'user', 'content': prompt}],
@@ -2133,8 +2163,7 @@ async def _call_openai_compat_stream(messages, model, system_prompt, max_tokens,
                 # Le flux AVEC outils avait ce garde, pas le flux simple —
                 # c'est pourtant lui qu'emprunte la conversation ordinaire.
                 # Un modèle de raisonnement y échouait donc en 400.
-                **({'max_completion_tokens': max_tokens} if _modele_raisonnement_openai(model)
-                   else {'max_tokens': max_tokens}),
+                **_limite_openai(model, max_tokens),
                 **({} if (_modele_raisonnement_openai(model) or _modele_sans_outils(model))
                    else {'temperature': temperature}),
                 'stream':      True,
@@ -2517,7 +2546,7 @@ async def call_llm_stream_with_tools(
     }
     payload.update(_params_venice(provider))
     # La série o d'OpenAI n'accepte que max_completion_tokens.
-    payload['max_completion_tokens' if _raisonneur_oai else 'max_tokens'] = max_tokens
+    payload.update(_limite_openai(_model, max_tokens))
     if not _sans_outils and not _raisonneur_oai:
         payload['temperature'] = temperature
         payload['tools'] = tools
@@ -2830,7 +2859,7 @@ async def _generate_mistral_image(prompt: str, api_keys: dict) -> dict:
 
 
 async def _generate_dalle(prompt: str, api_keys: dict) -> dict:
-    """gpt-image-1.5 via OpenAI API — dall-e-3 a été mis à la retraite par
+    """gpt-image-2.6-flare via OpenAI API — dall-e-3 a été mis à la retraite par
     OpenAI le 12/05/2026, remplacé par la famille GPT Image. Différence clé :
     les modèles GPT Image ne renvoient JAMAIS d'URL, uniquement du base64
     (le paramètre 'response_format' n'existe même plus pour eux — l'envoyer
@@ -2840,13 +2869,13 @@ async def _generate_dalle(prompt: str, api_keys: dict) -> dict:
         raise ValueError("Clé API OpenAI manquante (nécessaire pour la génération d'image).")
 
     payload = {
-        'model':   'gpt-image-1.5',
+        'model':   'gpt-image-2.6-flare',
         'prompt':  prompt,
         'n':       1,
         'size':    '1024x1024',
         'quality': 'high',
     }
-    async with httpx.AsyncClient(timeout=90) as client:
+    async with httpx.AsyncClient(timeout=180) as client:
         r = await client.post(
             'https://api.openai.com/v1/images/generations',
             headers={
@@ -2857,7 +2886,7 @@ async def _generate_dalle(prompt: str, api_keys: dict) -> dict:
         )
         if not r.is_success:
             detail = r.text[:500]
-            raise ValueError(f"OpenAI gpt-image-1.5 {r.status_code} : {detail}")
+            raise ValueError(f"OpenAI gpt-image-2.6 {r.status_code} : {detail}")
         data = r.json()
         b64 = data['data'][0].get('b64_json', '')
         return {'url': '', 'b64': b64, 'provider': 'dall-e', 'revised_prompt': prompt}

@@ -53,7 +53,7 @@ MIME_ENTREE = 'audio/pcm;rate=16000'
 # WebSockets » (ai.google.dev, mis à jour le 23/07/2026). À ne PAS déduire de
 # la prose : on s'est déjà fait prendre avec un « Veo 3.1 Fast » qui n'existait
 # que dans un tableau de paramètres, sans identifiant publié.
-MODELE_DEFAUT = 'gemini-3.1-flash-live-preview'
+MODELE_DEFAUT = 'gemini-3.8-live'
 
 # Voix pré-enregistrées de la Live API. La liste complète en compte une
 # trentaine ; on n'expose que celles dont le nom est documenté de longue date,
@@ -274,7 +274,10 @@ def construire_setup(modele=None, voix=None, consigne='', langue='fr-FR',
     if outils:
         # Une SEULE entrée qui rassemble toutes les déclarations : Google
         # attend une liste d'objets `Tool`, pas un objet par fonction.
-        setup['tools'] = [{'functionDeclarations': list(outils)}]
+        # Gemini 3.8 Live rend les appels asynchrones par défaut : on garde
+        # l'attente de la réponse, comme avant.
+        setup['tools'] = [{'functionDeclarations': [dict(o, behavior='BLOCKING')
+                                                    for o in outils]}]
     return {'setup': setup}
 
 

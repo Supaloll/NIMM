@@ -20,7 +20,7 @@
 <title>NIMM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Inter:wght@400;500;600&family=DM+Sans:wght@400;500&family=IBM+Plex+Sans:wght@400;500&family=Nunito:wght@400;500&family=Outfit:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500&family=Special+Elite&family=VT323&family=Playfair+Display:wght@400;500&family=Lora:wght@400;500&family=Merriweather:wght@300;400&family=Dancing+Script:wght@400;600&family=Permanent+Marker&family=Pacifico&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/styles.css?v=20261229-sans-vibe">
+<link rel="stylesheet" href="/static/styles.css?v=20261229-echeances">
     <script src="/static/vendor/marked.min.js?v=9.1.6"></script>
     <script src="/static/vendor/purify.min.js?v=3.5.2"></script>
 </head>
@@ -330,16 +330,16 @@
                 </select>
                 <span class="routing-warning hidden" id="warn-vision" role="alert" aria-live="polite">⚠️ Clé API non configurée pour ce fournisseur</span>
                 <div id="pixtral-model-row" style="display:none;margin-top:6px;">
-                    <label for="pixtral-model-select" style="font-size:0.82rem;">Modèle Pixtral</label>
-                    <select id="pixtral-model-select" aria-label="Modèle Pixtral utilisé pour la vision">
-                        <option value="pixtral-12b-2409">Pixtral 12B (rapide, économique)</option>
-                        <option value="pixtral-large-latest">Pixtral Large (puissant)</option>
+                    <label for="pixtral-model-select" style="font-size:0.82rem;">Modèle de vision Mistral</label>
+                    <select id="pixtral-model-select" aria-label="Modèle Mistral utilisé pour la vision">
+                        <option value="ministral-14b-latest">Ministral 14B (rapide, économique)</option>
+                        <option value="mistral-medium-latest">Mistral Medium (puissant)</option>
                     </select>
                 </div>
 
                 <span class="routing-label">🖼️ Génération image</span>
                 <select id="routing-image" class="routing-select" aria-label="Fournisseur pour la génération d'image">
-                    <option value="dall-e"       data-needs-key="openai">🔴 OpenAI (gpt-image-1)</option>
+                    <option value="dall-e"       data-needs-key="openai">🔴 OpenAI (GPT Image 2.6)</option>
                     <option value="gemini"       data-needs-key="gemini">🟠 Gemini (≈ 0,067 $/image, plus de quota gratuit)</option>
                     <option value="mistral"      data-needs-key="mistral">🟠 Mistral (Agents image_generation)</option>
                     <option value="stability-ai" data-needs-key="stability-ai">🟠 Stability AI</option>
@@ -506,8 +506,8 @@
             <div class="setting-group">
                 <label for="gemini-tts-model-select">Modèle Gemini TTS</label>
                 <select id="gemini-tts-model-select" aria-label="Modèle Gemini TTS">
-                    <option value="gemini-2.5-flash-preview-tts">Gemini 2.5 Flash (défaut)</option>
-                    <option value="gemini-3.1-flash-tts-preview">Gemini 3.1 Flash (préversion)</option>
+                    <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite (défaut)</option>
+                    <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash (plus expressif)</option>
                 </select>
             </div>
             <div class="setting-group">
@@ -1052,8 +1052,6 @@
                         <option value="mistral-small-latest">Mistral Small (rapide, économique)</option>
                         <option value="mistral-medium-latest">Mistral Medium</option>
                         <option value="mistral-large-latest">Mistral Large</option>
-                        <option value="magistral-small-latest">Magistral Small (raisonnement)</option>
-                        <option value="magistral-medium-latest">Magistral Medium (raisonnement)</option>
                     </select>
                 </div>
                 <div class="setting-group">
@@ -2429,7 +2427,7 @@ Analyse les sentiments de : ..."
     </div>
 </div>
 
-<!-- MODALE STUDIO — image réglée (Nano Banana) et vidéo (Veo) -->
+<!-- MODALE STUDIO — image réglée (Nano Banana) et vidéo (Gemini Omni) -->
 
 
 <!-- MODALE MUSIQUE (Lyria 3) -->
@@ -2613,7 +2611,7 @@ Analyse les sentiments de : ..."
 
         <!-- ── VIDÉO ── -->
         <details id="studio-video-details" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-top:10px;">
-            <summary style="font-weight:600;cursor:pointer;">🎥 Vidéo — Veo</summary>
+            <summary style="font-weight:600;cursor:pointer;">🎥 Vidéo — Gemini Omni</summary>
             <p id="studio-video-note" style="font-size:0.8rem;color:var(--text-muted);margin:6px 0;"></p>
             <div class="setting-item">
                 <label for="studio-video-prompt">Décris la vidéo</label>
@@ -2748,7 +2746,7 @@ Analyse les sentiments de : ..."
     </div>
 </div>
 
-<script src="/static/app.js?v=20261229-sans-vibe"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
+<script src="/static/app.js?v=20261229-echeances"></script><!-- Zone d'annonce pour lecteurs d'écran (toujours dans le DOM) -->
 <div id="coanimm-status-announce" aria-live="polite" aria-atomic="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" tabindex="-1"></div>
 </body>
 </html>
