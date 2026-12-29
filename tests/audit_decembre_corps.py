@@ -414,6 +414,40 @@ def test_modeles_retires_et_formats():
     print('OK  modèles retirés remplacés, formats des nouveaux modèles')
 
 
+def test_adresses_de_video():
+    import asyncio
+    import httpx
+    from modules import video
+
+    def essai(uri):
+        def repondre(demande):
+            if demande.method == 'POST':
+                return httpx.Response(200, json={'steps': [{'type': 'model_output', 'content': [
+                    {'type': 'video', 'uri': uri}]}]})
+            return httpx.Response(200, json={'state': 'ACTIVE'})
+
+        vrai = httpx.AsyncClient
+
+        class Faux(vrai):
+            def __init__(self, *a, **k):
+                k['transport'] = httpx.MockTransport(repondre)
+                super().__init__(*a, **k)
+
+        httpx.AsyncClient = Faux
+        try:
+            return asyncio.run(video._generer({}, 'k'))
+        finally:
+            httpx.AsyncClient = vrai
+
+    attendu = video._BASE + '/files/abc-1:download?alt=media'
+    for bonne in (video._BASE + '/files/abc-1', video._BASE + '/files/abc-1:download?alt=media',
+                  'files/abc-1'):
+        assert essai(bonne) == {'uri': attendu}, bonne
+    for mauvaise in ('https://ailleurs.example/v.mp4', 'gs://seau/v.mp4'):
+        assert 'format inattendu' in essai(mauvaise).get('erreur', ''), mauvaise
+    print('OK  adresse de vidéo : format vérifié avant reconstruction')
+
+
 def test_controle_des_echeances():
     import asyncio
     import main
@@ -450,7 +484,8 @@ if __name__ == '__main__':
                   test_contenu_des_images, test_ancien_secret_binaire,
                   test_anciens_fichiers_vibe_apres_suppression,
                   test_message_429_detaille, test_modeles_retires_et_formats,
-                  test_controle_des_echeances):
+                  test_controle_des_echeances,
+                  test_adresses_de_video):
         try:
             essai()
         except Exception:

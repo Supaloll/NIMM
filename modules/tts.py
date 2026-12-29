@@ -408,7 +408,7 @@ def _gemini_tts_model():
     defaut = 'gemini-3.8-flash-lite-tts'
     try:
         from core.database import get_setting
-        return actuel(get_setting('gemini_tts_model', defaut) or defaut)
+        return actuel(get_setting('gemini_tts_model', defaut) or defaut, 'gemini')
     except Exception:
         return defaut
 

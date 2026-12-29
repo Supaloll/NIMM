@@ -14,6 +14,7 @@ Aucune fonction ne lève : les erreurs reviennent en français dans le résultat
 
 import asyncio
 import base64
+import re
 import uuid
 
 _BASE = 'https://generativelanguage.googleapis.com/v1beta'
@@ -145,7 +146,11 @@ async def _generer(requete, cle):
                 return {'erreur': "Génération terminée sans vidéo : Google bloque "
                                   "parfois un rendu pour raison de sécurité."}
             # Le fichier n'est pas forcément prêt à la réponse.
-            fichier = uri.split('/files/')[-1].split(':')[0].split('?')[0]
+            trouve = re.search(r'(?:^|/)files/([A-Za-z0-9_-]+)', uri)
+            if not trouve:
+                return {'erreur': "Génération terminée, mais Google a rendu une "
+                                  "adresse de vidéo dans un format inattendu."}
+            fichier = trouve.group(1)
             for _ in range(60):
                 e = await client.get(f"{_BASE}/files/{fichier}",
                                      headers={'x-goog-api-key': cle})

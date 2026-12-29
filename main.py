@@ -4334,7 +4334,7 @@ async def coanimm_audio_overview(req: CoanimmAudioOverviewReq):
 @app.get("/api/settings/gemini-tts-model")
 async def get_gemini_tts_model():
     from core.echeances import actuel
-    return {"model": actuel(get_setting("gemini_tts_model", "gemini-3.8-flash-lite-tts"))}
+    return {"model": actuel(get_setting("gemini_tts_model", "gemini-3.8-flash-lite-tts"), "gemini")}
 
 @app.post("/api/settings/gemini-tts-model")
 async def set_gemini_tts_model(req: dict):
@@ -4355,7 +4355,7 @@ async def set_gemini_tts_default_voice(req: dict):
 @app.get("/api/settings/pixtral-model")
 async def get_pixtral_model():
     from core.echeances import actuel
-    return {"model": actuel(get_setting("pixtral_model", "ministral-14b-latest"))}
+    return {"model": actuel(get_setting("pixtral_model", "ministral-14b-latest"), "mistral")}
 
 @app.post("/api/settings/pixtral-model")
 async def set_pixtral_model(req: dict):
