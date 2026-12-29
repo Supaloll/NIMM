@@ -401,6 +401,8 @@ data/appareils/
 # Choix d'installation et restes de mise a jour
 data/install_defaults.json
 data/nimm.pid
+data/coanimm_proprietaire.txt
+data/users.*.partiel
 data/users.json.partiel
 *.maj
 data/prompts/*.ancien

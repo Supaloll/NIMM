@@ -5,6 +5,9 @@
 
 import uuid
 import json
+import secrets
+import hmac
+import hashlib
 import os
 import re
 import asyncio
@@ -211,6 +214,7 @@ async def lifespan(app: FastAPI):
     from core.hub import backup_scheduler_worker
     asyncio.create_task(backup_scheduler_worker())
     yield
+    _oublier_pid()
 
 async def _noter_pid():
     """Note le numéro du processus pour que les lanceurs n'arrêtent que LEUR
@@ -220,6 +224,18 @@ async def _noter_pid():
     from core.database import DATA_DIR
     with open(_os_main.path.join(DATA_DIR, 'nimm.pid'), 'w', encoding='ascii') as f:
         f.write(str(_os_main.getpid()))
+
+def _oublier_pid():
+    """À l'arrêt, retire le numéro noté s'il est bien le nôtre."""
+    from core.database import DATA_DIR
+    fichier = _os_main.path.join(DATA_DIR, 'nimm.pid')
+    try:
+        with open(fichier, encoding='ascii') as f:
+            if f.read().strip() != str(_os_main.getpid()):
+                return
+        _os_main.remove(fichier)
+    except OSError:
+        pass
 
 async def _veille_worker():
     """Relève les sujets de veille échus, une fois par heure.
@@ -2726,32 +2742,77 @@ async def coanimm_github_search(req: CoanimmWebSearchRequest):
     result = await _aio.get_event_loop().run_in_executor(None, _do)
     return {"status": "ok", "result": (result or "")[:4000]}
 
-def _controler_telechargement(request, thread_id: str) -> None:
-    """Avec plusieurs profils, un fichier ne part que vers son propriétaire
-    prouvé. Un lien ou une image ne portent pas d'en-têtes : l'interface pose
-    les mêmes preuves dans un témoin `nimm_dl` réservé à ces adresses."""
+# Ticket de téléchargement : signé, limité dans le temps, sans aucun jeton
+# durable. La clé change à chaque démarrage (l'interface redemande un ticket).
+_CLE_TICKET = secrets.token_bytes(32)
+_DUREE_TICKET = 3600
+_CHEMINS_TICKET = ('/api/coanimm/files', '/api/vibe/files')
+
+
+def _signer_ticket(uid: str, fin: int) -> str:
     import core.database as _db
-    if len(_db.get_all_users()) <= 1:
-        return
+    # L'empreinte du PIN entre dans la signature : l'activer ou le changer
+    # annule les tickets déjà émis.
+    pin = next((u.get('pin_hash', '') for u in _db.get_all_users() if u['id'] == uid), '')
+    return hmac.new(_CLE_TICKET, f'{uid}|{fin}|{pin}'.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def _lire_ticket(valeur: str) -> str:
     from urllib.parse import unquote
     try:
-        temoin = json.loads(unquote(request.cookies.get('nimm_dl', '') or '{}'))
-    except ValueError:
-        temoin = {}
+        uid, fin, signature = unquote(valeur or '').rsplit('|', 2)
+        if int(fin) < time.time() or not hmac.compare_digest(signature, _signer_ticket(uid, int(fin))):
+            return ''
+        return uid
+    except (ValueError, TypeError):
+        return ''
+
+
+def _profil_prouve(request) -> str:
+    """Profil annoncé par les en-têtes, s'il est ouvert ; sinon chaîne vide.
+    Un profil sans PIN n'est pas authentifié : voir ARCHITECTURE.md."""
+    import core.database as _db
     client = request.client.host if request.client else ''
     ts = (request.headers.get('tailscale-user-login', '')
           if client in ('127.0.0.1', '::1', 'testclient') else '')
     _db.set_preuves({'ts': ts,
-                     'unlock': request.headers.get('x-unlock-token') or temoin.get('unlock', ''),
-                     'appareil': request.headers.get('x-device-token') or temoin.get('device', ''),
+                     'unlock': request.headers.get('x-unlock-token', ''),
+                     'appareil': request.headers.get('x-device-token', ''),
                      'script': request.headers.get('x-script-token', '')})
-    uid = request.headers.get('x-user-id') or temoin.get('user', '')
+    uid = request.headers.get('x-user-id', '')
     if not uid or not any(u['id'] == uid for u in _db.get_all_users()) or not _db.profil_ouvert(uid):
+        return ''
+    return uid
+
+
+@app.post("/api/fichiers/ticket")
+async def ticket_telechargement(request: Request):
+    from urllib.parse import quote
+    uid = _profil_prouve(request)
+    if not uid:
+        raise HTTPException(403, "Session non ouverte.")
+    fin = int(time.time()) + _DUREE_TICKET
+    valeur = quote(f'{uid}|{fin}|{_signer_ticket(uid, fin)}', safe='')
+    reponse = JSONResponse({'status': 'ok', 'duree': _DUREE_TICKET})
+    for chemin in _CHEMINS_TICKET:
+        reponse.set_cookie('nimm_ticket', valeur, max_age=_DUREE_TICKET, path=chemin,
+                           httponly=True, samesite='strict')
+    return reponse
+
+
+def _controler_telechargement(request, thread_id: str) -> None:
+    """Avec plusieurs profils, un fichier ne part que vers son profil : ticket
+    signé (lien, image) ou en-têtes d'identité (scripts, interface)."""
+    import core.database as _db
+    if len(_db.get_all_users()) <= 1:
+        return
+    uid = _lire_ticket(request.cookies.get('nimm_ticket', '')) or _profil_prouve(request)
+    if not uid:
         raise HTTPException(403, "Ouvre ta session NIMM pour télécharger ce fichier.")
     proprietaire = _db.profil_du_fil(thread_id)
     if proprietaire and proprietaire != uid:
         raise HTTPException(403, "Ce fichier appartient à un autre profil.")
-    set_user_context(uid)
+    _db._user_ctx.set(uid)
 
 
 @app.get("/api/coanimm/files/{filename}")
@@ -5243,13 +5304,15 @@ async def set_onboarding(req: OnboardingRequest):
     user_id = _slugify(name)
 
     # Créer le profil dans users.json s'il n'existe pas encore
-    users = _load_users()
-    nouveau = not any(u['id'] == user_id for u in users)
-    if nouveau:
-        users.append({'id': user_id, 'name': name, 'emoji': '👤',
-                      'admin': not any(u.get('admin') for u in users)})
-        _save_users(users)
-        print(f"[ONBOARDING] Profil créé : {user_id} ({name})")
+    from core.database import verrou_profils_fichier
+    with verrou_profils_fichier:
+        users = _load_users()
+        nouveau = not any(u['id'] == user_id for u in users)
+        if nouveau:
+            users.append({'id': user_id, 'name': name, 'emoji': '👤',
+                          'admin': not any(u.get('admin') for u in users)})
+            _save_users(users)
+            print(f"[ONBOARDING] Profil créé : {user_id} ({name})")
 
     # Basculer le contexte sur ce nouvel utilisateur et initialiser sa DB
     set_user_context(user_id)

@@ -5154,12 +5154,19 @@ async def extract_memories_from_window(messages: list, settings: dict,
     abandonne les autres. L'écriture différée évite qu'un réessai renforce
     artificiellement des souvenirs déjà enregistrés.
     """
-    if not messages:
+    def _rien_a_retenir():
+        # Lot sans rien à enregistrer : traité, on ne le relira pas.
+        if ids_a_marquer:
+            from core.database import mark_messages_processed
+            mark_messages_processed(ids_a_marquer)
         return 0
+
+    if not messages:
+        return _rien_a_retenir()
 
     user_msgs = [m for m in messages if m.get('role') == 'user']
     if len(user_msgs) < 1:
-        return 0
+        return _rien_a_retenir()
 
     user_name = settings.get('user_name', 'utilisateur')
     mode = settings.get('memoire_mode', 'normal')
@@ -5205,7 +5212,7 @@ async def extract_memories_from_window(messages: list, settings: dict,
         if items is None:
             return -1
         if not items:
-            return 0
+            return _rien_a_retenir()
 
         valides = [v for v in map(_valider_item_memoire, items) if v]
         if len(valides) < len(items):
@@ -5307,7 +5314,7 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
     Lit tous les messages en attente, tranche par tranche, et ne marque que
     ceux qui ont été lus.
     """
-    from core.database import get_memory_backlog, mark_messages_processed
+    from core.database import get_memory_backlog
     total, marques = 0, 0
     for messages, ids in _tranches_memoire(get_memory_backlog(thread_id)):
         # Dernière occasion (fermeture ou suppression du fil) : un lot partiel
@@ -5317,7 +5324,6 @@ async def memorize_thread(thread_id: str, settings: dict) -> int:
         if count < 0:
             print("[HUB] ⚠️ memorize_thread : extraction en échec — messages conservés pour réessai.")
             break
-        mark_messages_processed(ids)
         marques += len(ids)
         total += count
     if marques:
@@ -5395,7 +5401,6 @@ async def _worker_process_user(user_id: str) -> int:
                 break
             _echecs_extraction.pop(cle, None)
             echec, partiels = None, 0
-            mark_messages_processed(ids)
             lus += len(ids)
             if count > 0:
                 total_stored += count

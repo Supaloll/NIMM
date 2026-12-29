@@ -7,7 +7,7 @@ if "%NIMM_DIR:~-1%"=="\" set "NIMM_DIR=%NIMM_DIR:~0,-1%"
 
 :: Libere le port 8080 si un ancien processus tourne encore
 :: Seul l'ancien NIMM de CE dossier est arrete (numero note dans data\nimm.pid).
-powershell -NoProfile -Command "$c = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $c) { exit 0 }; $mien = Get-Content 'data\nimm.pid' -ErrorAction SilentlyContinue; if ($mien -and [int]$mien -eq $c.OwningProcess) { Stop-Process -Id $c.OwningProcess -Force; Start-Sleep -Seconds 1; exit 0 }; exit 1"
+powershell -NoProfile -Command "$c = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $c) { exit 0 }; $mien = Get-Content 'data\nimm.pid' -ErrorAction SilentlyContinue; $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $c.OwningProcess); $f = Get-Item 'data\nimm.pid' -ErrorAction SilentlyContinue; if ($mien -and [int]$mien -eq $c.OwningProcess -and $p.CommandLine -like '*uvicorn*main:app*' -and $p.CreationDate -le $f.LastWriteTime) { Stop-Process -Id $c.OwningProcess -Force; Start-Sleep -Seconds 1; exit 0 }; exit 1"
 if errorlevel 1 (
     echo [NIMM] Le port 8080 est occupe par un autre programme, ou par un ancien NIMM.
     echo [NIMM] Ferme-le, ou redemarre l'ordinateur, puis relance NIMM.

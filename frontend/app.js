@@ -431,21 +431,32 @@ let _deviceUser     = '';   // profil auquel CET appareil est lie (appareil de c
 
 // ── Intercepteur fetch — injecte X-User-ID (+ jetons) sur tous les appels /api ──
 const _nimmOrigFetch = window.fetch.bind(window);
-// Les liens et images de fichiers ne portent pas d'en-têtes : le serveur lit
-// dans ce témoin quel profil les demande.
-function _poserTemoinTelechargement() {
-    const v = encodeURIComponent(JSON.stringify({
-        user: _currentUserId || '', unlock: _unlockTokens[_currentUserId] || '',
-        device: _deviceToken || '' }));
-    for (const chemin of ['/api/coanimm/files', '/api/vibe/files']) {
-        document.cookie = `nimm_dl=${v}; path=${chemin}; SameSite=Strict`;
-    }
+// Les liens et images de fichiers ne portent pas d'en-têtes : le serveur remet
+// un ticket signé et limité dans le temps, gardé dans un témoin HttpOnly.
+let _ticketPour = '', _ticketQuand = 0;
+function _demanderTicket(force) {
+    if (!_currentUserId) return;
+    const pour = _currentUserId + '|' + (_unlockTokens[_currentUserId] || _deviceToken || '');
+    if (!force && pour === _ticketPour && Date.now() - _ticketQuand < 600000) return;
+    _ticketPour = pour;
+    _ticketQuand = Date.now();
+    const h = { 'X-User-ID': _currentUserId };
+    if (_unlockTokens[_currentUserId]) h['X-Unlock-Token'] = _unlockTokens[_currentUserId];
+    if (_deviceToken) h['X-Device-Token'] = _deviceToken;
+    _nimmOrigFetch('/api/fichiers/ticket', { method: 'POST', headers: h })
+        .then(r => { if (!r.ok) _ticketQuand = 0; })
+        .catch(() => { _ticketQuand = 0; });
+}
+setInterval(() => _demanderTicket(true), 600000);
+// Ancien témoin, qui transportait les jetons : effacé.
+for (const chemin of ['/api/coanimm/files', '/api/vibe/files']) {
+    document.cookie = `nimm_dl=; path=${chemin}; max-age=0; SameSite=Strict`;
 }
 window.fetch = (url, opts = {}) => {
     if (typeof url === 'string' && url.startsWith('/api') && (_currentUserId || _deviceToken)) {
         const _h = { ...(opts.headers || {}) };
         if (_currentUserId) _h['X-User-ID'] = _currentUserId;
-        _poserTemoinTelechargement();
+        _demanderTicket(false);
         if (_unlockTokens[_currentUserId]) _h['X-Unlock-Token'] = _unlockTokens[_currentUserId];
         if (_deviceToken) _h['X-Device-Token'] = _deviceToken;
         opts = { ...opts, headers: _h };

@@ -27,10 +27,17 @@ def _attente(ids):
             for i in ids]
 
 
+def _comme_le_vrai(resultat, options):
+    """La vraie extraction marque elle-même les messages quand elle réussit."""
+    if resultat >= 0 and options.get('ids_a_marquer'):
+        db.mark_messages_processed(options['ids_a_marquer'])
+    return resultat
+
+
 def _patches(extraction, marques):
     """Patches communs : base, settings, bruit de fond du worker."""
     async def _fake_extract(messages, settings, **options):
-        return extraction
+        return _comme_le_vrai(extraction, options)
 
     def _fake_mark(ids):
         marques.extend(ids)
@@ -129,9 +136,9 @@ def test_reessais_espaces():
 
 
 def _faux_partiel(appels):
-    async def _extract(messages, settings, accepter_partiel=False, **_):
+    async def _extract(messages, settings, accepter_partiel=False, **options):
         appels.append(accepter_partiel)
-        return 1 if accepter_partiel else hub.LOT_PARTIEL
+        return _comme_le_vrai(1 if accepter_partiel else hub.LOT_PARTIEL, options)
     return _extract
 
 

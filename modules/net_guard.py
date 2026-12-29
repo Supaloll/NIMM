@@ -89,7 +89,25 @@ def telecharger_image(url: str, maximum: int = 25 * 1024 * 1024) -> bytes:
             if total > maximum:
                 raise ValueError("Image trop volumineuse.")
             morceaux.append(morceau)
-    return b''.join(morceaux)
+    return verifier_image(b''.join(morceaux))
+
+
+def verifier_image(octets: bytes, pixels_max: int = 40_000_000) -> bytes:
+    """Le contenu fait foi, pas l'en-tête annoncé. SVG refusé."""
+    from io import BytesIO
+    from PIL import Image
+    try:
+        with Image.open(BytesIO(octets)) as image:
+            if image.format not in ('PNG', 'JPEG', 'WEBP', 'GIF'):
+                raise ValueError(f"Format d'image non accepté : {image.format}.")
+            if image.width * image.height > pixels_max:
+                raise ValueError("Image trop grande (nombre de pixels).")
+            image.verify()
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("La réponse n'est pas une image lisible.")
+    return octets
 
 
 def is_public_url(url: str) -> bool:

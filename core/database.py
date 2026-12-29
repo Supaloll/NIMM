@@ -5,6 +5,8 @@
 
 import sqlite3
 import os
+import tempfile
+import functools
 import json
 import uuid
 import threading
@@ -136,6 +138,20 @@ def get_conn(user_id: str = None):
 
 _USERS_FILE = os.path.join(DATA_DIR, 'users.json')
 
+# Un seul écrivain à la fois sur toute la séquence lecture, modification,
+# écriture : sinon deux requêtes se perdent mutuellement leurs changements.
+verrou_profils_fichier = threading.RLock()
+
+
+def _sous_verrou_profils(fonction):
+    @functools.wraps(fonction)
+    def enveloppe(*args, **kwargs):
+        with verrou_profils_fichier:
+            return fonction(*args, **kwargs)
+    return enveloppe
+
+
+@_sous_verrou_profils
 def _load_users() -> list:
     if not os.path.exists(_USERS_FILE):
         return []
@@ -145,13 +161,25 @@ def _load_users() -> list:
     except Exception:
         return []
 
+@_sous_verrou_profils
 def _save_users(users: list):
     os.makedirs(DATA_DIR, exist_ok=True)
-    # Écriture puis remplacement : une coupure ne vide pas la liste des profils.
-    provisoire = _USERS_FILE + '.partiel'
-    with open(provisoire, 'w', encoding='utf-8') as f:
-        json.dump(users, f, ensure_ascii=False, indent=2)
-    os.replace(provisoire, _USERS_FILE)
+    # Fichier provisoire propre à l'appel, puis remplacement.
+    descripteur, provisoire = tempfile.mkstemp(dir=DATA_DIR, prefix='users.', suffix='.partiel')
+    try:
+        with os.fdopen(descripteur, 'w', encoding='utf-8') as f:
+            json.dump(users, f, ensure_ascii=False, indent=2)
+        for essai in range(10):
+            try:
+                os.replace(provisoire, _USERS_FILE)
+                return
+            except PermissionError:
+                if essai == 9:      # Windows : antivirus ou lecteur encore ouvert
+                    raise
+                time.sleep(0.05 * (essai + 1))
+    finally:
+        if os.path.exists(provisoire):
+            os.remove(provisoire)
 
 def get_all_users() -> list:
     """Retourne la liste de tous les profils."""
@@ -168,6 +196,7 @@ def appliquer_choix_installation() -> None:
     except (OSError, ValueError):
         pass
 
+@_sous_verrou_profils
 def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = False) -> dict:
     """Crée un nouveau profil et initialise sa DB.
     N'appelle PAS set_setting('user_name', ...) — c'est l'onboarding qui le fait,
@@ -191,6 +220,7 @@ def create_user(user_id: str, name: str, emoji: str = '👤', admin: bool = Fals
     print(f'[DB] Profil créé : {user_id} ({name})')
     return user
 
+@_sous_verrou_profils
 def delete_user(user_id: str):
     """Supprime un profil (fichier users.json uniquement — DB conservée)."""
     all_users = _load_users()
@@ -201,6 +231,7 @@ def delete_user(user_id: str):
     _save_users(users)
     print(f'[DB] Profil supprimé : {user_id}')
 
+@_sous_verrou_profils
 def update_user(user_id: str, name: str = None, emoji: str = None, admin: bool = None) -> dict:
     """Met à jour le nom, l'emoji ou le flag admin d'un profil."""
     users = _load_users()
@@ -316,7 +347,9 @@ def _unlock_secret() -> bytes:
                 return data
     except Exception:
         pass
-    sec = _secrets.token_bytes(32)
+    # En hexadécimal : la relecture fait strip(), qui amputait un secret binaire
+    # commençant ou finissant par un blanc, et invalidait les jetons émis.
+    sec = _secrets.token_hex(32).encode('ascii')
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
         with open(_UNLOCK_SECRET_FILE, 'wb') as f:
@@ -335,6 +368,7 @@ def _hash_pin(pin: str, salt: bytes) -> str:
     return _b64.b64encode(dk).decode('ascii')
 
 
+@_sous_verrou_profils
 def set_user_pin(user_id: str, pin: str) -> None:
     """Définit (pin non vide) ou retire (pin vide) le PIN d'un profil.
     Stocké haché (PBKDF2 + sel) dans users.json — jamais en clair."""
@@ -643,6 +677,7 @@ def revoquer_appareils(user_id: str = None) -> int:
     return n
 
 
+@_sous_verrou_profils
 def set_user_ts_login(user_id: str, ts_login: str) -> None:
     """Lie (ou délie si vide) un profil à une identité Tailscale (Tailscale-User-Login)."""
     users = _load_users()

@@ -45,6 +45,7 @@ _CONFIRM_IMPORTS = {
     'ftplib':     "peut se connecter à un serveur FTP",
     'paramiko':   "peut se connecter en SSH",
     'telnetlib':  "peut ouvrir une connexion réseau",
+    'sqlite3':    "utilise une base SQLite (qui peut ouvrir d'autres fichiers de la machine)",
     'requests':   "peut accéder à Internet",
     'urllib':     "peut accéder à Internet",
     'http':       "peut accéder à Internet",
@@ -54,7 +55,7 @@ _NOMS_INTERDITS = {'__import__', '__builtins__', 'eval', 'exec', 'compile', 'glo
                    'vars', 'breakpoint'}
 _ATTRIBUTS_INTERDITS = {'__import__', '__builtins__', '__globals__', '__closure__', '__code__',
                         '__subclasses__', '__loader__', '__spec__', '__dict__', 'f_globals',
-                        'f_locals', 'f_back', 'set_authorizer'}
+                        'f_locals', 'f_back', 'set_authorizer', 'importlib'}
 _MODULES_INTERDITS = {'importlib', 'builtins', 'gc', 'inspect', 'runpy', '_io_', '_sqlite3'}
 
 # Appels shell bloqués d'office (obj, attribut)
@@ -155,7 +156,7 @@ CAPABILITY_LABELS = {
 # imports -> capacité normalisée (réseau NIMM via helpers = 'recherche', distinct du réseau brut)
 _CAP_IMPORTS = {
     'ctypes': 'systeme', 'winreg': 'systeme', 'win32api': 'systeme', 'win32security': 'systeme',
-    'subprocess': 'programme',
+    'subprocess': 'programme', 'sqlite3': 'programme',
     'socket': 'reseau', 'requests': 'reseau', 'urllib': 'reseau', 'http': 'reseau',
     'ftplib': 'reseau', 'paramiko': 'reseau', 'telnetlib': 'reseau',
     'smtplib': 'email',
@@ -395,15 +396,23 @@ def _poser(bases, donnees, reseau, programmes):
             return unquote(chemin), 'mode=ro' in options or 'mode=memory' in options
         return nom, False
 
-    def pas_d_attache(action, fichier, *reste):
-        # ATTACH et VACUUM INTO ouvrent un second fichier
-        if action == 24 and fichier not in ('', ':memory:'):
-            if fichier is None:
-                return 1        # nom passé en paramètre : invérifiable
-            chemin, lecture = base_sqlite(fichier)
-            if secret(chemin) or not (lecture or autorise(chemin)):
-                return 1
-        return 0
+    bibliotheques = (casse(dossier(os.__file__)) + sep,) + tuple(
+        casse(p) + sep for p in sys.path
+        if p.rstrip('/\\').endswith(('site-packages', 'dist-packages')))
+
+    def demande_par_le_script():
+        """Faux seulement pendant le chargement d'une bibliothèque : un import
+        se trouve alors dans la pile avant tout code du script."""
+        f = sys._getframe(2)
+        while f is not None:
+            source = f.f_code.co_filename
+            if source.startswith('<frozen importlib'):
+                return False
+            nom = casse(source)
+            if not (nom.startswith(bibliotheques) or source.startswith('<frozen ')):
+                return True
+            f = f.f_back
+        return True
 
     def controle(event, args):
         if event == 'open':
@@ -426,15 +435,23 @@ def _poser(bases, donnees, reseau, programmes):
             chemin, lecture = base_sqlite(args[0])
             if chemin not in ('', ':memory:'):
                 interdit_secret(chemin)
-                if not (lecture or autorise(chemin)):
-                    refuser("une base hors des dossiers autorises (pour la lire : "
-                            "'file:...?mode=ro', uri=True)", chemin)
+            # Une connexion SQLite, même en mémoire, peut rattacher n'importe
+            # quel fichier : sans accord, aucune.
+            if not programmes:
+                refuser("l'usage de SQLite sans accord (le script doit commencer par : "
+                        "import sqlite3)", args[0])
+            if chemin not in ('', ':memory:') and not (lecture or autorise(chemin)):
+                refuser("une base hors des dossiers autorises (pour la lire : "
+                        "'file:...?mode=ro', uri=True)", chemin)
         elif event in lancements:
             if not programmes:
                 refuser("le lancement d'un programme (le script doit commencer par : "
                         "import subprocess)", event)
-        elif event == 'ctypes.dlsym':
-            if not programmes and len(args) > 1 and args[1] in natifs:
+        elif event.startswith(('ctypes.', 'winreg.', 'gc.get_')):
+            if demande_par_le_script():
+                refuser("l'acces aux fonctions systeme de bas niveau", event)
+            if (event == 'ctypes.dlsym' and not programmes and len(args) > 1
+                    and args[1] in natifs):
                 refuser("le lancement d'un programme", args[1])
         elif event in ('socket.connect', 'socket.sendto', 'socket.sendmsg'):
             adresse = args[1] if len(args) > 1 else None
@@ -444,18 +461,6 @@ def _poser(bases, donnees, reseau, programmes):
 
     sys.dont_write_bytecode = True
     sys.addaudithook(controle)
-    try:
-        import sqlite3, _sqlite3
-        ouvrir = _sqlite3.connect
-
-        def connect(*a, **k):
-            connexion = ouvrir(*a, **k)
-            connexion.set_authorizer(pas_d_attache)
-            return connexion
-
-        sqlite3.connect = sqlite3.dbapi2.connect = _sqlite3.connect = connect
-    except ImportError:
-        pass
 '''
 
 _GUARD_TEMPLATE = '''\

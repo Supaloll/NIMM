@@ -289,6 +289,25 @@ def _sanitize_dirname(name: str) -> str:
     return name[:60] or 'sans_titre'
 
 
+def _proprietaire_atelier(profils: list) -> str:
+    """Le profil qui garde le dossier historique. Choisi une fois (premier
+    administrateur) puis noté : réordonner ou promouvoir des profils ne change
+    plus rien, et aucun fichier n'est déplacé."""
+    fichier = os.path.join(db.DATA_DIR, 'coanimm_proprietaire.txt')
+    try:
+        with open(fichier, encoding='utf-8') as f:
+            note = f.read().strip()
+    except OSError:
+        note = ''
+    if any(u['id'] == note for u in profils):
+        return note
+    choisi = next((u['id'] for u in profils if u.get('admin')), profils[0]['id'])
+    os.makedirs(db.DATA_DIR, exist_ok=True)
+    with open(fichier, 'w', encoding='utf-8') as f:
+        f.write(choisi)
+    return choisi
+
+
 def _workspace_dir(thread_id: str = None) -> str:
     """Atelier de CoaNIMM : un par PROFIL, indépendant du fil. Le propriétaire
     garde le dossier historique ; les autres profils ont leur sous-dossier.
@@ -298,9 +317,7 @@ def _workspace_dir(thread_id: str = None) -> str:
     profils = db.get_all_users()
     if len(profils) > 1:
         uid = db.get_current_user() or db.profil_du_fil(thread_id)
-        # Un seul propriétaire, même si plusieurs profils sont administrateurs.
-        proprietaire = next((u['id'] for u in profils if u.get('admin')), profils[0]['id'])
-        if uid and uid != proprietaire:
+        if uid and uid != _proprietaire_atelier(profils):
             base = os.path.join(base, 'profils', re.sub(r'[^\w-]', '_', uid))
     os.makedirs(base, exist_ok=True)
     return base
