@@ -2798,7 +2798,7 @@ async def _generate_mistral_image(prompt: str, api_keys: dict) -> dict:
             'https://api.mistral.ai/v1/beta/agents',
             headers={'Authorization': f'Bearer {_key}', 'Content-Type': 'application/json'},
             json={
-                'model': 'mistral-medium-latest',
+                'model': 'mistral-large-latest',
                 'name': 'nimm-image-agent',
                 'description': 'Agent NIMM pour la generation d image',
                 'tools': [{'type': 'image_generation'}],

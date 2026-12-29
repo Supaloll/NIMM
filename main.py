@@ -1736,7 +1736,7 @@ async def coanimm_mistral_code_interpreter(req: CoanimmGenerateRequest):
         "Renvoie toujours le code que tu executes, le resultat et toute visualisation produite."
     )
     _payload = {
-        "model": "mistral-medium-latest",
+        "model": "mistral-large-latest",
         "messages": [
             {"role": "system", "content": _system},
             {"role": "user",   "content": req.task or req.prompt or ''}
@@ -1791,7 +1791,7 @@ async def coanimm_mistral_code_interpreter(req: CoanimmGenerateRequest):
         "code":   '\n\n'.join(_code_blocks),
         "output": '\n'.join(str(o) for o in _outputs),
         "files":  _files,
-        "model":  "mistral-medium-latest",
+        "model":  "mistral-large-latest",
         "provider": "mistral_cloud"
     }
 
@@ -3454,7 +3454,6 @@ _COANIMM_TOOLS = [
     {"tool": "expurgate_doc", "label": "Expurger un document entier", "category": "Documents"},
     {"tool": "ocr_document", "label": "OCR Mistral (PDF/image → texte structuré)", "category": "Documents"},
     {"tool": "mistral_speak", "label": "Synthèse vocale Mistral (voix preset ou clonage)", "category": "Audio & voix"},
-    {"tool": "codestral_fim", "label": "Compléter du code (Codestral FIM)", "category": "Code"},
     {"tool": "image", "label": "Génération d'image", "category": "Images"},
     {"tool": "coloring", "label": "Coloriage (enfants)", "category": "Images"},
     {"tool": "describe_image", "label": "Décrire une image", "category": "Images"},
@@ -4212,23 +4211,6 @@ async def coanimm_expurgate_document(req: CoanimmExpurgateDocReq):
     result = await op_expurgate_doc(
         req.path, req.consigne, req.fmt, req.allow_cloud, req.thread_id
     )
-    return {"result": result}
-
-class CoanimmCodestralFimReq(BaseModel):
-    prefix: str = ""
-    suffix: str = ""
-    stop: list = []
-    temperature: float = 0.0
-    thread_id: Optional[str] = None
-
-@app.post("/api/coanimm/codestral_fim")
-async def coanimm_codestral_fim(req: CoanimmCodestralFimReq):
-    """Complétion de code FIM via Codestral (fill-in-the-middle)."""
-    import core.database as _db
-    if "codestral_fim" in _db.list_coanimm_disabled_tools():
-        return {"result": "[Outil Codestral FIM désactivé dans les réglages CoaNIMM]"}
-    from modules.coanimm_ops import op_codestral_fim
-    result = await op_codestral_fim(req.prefix, req.suffix, req.stop or [], req.temperature, req.thread_id)
     return {"result": result}
 
 class CoanimmReadTableReq(BaseModel):
@@ -5878,7 +5860,7 @@ class MistralAgentReq(BaseModel):
     description: str = ''
     instructions: str = ''
     tools: list = []
-    model: str = 'mistral-medium-latest'
+    model: str = 'mistral-large-latest'
 
 
 @app.post('/api/mistral-agents/create')
@@ -5915,7 +5897,7 @@ async def mistral_agents_list():
                 upsert_mistral_agent(
                     agent_id=ag.get('id',''), name=ag.get('name',''),
                     description=ag.get('description',''), instructions=ag.get('instructions',''),
-                    tools=tools, model=ag.get('model','mistral-medium-latest')
+                    tools=tools, model=ag.get('model','mistral-large-latest')
                 )
     except Exception:
         pass
@@ -5932,7 +5914,7 @@ async def mistral_agent_get(agent_id: str):
         upsert_mistral_agent(agent_id=agent_id, name=data.get('name',''),
                               description=data.get('description',''),
                               instructions=data.get('instructions',''),
-                              tools=tools, model=data.get('model','mistral-medium-latest'))
+                              tools=tools, model=data.get('model','mistral-large-latest'))
     except Exception:
         pass
     agent = get_mistral_agent(agent_id)
@@ -5958,7 +5940,7 @@ async def mistral_agent_update(agent_id: str, req: MistralAgentUpdateReq):
         'name': req.name or existing.get('name',''),
         'description': req.description if req.description else existing.get('description',''),
         'instructions': req.instructions if req.instructions else existing.get('instructions',''),
-        'model': req.model or existing.get('model','mistral-medium-latest'),
+        'model': req.model or existing.get('model','mistral-large-latest'),
         'tools': req.tools if req.tools else existing.get('tools',[]),
     }.items() if v}
     _mistral_request('PATCH', f'beta/agents/{agent_id}', body)

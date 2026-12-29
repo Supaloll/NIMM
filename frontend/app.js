@@ -401,6 +401,7 @@ const _nimmOrigFetch = window.fetch.bind(window);
 // Les liens et images de fichiers ne portent pas d'en-têtes : le serveur remet
 // un ticket signé et limité dans le temps, gardé dans un témoin HttpOnly.
 let _ticketPour = '', _ticketQuand = 0;
+let _ticketRefuse = false;   // le dernier ticket demandé a été refusé
 // `force` : demande un ticket neuf et passe par window.fetch, qui redemande le
 // code PIN si la preuve n'est plus valable. Rend la promesse de la réponse.
 function _demanderTicket(force) {
@@ -414,7 +415,7 @@ function _demanderTicket(force) {
     if (_deviceToken) h['X-Device-Token'] = _deviceToken;
     const envoyer = force ? window.fetch : _nimmOrigFetch;
     return envoyer('/api/fichiers/ticket', { method: 'POST', headers: h })
-        .then(r => { if (!r.ok) _ticketQuand = 0; return r.ok; })
+        .then(r => { if (!r.ok) _ticketQuand = 0; _ticketRefuse = !r.ok; return r.ok; })
         .catch(() => { _ticketQuand = 0; return false; });
 }
 // Image produite refusée (ticket périmé ou révoqué) : un ticket neuf, un seul essai.
@@ -425,6 +426,23 @@ document.addEventListener('error', (e) => {
     _demanderTicket(true).then(ok => { if (ok) img.src = img.getAttribute('src'); });
 }, true);
 setInterval(() => { _ticketQuand = 0; _demanderTicket(false); }, 600000);
+// Application installée sur iPhone : le téléchargement part dans le geste, le
+// ticket doit donc être prêt avant. On le renouvelle au retour dans NIMM et
+// quand le lecteur d'écran se pose sur un fichier, sans jamais demander le code.
+let _ticketPrepare = 0;
+function _preparerTicket() {
+    if (!window.navigator.standalone || Date.now() - _ticketPrepare < 5000) return;
+    _ticketPrepare = Date.now();
+    _ticketQuand = 0;
+    _demanderTicket(false);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) _preparerTicket(); });
+for (const geste of ['focusin', 'pointerdown']) {
+    document.addEventListener(geste, (e) => {
+        const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && _estFichierProduit(a.getAttribute('href') || '')) _preparerTicket();
+    }, true);
+}
 // Ancien témoin, qui transportait les jetons : effacé.
 for (const chemin of ['/api/coanimm/files', '/api/vibe/files']) {
     document.cookie = `nimm_dl=; path=${chemin}; max-age=0; SameSite=Strict`;
@@ -1429,9 +1447,8 @@ const isAdmin = me.admin;
                 <div style="display:flex;gap:8px;align-items:center">
                     <label for="mag-model" style="font-size:0.82rem;white-space:nowrap;min-width:90px">Modèle :</label>
                     <select id="mag-model" style="flex:1;padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-secondary);font-size:0.82rem">
-                        <option value="mistral-medium-latest">Mistral Medium (recommandé)</option>
                         <option value="mistral-small-latest">Mistral Small (rapide)</option>
-                        <option value="mistral-large-latest">Mistral Large (puissant)</option>
+                        <option value="mistral-large-latest">Mistral Large (recommandé)</option>
                     </select>
                 </div>
                 <div style="font-size:0.82rem;font-weight:600;margin-top:4px">Outils :</div>
@@ -6183,7 +6200,6 @@ const MODELS_BY_PROVIDER = {
     ],
     mistral: [
         { value: 'mistral-small-latest',        label: '💰 Mistral Small — léger, économique' },
-        { value: 'mistral-medium-latest',       label: '💰💰 Mistral Medium — équilibré' },
         { value: 'mistral-large-latest',        label: '💰💰💰 Mistral Large — le plus puissant' },
         { value: 'ministral-14b-latest',        label: '🖼️💰 Ministral 14B — vision' },
     ],
@@ -7187,9 +7203,17 @@ document.addEventListener('click', function (e) {
     e.preventDefault();
     const nom = a.getAttribute('download') || '';
     // iPhone en application installée : le téléchargement doit partir dans le
-    // geste. Le ticket est redemandé en parallèle ; après une révocation, un
-    // second appui suffit.
+    // geste, avec le ticket préparé. S'il a été refusé (code PIN changé, par
+    // exemple), on rouvre d'abord la session au lieu d'afficher une page d'erreur.
     if (window.navigator.standalone) {
+        if (_ticketRefuse) {
+            _demanderTicket(true).then(ok => {
+                if (typeof _notify === 'function') _notify(ok
+                    ? 'Session rouverte : appuie de nouveau pour télécharger.'
+                    : 'Téléchargement impossible : ouvre ta session NIMM.', ok ? 'info' : 'error');
+            });
+            return;
+        }
         _demanderTicket(true);
         _telechargerFichierProduit(href, nom);
         return;
@@ -7549,7 +7573,7 @@ async function _magCreate() {
     if (!name) { _notify('Nom de l\'agent requis.', 'warn'); return; }
     const description = document.getElementById('mag-desc')?.value || '';
     const instructions = document.getElementById('mag-instructions')?.value || '';
-    const model = document.getElementById('mag-model')?.value || 'mistral-medium-latest';
+    const model = document.getElementById('mag-model')?.value || 'mistral-large-latest';
     const tools = [...document.querySelectorAll('.mag-tool-chk:checked')].map(c => ({type: c.value}));
     const status = document.getElementById('mag-status');
     if (status) status.textContent = '⏳ Création en cours…';
@@ -14367,7 +14391,6 @@ init();
     var _BATCH_MODELS = {
         mistral: [
             ['mistral-small-latest', 'Mistral Small (rapide, économique)'],
-            ['mistral-medium-latest', 'Mistral Medium'],
             ['mistral-large-latest', 'Mistral Large'],
         ],
         anthropic: [],

@@ -83,7 +83,7 @@ CoaNIMM dispose d'une boîte à outils que ses scripts peuvent appeler. Chaque o
 - **Recherche & web** — recherche web (Brave), recherche GitHub, lecture d'une page web, **Wikipedia / Wikidata** (encyclopédie + données structurées), **annuaire Sirene INSEE** (entreprises françaises), **data.gouv.fr** (données ouvertes), **météo** (Open-Meteo, sans clé).
 - **Documents** — interroger ta base de connaissances, extraire le texte d'un fichier (PDF, Word, ODT, EPUB, HTML, image), **OCR Mistral** (PDF scannés ou mixtes → texte structuré), lire un tableau CSV/TSV, **créer un document accessible** (Word, PDF, EPUB, PowerPoint, HTML — titres, langue, descriptions d'images), **expurger un document entier** (pipeline extract → LLM → document nettoyé), fusionner des PDF, découper / extraire des pages, créer un PDF à partir d'images.
 - **Texte & langue** — sous-tâche IA (résumer, classer…), traduire, **adapter pour enfants** (retire les passages sensibles), **expurger un document complet**, **simplifier en FALC** (Facile À Lire et à Comprendre), **anonymiser** (masque les données personnelles).
-- **Code** — **Codestral FIM** (complétion de code fill-in-the-middle via Codestral de Mistral).
+- **Code** — génération et correction de code par les modèles généraux.
 - **Images** — générer une image (Stability AI ou Mistral), créer un coloriage, **décrire une image** (texte alternatif accessible, via Pixtral ou autre modèle vision), redimensionner / convertir, **générer un QR code** (texte, URL, vCard, Wi-Fi…).
 - **Audio & voix** — transcrire un audio (Whisper, local), **donner la voix** à un texte (Edge TTS, Gemini TTS, Voxtral TTS, Mistral Audio Speech avec clonage zero-shot), **liste des voix disponibles**, **résumé audio** façon podcast à 2 voix (style NotebookLM, via Gemini TTS), **livre audio DAISY 2.02** (format accessible standard Victor Reader / AMIS / EasyReader, avec audio MP3 synchronisé), **synthèse vocale Mistral** (voix preset ou clonage à partir d'un audio de référence).
 - **Agents Mistral** — invoquer un agent Mistral personnalisé ou lister les agents disponibles.
@@ -230,7 +230,7 @@ Elle est **chiffrée au repos** sur ta machine (jamais stockée en clair). C'est
 | DeepSeek | ☁️ Cloud | ✅ | Recommandé — rapport qualité/prix excellent |
 | Anthropic (Claude) | ☁️ Cloud | ✅ | Meilleure qualité conversationnelle |
 | OpenAI (GPT) | ☁️ Cloud | ✅ | Alternative solide |
-| Mistral | ☁️ Cloud | ✅ | Option européenne — Magistral (raisonnement), Codestral (code), Pixtral (vision), Voxtral (audio), OCR, TTS, Batch |
+| Mistral | ☁️ Cloud | ✅ | Option européenne — raisonnement, code, vision, Voxtral (audio), OCR, TTS, Batch |
 | OpenRouter | ☁️ Cloud | ✅ | Accès à des dizaines de modèles |
 | Groq | ☁️ Cloud | — | Réponse quasi instantanée sur modèles ouverts (Llama, Qwen). Le délai avant le premier mot compte double quand la réponse est écoutée : à réserver aux tâches de fond via le routage par tâche |
 | Cerebras | ☁️ Cloud | — | Le plus rapide du marché, mêmes modèles ouverts. Un million de jetons par jour offerts |

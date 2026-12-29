@@ -140,7 +140,7 @@ def _titre(texte):
 _PROVIDER_DEFAULT_MODEL = {
     'anthropic': 'claude-haiku-4-5-20251001',
     'deepseek':  'deepseek-flash',
-    'mistral':   'mistral-medium-latest',
+    'mistral':   'mistral-large-latest',
     'gemini':    'gemini-1.5-flash',
     'ollama':    'llama3.1:8b',
 }
