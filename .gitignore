@@ -259,6 +259,7 @@ data/souvenirs_masques/
 
 # Vidéos générées par Veo : très gros fichiers, hors dépôt
 data/videos/
+data/catalogue_modeles.json
 
 # Modèles lourds — Kokoro TTS
 kokoro-v1.0.onnx

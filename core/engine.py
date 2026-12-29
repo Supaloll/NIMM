@@ -519,9 +519,10 @@ def _resolve_model(provider, model):
     modèle par défaut du fournisseur courant. Les modèles inconnus (tags Ollama,
     modèles OpenRouter en vendor/x) sont laissés intacts."""
     provider = (provider or '').lower()
-    model = actuel(model, provider)
     if not model:
-        return _PROVIDER_DEFAULT_MODEL.get(provider)
+        defaut = _PROVIDER_DEFAULT_MODEL.get(provider)
+        return actuel(defaut, provider) if defaut else defaut
+    model = actuel(model, provider)
     if provider == 'openrouter':
         return model
     ml = model.lower()

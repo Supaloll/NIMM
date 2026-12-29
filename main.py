@@ -2188,6 +2188,7 @@ async def echeances_modeles(forcer: bool = False):
     import core.database as _db
     from core import engine
     from core.echeances import controler, RELEVE_LE
+    from core import catalogue
     if _db.get_db_path(None) is None:     # aucun profil choisi : rien à contrôler
         return {'nouveau': False, 'alertes': []}
     aujourdhui = datetime.now().date().isoformat()
@@ -2199,14 +2200,16 @@ async def echeances_modeles(forcer: bool = False):
         return {'nouveau': False, 'alertes': ancien.get('alertes', [])}
     cles = _db.get_api_keys_effectives()
     utilises = _modeles_utilises(_db)
-    fournisseurs = sorted({f for f, _, _ in utilises if (cles.get(f) or '').strip()})
+    fournisseurs = sorted(f for f in set(engine._PROVIDER_DEFAULT_MODEL) | {f for f, _, _ in utilises} | set(cles)
+                          if (cles.get(f) or '').strip() and engine._models_endpoint(f, 'x'))
     listes = await asyncio.gather(
         *(engine.list_models(f, cles, force=True) for f in fournisseurs),
         return_exceptions=True)
     catalogues = {f: {m['id'] for m in liste} for f, liste in zip(fournisseurs, listes)
                   if isinstance(liste, list) and liste}
     # Sans clé, rien n'est appelé : pas d'alerte pour ce fournisseur.
-    alertes = controler([u for u in utilises if u[0] in fournisseurs], catalogues)
+    nouveautes = catalogue.relever(catalogues, engine._PROVIDER_DEFAULT_MODEL)
+    alertes = controler([u for u in utilises if u[0] in fournisseurs], catalogues) + nouveautes
     for texte in alertes:
         _db.add_diagnostic('modèles', texte)
     _db.set_setting('nimm_echeances', json.dumps(
@@ -2509,16 +2512,28 @@ async def coanimm_read_pdf_visual(req: CoanimmPdfVisualReq):
                                                   api_keys=settings.get("api_keys", {}))}
 
 @app.get("/api/models/{provider}")
-async def models_list(provider: str, force: bool = False):
+async def models_list(provider: str, force: bool = False, conseilles: str = ""):
     """Modèles réellement disponibles chez le fournisseur (interrogation + cache 1 h).
     Renvoie une liste vide si indisponible : l'interface garde alors sa liste de repli."""
     from core.engine import list_models
     from core.hub import load_settings
+    from core import catalogue
+    from core.echeances import actuel
     try:
         keys = load_settings(None).get('api_keys', {})
     except Exception:
         keys = {}
-    return {"provider": provider, "models": await list_models(provider, keys, force=force)}
+    tous = await list_models(provider, keys, force=force)
+    ids = {m['id'] for m in tous}
+    modeles = [m for m in catalogue.pour_menu(tous) if actuel(m['id'], provider) == m['id']]
+    # Pour chaque modèle conseillé par l'interface : sa version la plus récente.
+    successeurs = {}
+    for m in [x for x in conseilles.split(',') if x]:
+        nouveau = catalogue.successeur(m, ids) or actuel(m, provider)
+        if nouveau != m and nouveau in ids:
+            successeurs[m] = nouveau
+    return {"provider": provider, "models": modeles, "successeurs": successeurs,
+            "nouveaux": sorted(catalogue.nouveaux(provider))}
 
 class TokenCountReq(BaseModel):
     text: str = ""

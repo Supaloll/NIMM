@@ -6284,30 +6284,56 @@ async function _populateModelSelect(provider, savedModel, selId = 'model-select'
         return;
     }
 
-    const models = MODELS_BY_PROVIDER[provider] || [];
+    let models = MODELS_BY_PROVIDER[provider] || [];
     // Catalogue vivant interrogé chez le fournisseur : les listes codées en dur
     // vieillissent à chaque sortie de modèle. On FUSIONNE au lieu de remplacer —
     // les modèles conseillés (libellés parlants) d'abord, le reste regroupé à part,
     // pour ne pas noyer le sélecteur au lecteur d'écran (OpenRouter en expose des centaines).
-    let live = [];
+    let live = [], successeurs = {}, recents = new Set();
     try {
-        const rl = await fetch(`/api/models/${encodeURIComponent(provider)}`);
+        const rl = await fetch(`/api/models/${encodeURIComponent(provider)}?conseilles=${encodeURIComponent(models.map(m => m.value).join(','))}`);
         const dl = await rl.json();
         live = Array.isArray(dl.models) ? dl.models : [];
+        successeurs = dl.successeurs || {};
+        recents = new Set(dl.nouveaux || []);
     } catch (e) { /* repli silencieux sur la liste conseillée */ }
+
+    // Les conseils suivent le catalogue : version la plus récente, disparus retirés.
+    if (live.length) {
+        const parId = new Map(live.map(m => [m.id, m]));
+        const vus = new Set();
+        const ajour = [];
+        for (const m of models) {
+            const v = successeurs[m.value] || m.value;
+            const present = parId.has(v) || live.some(x => x.id.startsWith(v + '-'));
+            if (!present || vus.has(v)) continue;
+            vus.add(v);
+            const prix = (m.label.match(/^[^A-Za-z]+/) || [''])[0];
+            ajour.push(v === m.value ? m
+                : { value: v, label: prix + ((parId.get(v) || {}).label || v) });
+        }
+        models = ajour;
+    }
 
     if (!models.length && !live.length) {
         sel.innerHTML = '<option value="">— modele par defaut —</option>';
         return;
     }
     const connus = new Set(models.map(m => m.value));
-    const autres = live.filter(m => m.id && !connus.has(m.id));
+    let autres = live.filter(m => m.id && !connus.has(m.id));
+    const neufs = autres.filter(m => recents.has(m.id));
+    autres = autres.filter(m => !recents.has(m.id));
     const opt = (v, lbl) => `<option value="${v}"${v === savedModel ? ' selected' : ''}>${lbl}</option>`;
     let html = '';
     if (models.length) {
-        html += autres.length ? '<optgroup label="Modèles conseillés">' : '';
+        html += autres.length || neufs.length ? '<optgroup label="Modèles conseillés">' : '';
         html += models.map(m => opt(m.value, m.label)).join('');
-        html += autres.length ? '</optgroup>' : '';
+        html += autres.length || neufs.length ? '</optgroup>' : '';
+    }
+    if (neufs.length) {
+        html += `<optgroup label="Nouveaux modèles (${neufs.length})">`;
+        html += neufs.map(m => opt(m.id, m.label || m.id)).join('');
+        html += '</optgroup>';
     }
     if (autres.length) {
         html += `<optgroup label="Autres modèles disponibles (${autres.length})">`;
@@ -6315,7 +6341,9 @@ async function _populateModelSelect(provider, savedModel, selId = 'model-select'
         html += '</optgroup>';
     }
     sel.innerHTML = html;
-    const dispo = new Set([...connus, ...autres.map(m => m.id)]);
+    const dispo = new Set([...connus, ...autres.map(m => m.id), ...neufs.map(m => m.id)]);
+    if (savedModel && successeurs[savedModel]) savedModel = successeurs[savedModel];
+    if (savedModel && dispo.has(savedModel)) sel.value = savedModel;
     if (savedModel && !dispo.has(savedModel)) {
         sel.value = models.length ? models[0].value : (autres[0] && autres[0].id) || '';
     }
@@ -17902,12 +17930,24 @@ async function _controlerEcheances() {
         const d = await r.json();
         if (d.nouveau && d.alertes.length) {
             _coanimmAnnounce((d.alertes.length === 1
-                ? 'Un modèle utilisé par NIMM est arrêté ou bientôt arrêté. '
-                : d.alertes.length + ' alertes sur les modèles utilisés par NIMM. ')
+                ? 'Du nouveau sur les modèles. '
+                : d.alertes.length + ' nouvelles sur les modèles. ')
                 + 'Détail dans les réglages, Journal de fonctionnement.');
             _majBadgeDiagnostics();
         }
     } catch (e) { /* le contrôle ne doit jamais gêner */ }
 }
 setTimeout(_controlerEcheances, 15000);
+document.getElementById('modeles-verifier-btn')?.addEventListener('click', async () => {
+    _coanimmAnnounce('Vérification des modèles en cours.');
+    try {
+        const r = await fetch('/api/echeances?forcer=true');
+        if (!r.ok) throw new Error();
+        const d = await r.json();
+        await loadDiagnostics();
+        _coanimmAnnounce(d.alertes.length
+            ? 'Vérification terminée : ' + d.alertes.join(' ')
+            : 'Vérification terminée : rien à signaler.');
+    } catch (e) { _coanimmAnnounce('La vérification des modèles a échoué.'); }
+});
 setInterval(_controlerEcheances, 6 * 3600 * 1000);

@@ -448,6 +448,38 @@ def test_adresses_de_video():
     print('OK  adresse de vidéo : format vérifié avant reconstruction')
 
 
+def test_suivi_du_catalogue():
+    from datetime import date
+    from core import catalogue as c, engine
+    assert c.famille('claude-sonnet-4-6') == c.famille('claude-sonnet-5-6')
+    assert c.famille('llama-3.3-70b') != c.famille('llama-3.1-8b')
+    assert c.famille('gemini-3.6-flash') == c.famille('gemini-3.8-flash')
+    assert c.famille('gemini-3.8-flash') != c.famille('gemini-3.8-flash-lite')
+    ids = {'gpt-6-luna', 'gpt-6.1-luna', 'gpt-6.1-astra'}
+    assert c.successeur('gpt-6-luna', ids) == 'gpt-6.1-luna'
+    assert c.successeur('gpt-6.1-luna', ids) is None
+    assert c.successeur('mistral-large-4', {'mistral-large-2512', 'mistral-large-4'}) is None
+    menu = [m['id'] for m in c.pour_menu([{'id': i} for i in (
+        'mistral-large-latest', 'mistral-embed', 'gpt-6-luna', 'gpt-6-luna-2026-09-22',
+        'gemini-3.8-flash-tts', 'gpt-image-2.6-flare')])]
+    assert menu == ['mistral-large-latest', 'gpt-6-luna'], menu
+
+    j = [date(2027, 1, n) for n in (1, 2, 3, 4)]
+    base = {'x-pro-1', 'x-mini-1', 'x-autre'}
+    assert c.relever({'essai': base}, aujourdhui=j[0]) == []
+    m = c.relever({'essai': {'x-pro-2', 'x-mini-1', 'x-autre'}}, aujourdhui=j[1])
+    assert m == ['essai : nouveaux modèles : x-pro-2.'], m
+    assert c.remplacant('x-pro-1', 'essai') is None, 'une absence ne suffit pas'
+    assert c.nouveaux('essai', j[1]) == {'x-pro-2'}
+    m = c.relever({'essai': {'x-pro-2', 'x-mini-1', 'x-autre'}}, aujourdhui=j[2])
+    assert c.remplacant('x-pro-1', 'essai') == 'x-pro-2' and 'a disparu' in m[0], m
+    assert engine._resolve_model('essai', 'x-pro-1') == 'x-pro-2'
+    assert c.relever({'essai': {'x-pro-2'}}, aujourdhui=j[3]) == [], 'liste tronquée ignorée'
+    c.relever({'essai': base | {'x-pro-2'}}, aujourdhui=j[3])
+    assert c.remplacant('x-pro-1', 'essai') is None, 'revenu : annulé'
+    print('OK  catalogue : nouveaux datés, disparus confirmés puis remplacés')
+
+
 def test_controle_des_echeances():
     import asyncio
     import main
@@ -484,7 +516,7 @@ if __name__ == '__main__':
                   test_contenu_des_images, test_ancien_secret_binaire,
                   test_anciens_fichiers_vibe_apres_suppression,
                   test_message_429_detaille, test_modeles_retires_et_formats,
-                  test_controle_des_echeances,
+                  test_controle_des_echeances, test_suivi_du_catalogue,
                   test_adresses_de_video):
         try:
             essai()

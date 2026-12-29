@@ -56,11 +56,14 @@ def actuel(modele, fournisseur=None, aujourdhui=None):
     """Le modèle à appeler : le remplaçant si `modele` est arrêté ou sur le
     point de l'être. Les réglages enregistrés restent valables ainsi."""
     fiche = RETRAITS.get((modele or '').strip())
-    if not fiche or not fiche[2] or (fournisseur and fiche[0] != fournisseur):
-        return modele
-    if _jours_restants(fiche[1], aujourdhui or date.today()) > DELAI_BASCULE:
-        return modele
-    return fiche[2]
+    if (fiche and fiche[2] and not (fournisseur and fiche[0] != fournisseur)
+            and _jours_restants(fiche[1], aujourdhui or date.today()) <= DELAI_BASCULE):
+        modele = fiche[2]
+    # Disparition constatée dans le catalogue, que la table ne connaît pas.
+    if modele and fournisseur:
+        from core.catalogue import remplacant
+        modele = remplacant(modele, fournisseur) or modele
+    return modele
 
 
 def controler(utilises, catalogues, aujourdhui=None):
@@ -84,6 +87,6 @@ def controler(utilises, catalogues, aujourdhui=None):
                 alertes.append(f'{usage} : {modele} ({fournisseur}) {quand}.{suite}')
                 continue
         servis = catalogues.get(fournisseur)
-        if servis and modele not in servis:
+        if servis and modele not in servis and actuel(modele, fournisseur, aujourdhui) in (modele, None):
             alertes.append(f'{usage} : {modele} ne figure plus dans le catalogue de {fournisseur}.')
     return alertes
