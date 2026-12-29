@@ -45,7 +45,7 @@ _CONFIRM_IMPORTS = {
     'ftplib':     "peut se connecter à un serveur FTP",
     'paramiko':   "peut se connecter en SSH",
     'telnetlib':  "peut ouvrir une connexion réseau",
-    'sqlite3':    "utilise une base SQLite (qui peut ouvrir d'autres fichiers de la machine)",
+    'sqlite3':    "utilise SQLite : avec ton accord, il pourrait atteindre n'importe quelle base de la machine, mémoires des profils comprises",
     'requests':   "peut accéder à Internet",
     'urllib':     "peut accéder à Internet",
     'http':       "peut accéder à Internet",
@@ -146,7 +146,7 @@ CAPABILITY_LABELS = {
     'recherche':      "consulte une ressource (recherche web/GitHub, lecture d'une page, base de connaissances, sous-tâche IA) via NIMM, sans sortir du bac à sable",
     'image':          "génère une image",
     'reseau':         "ouvre des connexions réseau brutes",
-    'programme':      "lance d'autres programmes",
+    'programme':      "lance d'autres programmes et utilise SQLite (confiance entière envers le script)",
     'email':          "envoie des e-mails",
     'systeme':        "accède à des fonctions système de bas niveau",
     'shell':          "lance des commandes shell",
@@ -414,6 +414,16 @@ def _poser(bases, donnees, reseau, programmes):
             f = f.f_back
         return True
 
+    def pas_d_attache(action, fichier, *reste):
+        # ATTACH et VACUUM INTO ouvrent un second fichier
+        if action == 24 and fichier not in ('', ':memory:'):
+            if fichier is None:
+                return 1        # nom passé en paramètre : invérifiable
+            chemin, lecture = base_sqlite(fichier)
+            if secret(chemin) or not (lecture or autorise(chemin)):
+                return 1
+        return 0
+
     def controle(event, args):
         if event == 'open':
             p = args[0] if args else None
@@ -461,6 +471,22 @@ def _poser(bases, donnees, reseau, programmes):
 
     sys.dont_write_bytecode = True
     sys.addaudithook(controle)
+    # Sans accord, aucune connexion ne s'ouvre. Avec accord, cet autoriseur
+    # retient un script ordinaire dans ses dossiers ; un script qui cherche à
+    # le contourner le peut : donner l'accord, c'est faire confiance au script.
+    if programmes:
+        try:
+            import sqlite3, _sqlite3
+        except ImportError:
+            return
+        ouvrir = _sqlite3.connect
+
+        def connect(*a, **k):
+            connexion = ouvrir(*a, **k)
+            connexion.set_authorizer(pas_d_attache)
+            return connexion
+
+        sqlite3.connect = sqlite3.dbapi2.connect = _sqlite3.connect = connect
 '''
 
 _GUARD_TEMPLATE = '''\

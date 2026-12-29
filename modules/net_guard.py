@@ -103,6 +103,9 @@ def verifier_image(octets: bytes, pixels_max: int = 40_000_000) -> bytes:
             if image.width * image.height > pixels_max:
                 raise ValueError("Image trop grande (nombre de pixels).")
             image.verify()
+        # verify() ne lit que la structure : décoder aussi les pixels.
+        with Image.open(BytesIO(octets)) as image:
+            image.load()
     except ValueError:
         raise
     except Exception:

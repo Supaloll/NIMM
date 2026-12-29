@@ -13,8 +13,15 @@ sys.path.insert(0, RACINE)
 import core.database as db
 
 TMP = tempfile.mkdtemp()
+# TOUS les fichiers de données vont dans le dossier provisoire : plusieurs
+# chemins sont calculés à l'import, et un test ne doit jamais toucher aux
+# vrais appareils, secrets ou réglages de l'installation.
+_DONNEES = os.path.realpath(db.DATA_DIR)
+for _nom, _valeur in list(vars(db).items()):
+    if (_nom.isupper() and isinstance(_valeur, str) and _nom != 'DATA_DIR'
+            and os.path.realpath(_valeur).startswith(_DONNEES + os.sep)):
+        setattr(db, _nom, os.path.join(TMP, os.path.relpath(os.path.realpath(_valeur), _DONNEES)))
 db.DATA_DIR = TMP
-db._USERS_FILE = os.path.join(TMP, 'users.json')
 
 from core import hub
 from modules import coanimm, coanimm_safety
@@ -115,6 +122,17 @@ def test_proprietaire_stable():
         assert coanimm._workspace_dir() == dossier, uid
     db._save_users(users)
     db.update_user('proche', admin=False)
+    # Rétrogradé, le propriétaire garde la racine ; supprimé, elle revient à
+    # un administrateur.
+    proprietaire = coanimm._proprietaire_atelier(db.get_all_users())
+    ancien = db._load_users()
+    db.update_user('proche', admin=True)
+    db.update_user(proprietaire, admin=False)
+    assert coanimm._proprietaire_atelier(db.get_all_users()) == proprietaire
+    db.delete_user(proprietaire)
+    assert coanimm._proprietaire_atelier(db.get_all_users()) == 'proche'
+    db._save_users(ancien)
+    os.remove(os.path.join(TMP, 'coanimm_proprietaire.txt'))
     print('OK  le propriétaire de l\'atelier ne change pas avec l\'ordre des profils')
 
 
@@ -138,6 +156,17 @@ def test_ecritures_simultanees_des_profils():
     assert [u['id'] for u in db.get_all_users()] == ids
     assert not [n for n in os.listdir(TMP) if n.endswith('.partiel')]
     print('OK  huit écritures simultanées de users.json')
+
+
+def test_ancien_secret_binaire():
+    ancien, db._UNLOCK_SECRET_FILE = db._UNLOCK_SECRET_FILE, os.path.join(TMP, 'secret')
+    try:
+        with open(db._UNLOCK_SECRET_FILE, 'wb') as f:
+            f.write(b' \x01abc\xff ')
+        assert db._unlock_secret() == b' \x01abc\xff '
+    finally:
+        db._UNLOCK_SECRET_FILE = ancien
+    print('OK  ancien secret binaire lu sans retouche')
 
 
 def test_contenu_des_images():
@@ -219,6 +248,7 @@ def test_contournements_de_la_contre_expertise():
 
 def test_import_dynamique_et_sqlite():
     travail = tempfile.mkdtemp()
+    temporaire = tempfile.mkdtemp()
     ailleurs = tempfile.mkdtemp(dir=RACINE)
 
     def jouer(code, accord=False):
@@ -227,7 +257,9 @@ def test_import_dynamique_et_sqlite():
             f.write(coanimm_safety.build_guard_prologue([], allow_programs=accord)
                     + '\nO = %r\n' % ailleurs + code)
         return subprocess.run([sys.executable, script], cwd=travail, capture_output=True,
-                              text=True, errors='replace')
+                              text=True, errors='replace',
+                              env=dict(os.environ, TMP=temporaire, TEMP=temporaire,
+                                       TMPDIR=temporaire))
 
     dynamique = ("import pkgutil\n"
                  "ct = pkgutil.importlib.import_module('ct'+'ypes')\n")
@@ -239,9 +271,20 @@ def test_import_dynamique_et_sqlite():
     try:
         assert coanimm_safety.classify_for_execution(dynamique)['blocked']
         assert coanimm_safety.classify_for_execution('import sqlite3')['needs_confirmation']
-        for code in (dynamique + "ct.CDLL(None)",
+        # Appel inoffensif, propre à chaque système : le marqueur ne doit pas sortir
+        appel = ('ct.cdll.msvcrt' if os.name == 'nt' else 'ct.CDLL(None)')
+        r = jouer(dynamique + appel + ".system(b'echo CTYPES-AUDIT')")
+        assert 'PermissionError' in r.stderr and 'CTYPES-AUDIT' not in r.stdout, r.stderr[-300:]
+        # Avec accord, le script ordinaire reste dans ses dossiers
+        for sql in ("c.execute('attach ? as b', (O + '/p.db',))",
+                    "c.execute(\"attach '%s' as b\" % (O + '/q.db').replace(chr(92), '/'))",
+                    "c.execute('vacuum into ?', (O + '/r.db',))"):
+            r = jouer("import sqlite3\nc = sqlite3.connect('z.db')\n" + sql, True)
+            assert r.returncode != 0 and 'authoriz' in r.stderr, (sql, r.stderr[-300:])
+        assert os.listdir(ailleurs) == []
+        for code in (
                      dynamique + "ct.pythonapi.PyRun_SimpleString(b'pass')",
-                     dynamique + "import threading\nct.CDLL(None).abs(1)",
+                     dynamique + "import threading\n" + appel + ".abs(1)",
                      "import gc\ngc.get_objects()",
                      fermeture,
                      "import sqlite3\nsqlite3.connect(':memory:')"):
@@ -253,6 +296,7 @@ def test_import_dynamique_et_sqlite():
     finally:
         shutil.rmtree(travail, ignore_errors=True)
         shutil.rmtree(ailleurs, ignore_errors=True)
+        shutil.rmtree(temporaire, ignore_errors=True)
     print('OK  import dynamique et SQLite sans accord refusés')
 
 
@@ -286,15 +330,30 @@ def test_images_et_telechargements():
     t = client.post('/api/fichiers/ticket', headers={'X-User-ID': 'essai'})
     assert t.status_code == 200 and 'httponly' in t.headers['set-cookie'].lower()
     assert client.get(adresse).text == 'secret'
+    # Révoquer les appareils annule le ticket déjà émis
+    client.cookies.clear()
+    db.creer_appareil('essai', 'PC')
+    client.post('/api/fichiers/ticket', headers={'X-User-ID': 'essai'})
+    assert client.get(adresse).status_code == 200
+    db._save_appareils([])
+    assert client.get(adresse).status_code == 403
     print('OK  connexions internes refusées, téléchargement réservé au profil')
 
 
 if __name__ == '__main__':
+    echecs = []
     for essai in (test_derniers_messages_et_tranches, test_transaction_tout_ou_rien,
                   test_atelier_par_profil, test_bac_a_sable, test_origines,
                   test_correction_de_conjoint, test_contournements_de_la_contre_expertise,
                   test_images_et_telechargements, test_import_dynamique_et_sqlite,
                   test_proprietaire_stable, test_ecritures_simultanees_des_profils,
-                  test_contenu_des_images):
-        essai()
+                  test_contenu_des_images, test_ancien_secret_binaire):
+        try:
+            essai()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            echecs.append(essai.__name__)
     shutil.rmtree(TMP, ignore_errors=True)
+    if echecs:
+        sys.exit('ECHECS : ' + ', '.join(echecs))

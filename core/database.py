@@ -341,8 +341,10 @@ def _unlock_secret() -> bytes:
     """Secret serveur (généré une fois) pour signer les jetons de déverrouillage."""
     try:
         if os.path.exists(_UNLOCK_SECRET_FILE):
+            # Octets bruts : un ancien secret binaire peut commencer ou finir
+            # par un blanc, qu'il ne faut pas retirer.
             with open(_UNLOCK_SECRET_FILE, 'rb') as f:
-                data = f.read().strip()
+                data = f.read()
             if data:
                 return data
     except Exception:
@@ -572,6 +574,14 @@ def _empreinte_pin(user_id: str) -> str:
         if u.get('id') == user_id:
             return _hashlib.sha256((u.get('pin_hash') or '').encode('utf-8')).hexdigest()
     return ''
+
+
+def etat_des_preuves(user_id: str) -> str:
+    """Change dès qu'un appareil du profil est ajouté ou révoqué, ou que son
+    identité Tailscale change : les tickets signés avec l'ancien état meurent."""
+    appareils = sorted(str(a.get('id', '')) for a in _load_appareils() if a.get('user') == user_id)
+    ts = next((u.get('ts_login', '') for u in _load_users() if u.get('id') == user_id), '')
+    return '|'.join(appareils) + '#' + str(ts)
 
 
 def _appareil_public(rec: dict) -> dict:

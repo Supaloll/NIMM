@@ -2754,7 +2754,9 @@ def _signer_ticket(uid: str, fin: int) -> str:
     # L'empreinte du PIN entre dans la signature : l'activer ou le changer
     # annule les tickets déjà émis.
     pin = next((u.get('pin_hash', '') for u in _db.get_all_users() if u['id'] == uid), '')
-    return hmac.new(_CLE_TICKET, f'{uid}|{fin}|{pin}'.encode('utf-8'), hashlib.sha256).hexdigest()
+    etat = _db.etat_des_preuves(uid)
+    return hmac.new(_CLE_TICKET, f'{uid}|{fin}|{pin}|{etat}'.encode('utf-8'),
+                    hashlib.sha256).hexdigest()
 
 
 def _lire_ticket(valeur: str) -> str:
@@ -2788,6 +2790,10 @@ def _profil_prouve(request) -> str:
 @app.post("/api/fichiers/ticket")
 async def ticket_telechargement(request: Request):
     from urllib.parse import quote
+    client = request.client.host if request.client else ''
+    https = (request.url.scheme == 'https'
+             or (client in ('127.0.0.1', '::1')
+                 and request.headers.get('x-forwarded-proto', '') == 'https'))
     uid = _profil_prouve(request)
     if not uid:
         raise HTTPException(403, "Session non ouverte.")
@@ -2796,7 +2802,7 @@ async def ticket_telechargement(request: Request):
     reponse = JSONResponse({'status': 'ok', 'duree': _DUREE_TICKET})
     for chemin in _CHEMINS_TICKET:
         reponse.set_cookie('nimm_ticket', valeur, max_age=_DUREE_TICKET, path=chemin,
-                           httponly=True, samesite='strict')
+                           httponly=True, samesite='strict', secure=https)
     return reponse
 
 
