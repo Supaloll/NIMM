@@ -421,7 +421,7 @@ function _demanderTicket(force) {
 // Image produite refusée (ticket périmé ou révoqué) : un ticket neuf, un seul essai.
 document.addEventListener('error', (e) => {
     const img = e.target;
-    if (!img || img.tagName !== 'IMG' || img.dataset.nimmReessai || !_estFichierProduit(img.src)) return;
+    if (!img || !['IMG', 'AUDIO', 'VIDEO'].includes(img.tagName) || img.dataset.nimmReessai || !_estMediaProtege(img.src)) return;
     img.dataset.nimmReessai = '1';
     _demanderTicket(true).then(ok => { if (ok) img.src = img.getAttribute('src'); });
 }, true);
@@ -1063,6 +1063,7 @@ async function showUserPicker(switchMode = false) {
 }
 
 async function _selectUser(user, switchMode = false) {
+    const precedent = _currentUserId;
     _unlockTokens = {};   // changer de session re-verrouille les profils a PIN
     _currentUserId = user.id;
     localStorage.setItem('nimm-user-id',    user.id);
@@ -1081,7 +1082,9 @@ async function _selectUser(user, switchMode = false) {
     }
     const picker = document.getElementById('user-picker');
     if (picker) picker.classList.add('hidden');
-    if (switchMode) {
+    // Premier choix sur ce navigateur : des demandes parties sans profil ont
+    // été refusées, on repart à neuf. Sans mémoire locale, on continue.
+    if (switchMode || (!precedent && localStorage.getItem('nimm-user-id') === user.id)) {
         // Rechargement complet pour changer de contexte
         window.location.reload();
         return;
@@ -7195,6 +7198,16 @@ function _notify(msg, type) {
 // donc le téléchargement (attribut download, geste synchrone), comme le fait
 // déjà Android, pour que la page reste en place. Couvre TOUT fichier produit
 // (PDF, DOCX, HTML…), pas seulement le PDF.
+// Images, musiques et vidéos que le serveur ne remet qu'avec un ticket.
+function _estMediaProtege(src) {
+    if (_estFichierProduit(src)) return true;
+    try {
+        const u = new URL(src, location.origin);
+        return u.origin === location.origin
+            && /^\/api\/(?:images\/file|coach\/image|musique\/fichier|video\/fichier)\//.test(u.pathname);
+    } catch (e) { return false; }
+}
+
 function _estFichierProduit(href) {
     if (!href) return false;
     try {
@@ -16279,6 +16292,8 @@ function _liveArreterMicro() {
 // ── Moteur 1 : Gemini Live (vrai dialogue) ───────────────────────────────
 async function _liveGemini(reglages) {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    // La voix en direct s'identifie par ticket : on en prend un neuf.
+    await _demanderTicket(true);
     _liveWS = new WebSocket(`${proto}//${location.host}/api/live/ws`);
 
     _liveWS.onopen = () => {

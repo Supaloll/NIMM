@@ -462,6 +462,10 @@ def profil_ouvert(user_id: str) -> bool:
         return False
     if not user_has_pin(user_id):
         return True
+    # Ticket signé : posé par la couche de sécurité pour les seules lectures de
+    # fichiers, que le navigateur charge sans pouvoir envoyer d'en-têtes.
+    if preuves.get('ticket') == user_id:
+        return True
     ts = preuves.get('ts') or ''
     if ts and find_user_by_ts_login(ts) == user_id:
         return True

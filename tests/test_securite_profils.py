@@ -141,3 +141,74 @@ premier = c.post('/api/veille/relever/' + sid, headers=entetes).json()
 second = c.post('/api/veille/relever/' + sid, headers=entetes).json()
 vrai('relevé manuel : nouveauté annoncée une seule fois',
      len(premier['nouveautes']) == 1 and second['nouveautes'] == [])
+
+# Sans identification, plus aucune route de travail ne répond.
+import re
+from starlette.routing import Route
+public = {('GET', '/api/users'), ('GET', '/api/settings/server-mode'), ('GET', '/api/ping'),
+          ('GET', '/api/session/identity'), ('GET', '/api/session/appareil'),
+          ('POST', '/api/users/{user_id}/unlock')}
+ouvertes = []
+c.cookies.clear()
+for route in main.app.routes:
+    if not getattr(route, 'path', '').startswith('/api/') or not getattr(route, 'methods', None):
+        continue
+    for methode in route.methods - {'HEAD', 'OPTIONS'}:
+        chemin = re.sub(r'\{[^}]+\}', 'x', route.path)
+        if (methode, route.path) in public or route.path.startswith('/api/session/') \
+                or route.path.endswith('/unlock'):
+            continue
+        if c.request(methode, chemin).status_code != 403:
+            ouvertes.append((methode, route.path))
+vrai(f'aucune route ouverte sans identification {ouvertes[:5]}', not ouvertes)
+vrai('la liste des profils reste lisible', c.get('/api/users').status_code == 200)
+vrai('profil sans PIN : il suffit de le désigner',
+     c.get('/api/settings/api-keys', headers={'X-User-ID': 'membre'}).status_code == 200)
+vrai('profil à PIN lié à Tailscale : sans saisie',
+     db.set_user_ts_login('chef', 'fernando@exemple') or
+     c.get('/api/threads', headers={'X-User-ID': 'chef',
+                                    'tailscale-user-login': 'fernando@exemple'}).status_code == 200)
+
+# Fichiers chargés par le navigateur : le ticket suffit, en lecture seulement.
+os.makedirs(main._VIDEOS_DIR, exist_ok=True)
+with open(os.path.join(main._VIDEOS_DIR, 'essai.mp4'), 'wb') as f:
+    f.write(b'video')
+for profil, entetes in (('membre', {'X-User-ID': 'membre'}),
+                        ('chef', {'X-User-ID': 'chef', 'X-Unlock-Token': jeton})):
+    jeton = c.post('/api/users/chef/unlock', json={'pin': '4321'}).json()['token']
+    if profil == 'chef':
+        entetes['X-Unlock-Token'] = jeton
+    c.cookies.clear()
+    vrai(f'{profil} : fichier refusé sans ticket', c.get('/api/video/fichier/essai.mp4').status_code == 403)
+    vrai(f'{profil} : ticket délivré', c.post('/api/fichiers/ticket', headers=entetes).status_code == 200)
+    r = c.get('/api/video/fichier/essai.mp4')
+    vrai(f'{profil} : fichier servi avec le ticket ({r.status_code})', r.status_code == 200)
+    vrai(f'{profil} : le ticket n\'ouvre pas les autres routes', c.get('/api/threads').status_code == 403)
+    vrai(f'{profil} : ni les écritures',
+         c.delete('/api/video/essai.mp4').status_code == 403)
+    # Voix en direct : la session s'ouvre sous le profil du ticket.
+    vus = []
+    origine = main._live_consigne
+
+    def consigne(*a, **k):
+        vus.append(db.get_current_user())
+        raise RuntimeError('arrêt volontaire avant tout appel extérieur')
+
+    main._live_consigne = consigne
+    try:
+        with c.websocket_connect('ws://localhost/api/live/ws', headers={'cookie': 'nimm_ticket=' + c.cookies.get('nimm_ticket', path='/api/live/ws')} if c.cookies else {}) as ws:
+            ws.send_json({'demarrer': {}})
+            ws.receive_json()
+    except Exception:
+        pass
+    main._live_consigne = origine
+    vrai(f'{profil} : voix en direct sous son profil {vus}', vus == [profil])
+
+c.cookies.clear()
+with c.websocket_connect('ws://localhost/api/live/ws', headers={'cookie': 'nimm_ticket=' + c.cookies.get('nimm_ticket', path='/api/live/ws')} if c.cookies else {}) as ws:
+    vrai('voix en direct sans ticket : refusée', 'Session non ouverte' in ws.receive_json()['texte'])
+
+entetes = {'X-User-ID': 'membre'}
+for mauvaise in ('..\\..\\x', 'a\\b'):
+    r = c.post('/api/video/etat', headers=entetes, json={'operation': mauvaise})
+    vrai(f'vidéo : opération refusée {mauvaise!r} ({r.status_code})', r.status_code == 400)

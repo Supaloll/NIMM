@@ -261,6 +261,15 @@ app = FastAPI(title="NIMM", lifespan=lifespan)
 async def _user_ctx_middleware(request, call_next):
     """Pose le contexte utilisateur pour toutes les routes depuis le header X-User-ID."""
     user_id = request.headers.get('x-user-id', '') or ''
+    if not user_id and not _route_sans_verrou(request.method, request.url.path):
+        # Dès qu'un profil existe, on ne se sert pas de NIMM sans dire qui on est.
+        import core.database as _db
+        if _db.get_all_users():
+            uid = (_profil_du_ticket(request, request.url.path)
+                   if request.method in ('GET', 'HEAD') else '')
+            if not uid:
+                return JSONResponse({'detail': 'identification_requise'}, status_code=403)
+            _db._user_ctx.set(uid)
     if user_id:
         import core.database as _db
         if not _db.profil_connu(user_id):
@@ -280,7 +289,7 @@ def _route_sans_verrou(methode: str, chemin: str) -> bool:
     if not chemin.startswith('/api/'):
         return True
     if methode == 'GET':
-        return chemin in ('/api/users', '/api/settings/server-mode') \
+        return chemin in ('/api/users', '/api/settings/server-mode', '/api/ping') \
             or chemin.startswith('/api/session/')
     return methode == 'POST' and chemin.startswith('/api/users/') and chemin.endswith('/unlock')
 
@@ -429,6 +438,8 @@ async def _security_middleware(request, call_next):
         'script': request.headers.get('x-script-token', ''),
         'ts': (request.headers.get('tailscale-user-login') or '')
               if _client in ('127.0.0.1', '::1', 'testclient') else '',
+        'ticket': (_profil_du_ticket(request, request.url.path)
+                   if request.method in ('GET', 'HEAD') else ''),
     })
     # Aucune route ne lit ni ne traite un fichier secret désigné par son chemin.
     if (request.method in ('POST', 'PUT', 'PATCH')
@@ -2819,7 +2830,17 @@ async def coanimm_github_search(req: CoanimmWebSearchRequest):
 # durable. La clé change à chaque démarrage (l'interface redemande un ticket).
 _CLE_TICKET = secrets.token_bytes(32)
 _DUREE_TICKET = 3600
-_CHEMINS_TICKET = ('/api/coanimm/files', '/api/vibe/files')
+# Ce que le navigateur charge sans en-têtes : fichiers et voix en direct.
+_CHEMINS_TICKET = ('/api/coanimm/files', '/api/vibe/files', '/api/images/file',
+                   '/api/coach/image', '/api/musique/fichier', '/api/video/fichier',
+                   '/api/live/ws')
+
+
+def _profil_du_ticket(connexion, chemin: str) -> str:
+    """Profil désigné par le ticket, pour les seuls chemins ci-dessus."""
+    if not any(chemin == c or chemin.startswith(c + '/') for c in _CHEMINS_TICKET):
+        return ''
+    return _lire_ticket(connexion.cookies.get('nimm_ticket', ''))
 
 
 def _signer_ticket(uid: str, fin: int) -> str:
@@ -7171,6 +7192,20 @@ async def live_ws(ws: WebSocket):
         await ws.close(code=1008)
         return
 
+    # Et la même identification : ticket signé du profil ouvert. La session
+    # travaille alors avec ses clés et sa mémoire.
+    import core.database as _db_live
+    uid = _profil_du_ticket(ws, '/api/live/ws')
+    if _db_live.get_all_users():
+        if not uid:
+            await ws.accept()
+            await ws.send_json({'type': 'erreur', 'texte':
+                                "Session non ouverte : rechargez NIMM puis relancez la conversation."})
+            await ws.close(code=1008)
+            return
+        _db_live.set_preuves({'ticket': uid})
+        _db_live._user_ctx.set(uid)
+
     await ws.accept()
     conn = None
     try:
@@ -8825,6 +8860,7 @@ def _fiche_ecrire(dossier: str, nom: str, fiche: dict) -> None:
     """Fiche « .json » à côté du média : zéro migration de base, et un dossier
     qui reste lisible même si NIMM n'est pas lancé."""
     import json as _json
+    nom = _media_nom_sur(nom)
     try:
         with open(os.path.join(dossier, nom + '.json'), 'w', encoding='utf-8') as f:
             _json.dump(fiche, f, ensure_ascii=False, indent=2)
@@ -8833,7 +8869,7 @@ def _fiche_ecrire(dossier: str, nom: str, fiche: dict) -> None:
 
 def _fiche_lire(dossier: str, nom: str) -> dict:
     import json as _json
-    chemin = os.path.join(dossier, nom + '.json')
+    chemin = os.path.join(dossier, _media_nom_sur(nom) + '.json')
     if not os.path.isfile(chemin):
         return {}
     try:
@@ -9012,11 +9048,12 @@ async def video_etat(req: VideoEtatRequest):
     from modules.video import etat, telecharger
     from core.database import get_api_keys_effectives
     api_keys = get_api_keys_effectives()
+    # Contrôlé avant tout : ce nom compose un nom de fichier.
+    marqueur = _media_nom_sur('_en_cours_' + (req.operation or '').replace('/', '_'))
     st = await etat(req.operation or "", api_keys)
     if not st.get('fait'):
         return {"fait": False, "message": st.get('message', 'Génération en cours.'),
                 "erreur": st.get('erreur', '')}
-    marqueur = '_en_cours_' + (req.operation or '').replace('/', '_')
     if st.get('erreur'):
         for c in (os.path.join(_VIDEOS_DIR, marqueur + '.json'),):
             if os.path.isfile(c):
