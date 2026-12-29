@@ -9,6 +9,7 @@
 # NIMM doit tourner sur localhost:8080
 # Recommande : vider la memoire avant de lancer.
 # ============================================
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, re, time, sqlite3, requests
 from datetime import datetime

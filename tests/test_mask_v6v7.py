@@ -5,6 +5,7 @@
 # Nouvelles phrases : courte / collègue / abstrait
 # Exécution : python -X utf8 tests/test_mask_v6v7.py
 # Prérequis  : NIMM doit tourner sur http://localhost:8080
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, os, json, time, uuid, sqlite3, urllib.request
 

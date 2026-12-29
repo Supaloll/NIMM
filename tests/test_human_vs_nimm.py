@@ -14,6 +14,7 @@ Config : fichier .env à la racine du projet
   NIMM_URL=http://localhost:8080
   SCENARIO_FILE=tests/scenario_human.txt
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import os
 import sys

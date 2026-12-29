@@ -14,6 +14,7 @@
 # Usage : python tests/test_context_window.py
 # (NIMM doit tourner sur localhost:8080)
 # ============================================================
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import asyncio
 import httpx

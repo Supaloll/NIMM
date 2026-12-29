@@ -17,6 +17,7 @@ Groupes :
 
 Effet de bord voulu : les TAGs générés peuplent nimm.db avec les vraies données Laurent.
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, requests, time
 from datetime import datetime

@@ -5,6 +5,7 @@ Simule plusieurs profils utilisateur via l'API HTTP réelle.
 NIMM doit tourner sur localhost:8080 avant de lancer ce script.
 Aucune écriture directe en DB — tout passe par les routes.
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import requests
 import time

@@ -3,6 +3,7 @@
 # Test d'intégration — vérifie que l'injection mood fonctionne dans NIMM
 # Prérequis : NIMM doit tourner (lance LANCER_NIMM.bat d'abord)
 # Exécution : python -X utf8 tests/test_mood_integration.py
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, os, json, time, uuid
 sys.stdout.reconfigure(encoding='utf-8')

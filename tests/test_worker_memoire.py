@@ -19,6 +19,7 @@ Usage :
     python tests/test_worker_memoire.py --base-url http://192.168.1.x:8080
     python tests/test_worker_memoire.py --skip-clear   (conserve la mémoire existante)
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import asyncio
 import argparse

@@ -7,6 +7,7 @@ d'une question ou d'une requête — même répétée ou formulée avec intentio
 Usage : python tests/test_c5_requete.py
 NIMM doit tourner sur localhost:8080.
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import requests
 import time

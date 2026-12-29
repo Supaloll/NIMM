@@ -10,6 +10,7 @@ Usage :
 
 Dépendances : httpx (pip install httpx)
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import asyncio
 import argparse

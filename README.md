@@ -295,11 +295,22 @@ L'ensemble de l'interface est balisé avec les attributs ARIA appropriés :
 
 ## ⚠️ Notes importantes
 
-- **Usage local uniquement** — pas d'authentification, conçu pour un usage personnel sur un réseau de confiance
+- **Réseau de confiance** — conçu pour un usage personnel ou familial. Mettez un PIN sur le profil administrateur : un profil sans PIN peut être choisi par quiconque atteint NIMM
+- **Fichiers produits** — un lien vers une image, un son ou une vidéo ne s'ouvre que dans une session NIMM. Pour le partager, téléchargez le fichier et envoyez-le
+- **Autres programmes** — toute demande à l'API doit désigner un profil par l'en-tête `X-User-ID` (le nom interne du profil). Un profil à PIN demande en plus `X-Unlock-Token`, obtenu par `POST /api/users/<profil>/unlock`
 - **Une installation par personne** — chaque utilisateur installe sa propre copie
 - **Tes données restent chez toi** — seuls les messages sont envoyés au LLM choisi
 - **Clés API chiffrées au repos** — chiffrées (Fernet) dans la base locale, déchiffrées seulement à l'usage
 - Fermer l'onglet navigateur **n'arrête pas** NIMM : le serveur reste actif en arrière-plan (voir « Arrêter NIMM et dépannage (macOS / Linux) »)
+
+### Scripts d'essai
+
+Ceux qui interrogent un NIMM en marche ont besoin d'un profil d'essai sans PIN, car ils écrivent dedans :
+
+```
+set NIMM_TEST_PROFIL=essai         (Windows)
+export NIMM_TEST_PROFIL=essai      (macOS / Linux)
+```
 
 ---
 

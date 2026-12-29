@@ -4,6 +4,7 @@ Test rapide du pipeline tool calling.
 Lance NIMM en arriere-plan et envoie 3 messages via HTTP.
 Verifie que les logs terminal montrent le tool calling en action.
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 import asyncio
 import httpx
 import json

@@ -6,6 +6,7 @@
 # NIMM doit tourner sur localhost:8080 avant de lancer ce script.
 # Execution : python -X utf8 auto_fill.py
 # ============================================
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, re, time, requests
 sys.stdout.reconfigure(encoding='utf-8')

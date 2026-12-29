@@ -7,6 +7,7 @@ puis verifie que les faits ancres en debut de fil sont toujours restitues.
 Usage : python tests/test_longrun.py [--db chemin/vers/nimm.db]
 NIMM doit tourner sur localhost:8080.
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import requests
 import sqlite3

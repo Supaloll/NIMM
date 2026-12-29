@@ -7,6 +7,7 @@
 # NIMM doit tourner sur localhost:8080 avant de lancer ce script.
 # Execution : python -X utf8 tests/test_memory_long.py
 # ============================================
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, os, requests, time
 sys.stdout.reconfigure(encoding='utf-8')

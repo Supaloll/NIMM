@@ -29,7 +29,9 @@ nimm/
 ├── requirements.txt                      — Dépendances Python
 ├── voices-v1.0.bin                       — Voix Kokoro (TTS local)
 ├── core
+│   ├── catalogue.py                      — Suivi quotidien des catalogues de modèles (nouveautés, disparitions, remplacements)
 │   ├── database.py                       — Accès SQLite (base principale et bases par profil)
+│   ├── echeances.py                      — Modèles arrêtés ou annoncés : table des dates, traduction des réglages, contrôle au lancement
 │   ├── engine.py                         — Moteur LLM multi-providers + génération d'image
 │   ├── hub.py                            — Orchestrateur central (tout passe ici)
 │   └── services.py                       — Catalogue unique des services externes (fournisseurs, clés API)
@@ -39,6 +41,7 @@ nimm/
 │   ├── avis.py                           — Aider à rédiger un avis : projet selon la trame (positions tirées des seules notes) ou relecture critique de l'argumentation
 │   ├── bibliotheque.py                   — Génération fiches archivage + recall thématique
 │   ├── citations.py                      — Règles communes du volet institutionnel : sources (fil + base) et vérification mot pour mot des extraits
+│   ├── coach.py                          — Coach sportif : composer et ajuster une séance
 │   ├── coanimm.py                        — Agent exécution code Python (run_script, run_generated, generate_plan, explore_directory)
 │   ├── coanimm_ops.py                    — Opérations Fichiers vérifiées CoaNIMM (couche tool-calling)
 │   ├── coanimm_safety.py                 — Garde-fous sécurité CoaNIMM (classifieur AST + confinement runtime)
@@ -61,12 +64,14 @@ nimm/
 │   ├── retouche.py                       — Retouche d'images par description (exacte ou inventive)
 │   ├── reunion.py                        — Préparer une réunion : objet, repères, synthèse, points de vigilance, questions à poser
 │   ├── sauvegarde.py                     — Sauvegarde cohérente des bases SQLite vers un dossier synchronisé
+│   ├── services_externes.py              — Services extérieurs à clé (Sirene, annuaire du service public, traduction, patrimoine, voix)
 │   ├── stt.py                            — Reconnaissance vocale Whisper (lazy via _get_model())
 │   ├── suivi_textes.py                   — Suivre un texte réglementaire : versions conservées, comparaison article par article (code), portée (modèle)
 │   ├── tts.py                            — Synthèse vocale (Kokoro / Piper / Edge)
 │   ├── veille.py                         — Veille documentaire par le sens (Exa) + sujets périodiques
 │   ├── video.py                          — Génération vidéo (Veo 3.1) — opérations longues en 3 temps
 │   ├── websearch.py                      — Recherche web (Brave Search API)
+│   ├── youtube.py                        — Lecture des sous-titres d'une vidéo
 │   └── masks                             — Personnalités LLM (fichiers JSON)
 │       ├── claudio.json
 │       ├── edna.json
@@ -122,39 +127,15 @@ nimm/
 │   ├── index.html
 │   ├── manifest.json                     — Manifeste PWA
 │   └── styles.css
-├── data
+├── data                                  — Données locales, hors dépôt (sauf prompts et mood_prompts.json)
 │   ├── backup_config.json                — Configuration des sauvegardes automatiques
 │   ├── mood_prompts.json                 — Prompts par catégorie émotionnelle
-│   ├── nimm.db                           — Base SQLite principale
 │   ├── nimm_global.json                  — Réglages globaux (multi-profils)
-│   ├── nimm_innes.db                     — Base SQLite du profil Innes
-│   ├── nimm_laurent.db                   — Base SQLite du profil Laurent
-│   ├── nimm_maya.db                      — Base SQLite du profil Maya
-│   ├── nimm_mei.db                       — Base SQLite du profil Mei
-│   ├── nimm_nadia.db                     — Base SQLite du profil Nadia
+│   ├── nimm_<profil>.db                  — Une base SQLite par profil
 │   ├── users.json                        — Comptes et profils utilisateurs
-│   ├── coanimm_workspace                 — Espace de travail CoaNIMM
-│   │   └── analyse_ecriture_optimisation.txt
-│   ├── images                            — Images générées (historique)
-│   │   ├── nimm_20260608_095033_7668.png
-│   │   ├── nimm_20260703_124149_8938.png
-│   │   ├── nimm_20260707_113321_9473.png
-│   │   ├── nimm_20260722_114700_9350.png
-│   │   ├── nimm_20260722_114833_7081.png
-│   │   ├── nimm_20260722_115002_5189.png
-│   │   ├── nimm_20260722_115101_7676.png
-│   │   ├── nimm_20260722_115200_8722.png
-│   │   ├── nimm_20260722_115249_4839.png
-│   │   ├── nimm_20260722_115339_1665.png
-│   │   ├── nimm_20260722_115559_9926.png
-│   │   ├── nimm_20260722_121705_6927.png
-│   │   ├── nimm_20260802_163328_2838.png
-│   │   ├── nimm_20260804_162423_0855.png
-│   │   ├── nimm_20260829_102024_2638.png
-│   │   ├── nimm_20260829_130045_7536.png
-│   │   ├── nimm_20260829_130949_9545.png
-│   │   └── nimm_20260829_131021_7346.png
-│   ├── musiques
+│   ├── appareils.json                    — Appareils de confiance (empreintes des jetons)
+│   ├── coanimm_workspace                 — Espaces de travail CoaNIMM
+│   ├── images, musiques, videos          — Médias produits
 │   ├── prompts                           — Prompts système mémoire par fournisseur
 │   │   ├── memoire_anthropic.txt
 │   │   ├── memoire_deepseek.txt
@@ -192,6 +173,7 @@ nimm/
 │   ├── LANCER_NIMM.command               — Lancement (macOS)
 │   └── themis.json
 ├── tests
+│   ├── _identite.py                      — Fait annoncer un profil aux scripts qui interrogent un NIMM en marche
 │   ├── NIMM Stress Test v2.txt
 │   ├── NIMM Stress Test v3.txt
 │   ├── analyse_incoherences.py
@@ -209,16 +191,21 @@ nimm/
 │   ├── restaurer_relations_maissane.py
 │   ├── scenario_human.txt
 │   ├── seed_memory.py                    — Peuple la mémoire avec données de test
+│   ├── test_accueil_neuf.py              — Page neuve au lancement
+│   ├── test_appareils.py                 — Appareils de confiance
+│   ├── test_audit_decembre.py            — Corrections de l'audit du 28/12
 │   ├── test_backbone.py
 │   ├── test_biblio_pipeline.py
 │   ├── test_c5_requete.py
 │   ├── test_carnet.py
 │   ├── test_carnet_boucle.py
+│   ├── test_cles_partagees.py            — Clés partagées entre profils
 │   ├── test_coanimm.py
 │   ├── test_coanimm_agentique.py
 │   ├── test_comparatif_providers.py
 │   ├── test_context_dilution.py
 │   ├── test_context_window.py
+│   ├── test_corrections_audit.py         — Corrections de l'audit du 24/12
 │   ├── test_export.py
 │   ├── test_format_instructions.py
 │   ├── test_gemini_tools.py
@@ -234,6 +221,7 @@ nimm/
 │   ├── test_memory_apropos.py
 │   ├── test_memory_extraction.py
 │   ├── test_memory_long.py
+│   ├── test_memory_oubli.py              — Liste d'oubli mémoire
 │   ├── test_memory_pipeline.py
 │   ├── test_memory_proches.py
 │   ├── test_memory_tags.py
@@ -245,6 +233,7 @@ nimm/
 │   ├── test_morse_formulations.py
 │   ├── test_multi_user.py
 │   ├── test_nimm_express.py
+│   ├── test_ontologie.py                 — Ontologie mémoire
 │   ├── test_os_biblio.py
 │   ├── test_perf_message.py
 │   ├── test_presets.py
@@ -254,13 +243,19 @@ nimm/
 │   ├── test_recherche_conversations.py
 │   ├── test_repro_conversion_svg.py
 │   ├── test_rule_density.py
+│   ├── test_securite_profils.py          — Accès par profil, affichage des textes, ricochets, veille
 │   ├── test_task_routing.py
 │   ├── test_thread_tags.py
 │   ├── test_tool_calling.py
 │   ├── test_tool_diag.py
 │   ├── test_topic_f6_f8.py
 │   ├── test_topic_rule.py
+│   ├── test_tts_allemand.py              — Prononciation allemande
+│   ├── test_tts_emojis.py                — Émojis et synthèse vocale
 │   ├── test_user_simulation.py
+│   ├── test_validation_memoire.py        — Réponses défaillantes du modèle
+│   ├── test_verrou_profils.py            — Verrou des profils à PIN
+│   ├── test_worker_echec_extraction.py   — Échec d'extraction : messages conservés
 │   ├── test_worker_memoire.py
 │   ├── turbo_test.py
 │   ├── verif_finale.py
@@ -1086,10 +1081,14 @@ Route : `POST /api/export` — retourne le fichier en téléchargement direct.
 
 ## Tests
 
+**Hors ligne** (copie temporaire ou base d'essai, sans serveur ni clé) : `python tests/<nom>.py`. Accès et profils : `test_securite_profils.py`, `test_verrou_profils.py`, `test_appareils.py`, `test_cles_partagees.py`.
+
+**Contre un NIMM en marche** : définir d'abord `NIMM_TEST_PROFIL` avec un profil d'essai sans PIN (voir `tests/_identite.py`). Ces scripts écrivent dans le profil désigné.
+
 | Script | Usage |
 |---|---|
 | `tests/test_memory.py` | 7 groupes, 28 assertions, passe /memorize par groupe. Score référence : 96% sur base vide. |
-| `tests/clear_memory.py` | Vide toute la mémoire sauf `predicat=prenom`. Demande confirmation. |
+| `clear_memory.py` (racine) | Vide toute la mémoire sauf `predicat=prenom`. Demande confirmation. |
 | `tests/auto_fill.py` | 7 scénarios de conversation (littérature, cuisine, sport…). Observe mémoire + OS. |
 | `tests/seed_memory.py` | Peuple la DB avec données de test (famille Laurent). |
 | `tests/audit_routes.py` | Audit complet des routes API (11 groupes, ~40 assertions). |
@@ -1097,6 +1096,26 @@ Route : `POST /api/export` — retourne le fichier en téléchargement direct.
 ---
 
 ## Session, profils et appareils de confiance
+
+### Qui peut appeler quoi (29/12/2026)
+
+Dès qu'un profil existe, **toute route de travail exige un profil désigné** (`X-User-ID`), enregistré sous ce nom exact (`profil_connu`), et ouvert (`profil_ouvert`) s'il a un PIN. Sans cela : 403 `identification_requise`, `profil_inconnu` ou `session_locked`. Avant le premier profil (installation neuve), tout passe.
+
+| Cas | Comment il s'identifie |
+|---|---|
+| Interface | en-têtes ajoutés par `window.fetch` |
+| Image, son, vidéo, fichier produit, voix en direct | ticket signé, témoin `nimm_ticket`, une heure. Lecture seule, chemins de `_CHEMINS_TICKET` uniquement |
+| Script lancé par CoaNIMM | `X-User-ID` et `X-Script-Token` |
+| Autre programme | `X-User-ID`, plus une preuve si le profil a un PIN |
+| Libres | liste des profils, `/api/session/*`, déverrouillage, mode serveur, `/api/ping` |
+
+Limite : un profil **sans PIN** peut être désigné par quiconque atteint NIMM. Un média ne se partage pas par son lien : le télécharger puis l'envoyer.
+
+**Toute nouvelle route** est protégée d'office. **Tout nouveau fichier chargé sans en-têtes** (balise `img`, `audio`, `video`, lien, WebSocket) doit être ajouté à `_CHEMINS_TICKET` et à `_estMediaProtege()`.
+
+**Tâches de fond** (ricochets, veille) : elles n'ont aucun profil et doivent les parcourir un à un (`lancer_ricochets_dus`, `relever_tous_les_profils`). Pour passer dans un fil d'exécution, `asyncio.to_thread` transporte le profil, pas `run_in_executor`.
+
+**Texte enregistré affiché par l'interface** : toujours `escapeHtml()` avant `innerHTML`.
 
 ### Trois façons d'être reconnu (dans cet ordre)
 
@@ -1126,6 +1145,7 @@ Route : `POST /api/export` — retourne le fichier en téléchargement direct.
 
 | Session | Changements clés |
 |---|---|
+| 29/12/2026 (essais et documentation) | `tests/_identite.py` : les scripts qui interrogent un NIMM en marche annoncent le profil `NIMM_TEST_PROFIL`. Rubriques de référence remises à jour (arborescence, accès par profil, essais) ; noms de profils et de fichiers personnels retirés de l'arborescence (ils restent dans l'historique Git). | tests, README, ARCHITECTURE |
 | 29/12/2026 (accès sans identification) | Dès qu'un profil existe, toute route de travail exige un profil désigné (et son PIN s'il en a un). Restent libres : liste des profils, session, déverrouillage, mode serveur, ping. Les fichiers chargés par le navigateur et la voix en direct s'identifient par le ticket signé (lecture seule, chemins listés dans `_CHEMINS_TICKET`). La voix en direct utilise désormais les clés et la mémoire du profil. Un profil sans PIN reste désignable par quiconque atteint NIMM. Nom d'opération vidéo et fiches média contrôlés. | main.py, database.py, app.js, index.html, tests |
 | 29/12/2026 (veille automatique) | La tâche de fond ne voyait aucun sujet de veille : elle parcourt désormais chaque profil, avec les clés de ce profil. Les clés Exa, Cohere, Voyage et Jina, pourtant enregistrées, n'étaient jamais transmises (absentes de `API_KEYS_ENV`) : corrigé. Au premier démarrage, chaque sujet actif en retard est relevé une fois (recherche Exa, éventuellement payante). Essai des profils : ne supprime plus de base ouverte (échec sous Windows signalé, non revérifié sous Windows). | veille.py, main.py, tests |
 | 29/12/2026 (profils, affichage, ricochets) | Trois défauts corrigés. Un identifiant de profil non enregistré (dont chemin détourné ou casse différente) est refusé, ce qui contournait le PIN ; un profil mémorisé mais disparu est oublié au démarrage. Les textes enregistrés (carnet, anecdotes, bibliothèque et autres listes) sont neutralisés avant affichage : ils pouvaient exécuter du script dans la page. Les ricochets planifiés n'étaient jamais lancés : la tâche de fond parcourt désormais chaque profil. Au premier démarrage, une planification active dont l'heure du jour est déjà passée part une fois. La tâche de veille a le même défaut, non corrigé. | database.py, main.py, coanimm.py, app.js, index.html, tests |

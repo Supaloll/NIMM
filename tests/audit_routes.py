@@ -9,6 +9,7 @@
 # Il crée ses propres objets de test et les supprime après.
 # Exception : DELETE /api/memory/all est volontairement absent.
 # ============================================================
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import asyncio
 import json

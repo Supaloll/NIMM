@@ -16,6 +16,7 @@ Groupes testés :
   G7 — Messages mixtes ÉTAT + REQUÊTE → TAG pour la partie ÉTAT seulement
   G8 — DOMINANT                       → présent à chaque tour (tous les cas)
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 
 import sys, os, requests, time
 from datetime import datetime

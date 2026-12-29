@@ -3,6 +3,7 @@
 Diagnostic tool calling — verifie que DeepSeek appelle bien les outils.
 Necessite NIMM demarre. Affiche les logs tool en temps reel.
 """
+import _identite  # noqa: F401  (annonce le profil d'essai à NIMM)
 import asyncio
 import httpx
 import sys
